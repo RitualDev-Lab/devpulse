@@ -144,7 +144,7 @@ function readAsn1Node(der: Uint8Array, offset: number): Asn1Node {
     throw new Error("ASN.1: unexpected end of certificate data");
   }
   const tag = der[offset];
-  let lenByte = der[offset + 1];
+  const lenByte = der[offset + 1];
   let headerLength = 2;
   let contentLength = 0;
 
@@ -389,6 +389,38 @@ function normalizeEntityId(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 
+const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * Parses and validates comma-separated SAML allowed email domains.
+ */
+export function parseAllowedDomains(raw: string | null | undefined): string[] {
+  if (!raw || typeof raw !== "string") return [];
+  const unique = new Set<string>();
+  for (const part of raw.split(",")) {
+    const cleaned = part.trim().toLowerCase().replace(/^@/, "");
+    if (cleaned && DOMAIN_LABEL_RE.test(cleaned)) {
+      unique.add(cleaned);
+    }
+  }
+  return Array.from(unique);
+}
+
+/**
+ * Fail-closed domain check: returns true only when at least one allowed domain
+ * is configured and the email's domain matches it exactly.
+ */
+export function isEmailDomainAllowed(
+  email: string,
+  allowedDomains: string | null | undefined
+): boolean {
+  const domains = parseAllowedDomains(allowedDomains);
+  if (domains.length === 0) return false;
+  const parts = String(email || "").trim().toLowerCase().split("@");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  return domains.includes(parts[1]);
+}
+
 function firstString(value: unknown): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) {
@@ -506,15 +538,13 @@ export async function parseSamlResponse(
     firstString(profile["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"]) ||
     "";
 
-  if (config.allowedDomains && config.allowedDomains.trim()) {
-    const domains = config.allowedDomains
-      .split(",")
-      .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
-      .filter(Boolean);
-    const userDomain = email.split("@")[1]?.toLowerCase();
-    if (domains.length > 0 && (!userDomain || !domains.includes(userDomain))) {
-      throw new Error(`SAML: Email domain '${userDomain || "unknown"}' is not permitted for this organization`);
-    }
+  const allowedDomains = parseAllowedDomains(config.allowedDomains);
+  if (allowedDomains.length === 0) {
+    throw new Error("SAML: Organization must configure at least one allowed email domain");
+  }
+  const userDomain = email.split("@")[1]?.toLowerCase();
+  if (!userDomain || !allowedDomains.includes(userDomain)) {
+    throw new Error(`SAML: Email domain '${userDomain || "unknown"}' is not permitted for this organization`);
   }
 
   return {

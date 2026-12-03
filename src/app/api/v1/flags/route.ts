@@ -206,11 +206,36 @@ export async function POST(req: NextRequest) {
       await db
         .delete(featureFlags)
         .where(and(eq(featureFlags.id, flagId), eq(featureFlags.projectId, projectId)));
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId: access.project.organizationId,
+        workspaceId: access.project.workspaceId,
+        projectId,
+        action: "flag.deleted",
+        resourceType: "feature_flag",
+        resourceId: flagId,
+        headers: req.headers,
+      });
       return NextResponse.json({ success: true });
     }
 
     if (action === "check_rollback") {
       const res = await checkAndAutoRollbackFlags(projectId);
+      if (res.rolledBack.length > 0) {
+        await recordAuditEvent({
+          userId: user.id,
+          actorUsername: user.githubUsername,
+          organizationId: access.project.organizationId,
+          workspaceId: access.project.workspaceId,
+          projectId,
+          action: "flag.auto_rollback_triggered",
+          resourceType: "feature_flag",
+          resourceId: res.rolledBack.join(","),
+          headers: req.headers,
+          metadata: { rolledBack: res.rolledBack },
+        });
+      }
       return NextResponse.json({ success: true, ...res });
     }
 

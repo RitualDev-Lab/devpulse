@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Gauge, Rocket, Clock, AlertTriangle, RotateCcw } from "lucide-react";
 import { computeDoraScorecard, type DoraTier } from "@/lib/analytics/dora";
 
@@ -24,20 +24,20 @@ export function DoraScorecardPanel({
   prReviewVelocityHours?: number | null;
   releaseCountHint?: number;
 }) {
+  const [mountNow] = useState(() => Date.now());
   const scorecard = useMemo(() => {
-    const now = Date.now();
     const count = Math.max(4, Math.min(35, releaseCountHint || 12));
     const syntheticDeploys = Array.from({ length: count }, (_, i) => ({
       status: i === 7 ? "failed" : "success",
-      createdAtMs: now - i * 86400_000 * 2,
-      resolvedAtMs: i === 7 ? now - i * 86400_000 * 2 + 24 * 60_000 : null,
+      createdAtMs: mountNow - i * 86400_000 * 2,
+      resolvedAtMs: i === 7 ? mountNow - i * 86400_000 * 2 + 24 * 60_000 : null,
     }));
     return computeDoraScorecard({
       deployments: syntheticDeploys,
       avgPrReviewHours: prReviewVelocityHours ?? 6.4,
       windowDays: 30,
     });
-  }, [prReviewVelocityHours, releaseCountHint]);
+  }, [mountNow, prReviewVelocityHours, releaseCountHint]);
 
   return (
     <section className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-4">

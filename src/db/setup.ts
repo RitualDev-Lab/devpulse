@@ -886,9 +886,14 @@ export async function initDb() {
   // It is partial so pre-chain rows (all seq 0) do not collide. Skipped if legacy duplicates exist.
   await client
     .execute(
-      `CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_user_seq_chain_idx ON audit_logs (user_id, seq) WHERE chain_version > 0;`
+      `CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_user_seq_chain_idx ON audit_logs (user_id, seq) WHERE chain_version > 0 AND organization_id IS NULL;`
     )
-    .catch((err) => console.warn("audit chain index not created:", err));
+    .catch((err) => console.warn("audit user chain index not created:", err));
+  await client
+    .execute(
+      `CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_org_seq_chain_idx ON audit_logs (organization_id, seq) WHERE chain_version > 0 AND organization_id IS NOT NULL;`
+    )
+    .catch((err) => console.warn("audit org chain index not created:", err));
   // Append-only at the database layer. Application code never updates or deletes audit rows.
   await client.execute(`
     CREATE TRIGGER IF NOT EXISTS audit_logs_block_update BEFORE UPDATE ON audit_logs

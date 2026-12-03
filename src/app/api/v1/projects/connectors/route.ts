@@ -24,7 +24,7 @@ import {
 } from "@/lib/integrations/git-provider";
 import { getUserGitHubAccessToken } from "@/lib/security/github-ownership";
 import { decryptSecret } from "@/lib/security/crypto";
-import { validatePublicUrl } from "@/lib/security/ssrf";
+import { validateResolvedPublicUrl } from "@/lib/security/ssrf";
 import { fetchExternalAnalyticsSnapshot } from "@/lib/integrations/ga4";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { apiError } from "@/lib/security/api-error";
@@ -413,7 +413,7 @@ export async function POST(req: NextRequest) {
       const label = String(body.label || provider).trim().slice(0, 80);
       const targetUrl = body.targetUrl ? String(body.targetUrl).trim().slice(0, 500) : null;
       if (targetUrl) {
-        const urlCheck = validatePublicUrl(targetUrl, { allowHttp: false });
+        const urlCheck = await validateResolvedPublicUrl(targetUrl, { allowHttp: false });
         if (!urlCheck.valid) {
           return NextResponse.json(
             { error: `Unsafe connector targetUrl: ${urlCheck.reason}` },
@@ -503,9 +503,20 @@ export async function POST(req: NextRequest) {
             Object.assign(metadata, summarizeRevenue(items.filter((p: any) => p.status === "captured").map((p: any) => ({ amountMinor: Number(p.amount || 0), currency: p.currency })), "INR"));
           }
         } else if (provider === "custom" && targetUrl) {
+          const resolvedCheck = await validateResolvedPublicUrl(targetUrl, { allowHttp: false });
+          if (!resolvedCheck.valid || !resolvedCheck.normalized) {
+            return NextResponse.json(
+              { error: `Unsafe connector targetUrl: ${resolvedCheck.reason}` },
+              { status: 400 }
+            );
+          }
           const headers: Record<string, string> = { Accept: "application/json" };
           if (rawSecret) headers.Authorization = `Bearer ${rawSecret}`;
-          const res = await fetch(targetUrl, { headers }).catch(() => null);
+          const res = await fetch(resolvedCheck.normalized, {
+            headers,
+            redirect: "error",
+            signal: AbortSignal.timeout(8000),
+          }).catch(() => null);
           if (res?.ok) {
             const json = await res.json();
             metadata.totalRevenueCents = Math.round((Number(json.mrr ?? json.totalRevenue ?? 0) || 0) * 100);
@@ -557,7 +568,7 @@ export async function POST(req: NextRequest) {
       const rawBaseUrl = String(body.baseUrl || "").trim();
       let baseUrl = defaultGitBaseUrl(providerId);
       if (rawBaseUrl) {
-        const checked = validatePublicUrl(rawBaseUrl);
+        const checked = await validateResolvedPublicUrl(rawBaseUrl);
         if (!checked.valid || !checked.normalized) {
           return NextResponse.json({ error: checked.reason || "Invalid self-hosted Git URL" }, { status: 400 });
         }
@@ -672,7 +683,7 @@ export async function POST(req: NextRequest) {
       const meta = REGISTRY_ADAPTERS[providerId];
       const label = String(body.label || `${meta.label}: ${identifier}`).trim().slice(0, 120);
       const rawUrl = String(body.targetUrl || "").trim();
-      const validatedUrl = rawUrl ? validatePublicUrl(rawUrl) : null;
+      const validatedUrl = rawUrl ? await validateResolvedPublicUrl(rawUrl) : null;
       const targetUrl = validatedUrl?.valid && validatedUrl.normalized
         ? validatedUrl.normalized
         : meta.buildUrl(identifier);

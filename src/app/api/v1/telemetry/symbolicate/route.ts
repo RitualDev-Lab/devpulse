@@ -6,7 +6,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { resolveUserStorageContext } from "@/lib/storage/quota";
 import { getR2ObjectText } from "@/lib/storage/r2";
-import { symbolicateStackTrace } from "@/lib/telemetry/symbolicator";
+import {
+  extractStackTraceFromR2Payload,
+  symbolicateStackTrace,
+} from "@/lib/telemetry/symbolicator";
 
 export const dynamic = "force-dynamic";
 
@@ -89,18 +92,11 @@ export async function POST(req: NextRequest) {
         stackTrace = ev.stackTrace || "";
       }
 
-      // Check R2 offloaded stack trace if event had a full payload object
+      // Check R2 offloaded stack trace if event had a full payload object (JSON or plain text)
       if (ev.r2ObjectKey && storageCtx.credentials) {
         const rawPayload = await getR2ObjectText(storageCtx.credentials, ev.r2ObjectKey);
         if (rawPayload) {
-          try {
-            const parsed = JSON.parse(rawPayload);
-            if (typeof parsed.stackTrace === "string" && parsed.stackTrace.length > stackTrace.length) {
-              stackTrace = parsed.stackTrace;
-            }
-          } catch {
-            // Keep existing inline stackTrace
-          }
+          stackTrace = extractStackTraceFromR2Payload(rawPayload, stackTrace);
         }
       }
     }

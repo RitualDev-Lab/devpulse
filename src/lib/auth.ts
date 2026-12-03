@@ -2,9 +2,10 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { createClient } from "./supabase/server";
 import { db } from "@/db";
-import { users, organizationMembers, organizations } from "@/db/schema";
+import { users, organizationMembers, organizations, samlConfig } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { getSsoSessionFromCookies } from "@/lib/saml/sso-session";
+import { isEmailDomainAllowed } from "@/lib/saml/saml-core";
 import {
   SESSION_CACHE_COOKIE,
   SESSION_CACHE_TTL_SECONDS,
@@ -213,14 +214,29 @@ async function getSsoAuthenticatedUser(): Promise<AuthenticatedUser | null> {
       .limit(1);
     if (!ssoUser) return null;
 
-    // Enforce real-time SCIM deprovisioning: if membership was suspended/removed, reject session
+    // Enforce real-time SCIM deprovisioning, active SAML config, and domain restriction
     const [org] = await db
       .select({ ownerUserId: organizations.ownerUserId })
       .from(organizations)
       .where(eq(organizations.id, sso.organizationId))
       .limit(1);
 
-    if (org && org.ownerUserId !== ssoUser.id) {
+    if (!org) return null;
+
+    const [cfg] = await db
+      .select({
+        isActive: samlConfig.isActive,
+        allowedDomains: samlConfig.allowedDomains,
+      })
+      .from(samlConfig)
+      .where(eq(samlConfig.organizationId, sso.organizationId))
+      .limit(1);
+
+    if (!cfg || !cfg.isActive || !isEmailDomainAllowed(sso.email, cfg.allowedDomains)) {
+      return null;
+    }
+
+    if (org.ownerUserId !== ssoUser.id) {
       const [membership] = await db
         .select({ status: organizationMembers.status })
         .from(organizationMembers)
@@ -232,7 +248,7 @@ async function getSsoAuthenticatedUser(): Promise<AuthenticatedUser | null> {
         )
         .limit(1);
 
-      if (!membership || membership.status === "suspended") {
+      if (!membership || membership.status !== "active") {
         return null;
       }
     }

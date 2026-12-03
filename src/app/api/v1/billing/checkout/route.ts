@@ -7,7 +7,7 @@ import type { BillingItemKey } from "@/lib/billing/plans";
 import { createDodoCheckoutSession } from "@/lib/billing/dodo";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { apiError } from "@/lib/security/api-error";
-import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { resolveSafeRequestOriginHeader } from "@/lib/security/origin";
 
 export const dynamic = "force-dynamic";
 
@@ -46,9 +46,7 @@ export async function POST(req: NextRequest) {
       .where(eq(users.id, user.id))
       .limit(1);
 
-    const origin =
-      req.headers.get("origin") ||
-      (process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ?? `${PUBLIC_APP_URL}`);
+    const origin = resolveSafeRequestOriginHeader(req.headers.get("origin"));
 
     const returnUrl = `${origin}/dashboard?billing=success&item=${encodeURIComponent(itemKey)}`;
 

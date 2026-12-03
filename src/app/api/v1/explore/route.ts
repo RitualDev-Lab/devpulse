@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { client } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
+import { recordAuditEvent } from "@/lib/security/audit";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { compileNlToSafeSql, validateReadOnlySelectSql } from "@/lib/analytics/nl-explorer";
 
@@ -18,16 +19,22 @@ export async function POST(req: NextRequest) {
   const prompt = String(body.prompt || "").trim();
   const customSql = String(body.sql || "").trim();
 
-  const compiled = prompt
-    ? compileNlToSafeSql(prompt, projectId)
-    : {
-        intentLabel: "Custom Scoped SELECT Query",
-        sql: customSql,
-        columns: [] as string[],
-        description: "Executed read-only against tenant-scoped telemetry store.",
-      };
+  if (customSql) {
+    return NextResponse.json(
+      {
+        error:
+          "Raw custom SQL execution is disabled. Provide a natural-language 'prompt' instead.",
+      },
+      { status: 400 },
+    );
+  }
 
-  const targetSql = customSql || compiled.sql;
+  if (!prompt) {
+    return NextResponse.json({ error: "Missing analytical 'prompt'" }, { status: 400 });
+  }
+
+  const compiled = compileNlToSafeSql(prompt, projectId);
+  const targetSql = compiled.sql;
   const check = validateReadOnlySelectSql(targetSql);
   if (!check.valid) {
     return NextResponse.json(
@@ -39,9 +46,9 @@ export async function POST(req: NextRequest) {
   if (body.isDemo || projectId === "demo") {
     const demoRows = prompt.toLowerCase().includes("mcp")
       ? [
-          { server_name: "devpulse-mcp", tool_name: "analyze_crash_stack", total_calls: 1842, cost_usd: 0.421 },
-          { server_name: "devpulse-mcp", tool_name: "query_sbom_vulns", total_calls: 940, cost_usd: 0.118 },
-          { server_name: "ritual-code-mcp", tool_name: "check_pr_regression", total_calls: 615, cost_usd: 0.279 },
+          { tool_name: "analyze_crash_stack", outcome: "success", total_calls: 1842, avg_duration_ms: 42.1 },
+          { tool_name: "query_sbom_vulns", outcome: "success", total_calls: 940, avg_duration_ms: 18.4 },
+          { tool_name: "check_pr_regression", outcome: "success", total_calls: 615, avg_duration_ms: 27.9 },
         ]
       : prompt.toLowerCase().includes("crash") || prompt.toLowerCase().includes("error")
       ? [
@@ -50,9 +57,9 @@ export async function POST(req: NextRequest) {
           { error_name: "RangeError", route_path: "/dashboard/traces", hits: 7, last_seen: "2026-11-26 22:30:00" },
         ]
       : [
-          { day: "2026-11-27", country_code: "US", events: 1420, unique_users: 412 },
-          { day: "2026-11-27", country_code: "DE", events: 690, unique_users: 208 },
-          { day: "2026-11-27", country_code: "IN", events: 540, unique_users: 195 },
+          { day: "2026-11-27", country: "US", events: 1420, unique_users: 412 },
+          { day: "2026-11-27", country: "DE", events: 690, unique_users: 208 },
+          { day: "2026-11-27", country: "IN", events: 540, unique_users: 195 },
         ];
 
     return NextResponse.json({
@@ -71,7 +78,22 @@ export async function POST(req: NextRequest) {
   if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   try {
-    const res = await client.execute(targetSql);
+    const res = await client.execute({
+      sql: compiled.parameterizedSql,
+      args: compiled.args,
+    });
+    await recordAuditEvent({
+      userId: user.id,
+      actorUsername: user.githubUsername,
+      organizationId: access.project.organizationId,
+      workspaceId: access.project.workspaceId,
+      projectId,
+      action: "nl_explorer.query",
+      resourceType: "analytics_query",
+      resourceId: compiled.intentLabel,
+      headers: req.headers,
+      metadata: { promptLength: prompt.length, rowCount: res.rows.length },
+    });
     return NextResponse.json({
       source: "live_db",
       intentLabel: compiled.intentLabel,

@@ -2,12 +2,23 @@ import { db } from "@/db";
 import { projects, syntheticRuns, syntheticTests } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { computeP95Latency, isValidPublicMonitorUrl } from "@/lib/monitors/checker";
+import { validateResolvedPublicUrl } from "@/lib/security/ssrf";
 import { dispatchCrashAlerts, resolveDecryptedWebhookConfig } from "@/lib/alerts/webhook";
 import { decryptSecret } from "@/lib/security/crypto";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { resolveSyntheticRegions } from "@/lib/synthetics/regions";
+import {
+  dispatchToDistributedRunner,
+  resolveDistributedRunnerEndpoints,
+  type DistributedRunnerEndpoint,
+} from "./distributed";
 
 export { EDGE_REGIONS } from "@/lib/synthetics/regions";
+export {
+  dispatchToDistributedRunner,
+  resolveDistributedRunnerEndpoints,
+  type DistributedRunnerEndpoint,
+};
 
 export interface SyntheticStep {
   action: "goto" | "fetch" | "submitForm";
@@ -188,8 +199,13 @@ async function executeStepsOnce(parsed: ParsedSyntheticYaml, region: string): Pr
     const url = resolveStepUrl(parsed.baseUrl, step.target);
     const t0 = Date.now();
     try {
-      const res = await fetch(url, {
+      const ssrfCheck = await validateResolvedPublicUrl(url, { allowHttp: true });
+      if (!ssrfCheck.valid || !ssrfCheck.normalized) {
+        throw new Error(ssrfCheck.reason || "Blocked unsafe synthetic target URL");
+      }
+      const res = await fetch(ssrfCheck.normalized, {
         method: step.method,
+        redirect: "error",
         headers: {
           "User-Agent": `DevPulse-Synthetics/1.0 (region=${region})`,
           "X-DevPulse-Region": region,
@@ -274,30 +290,40 @@ export async function executeSyntheticTestAcrossRegions(testId: string) {
 
   const parsed = parseSyntheticYaml(test.yamlSpec);
   const regions = resolveSyntheticRegions(test.regionsJson);
+  const runnersByRegion = resolveDistributedRunnerEndpoints();
 
   const runsOut: Array<{ region: string; status: "pass" | "fail"; totalLatencyMs: number; errorMessage: string | null }> = [];
   const nowIso = new Date().toISOString();
 
-  for (const region of regions) {
-    const res = await executeStepsOnce(parsed, region);
-    await db.insert(syntheticRuns).values({
-      id: `synr_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
-      testId: test.id,
-      projectId: test.projectId,
-      region,
-      status: res.status,
-      totalLatencyMs: res.totalLatencyMs,
-      stepResultsJson: JSON.stringify(res.stepResults).slice(0, 4000),
-      errorMessage: res.errorMessage,
-      ranAt: nowIso,
-    });
-    runsOut.push({
-      region,
-      status: res.status,
-      totalLatencyMs: res.totalLatencyMs,
-      errorMessage: res.errorMessage,
-    });
-  }
+  await Promise.all(
+    regions.map(async (region) => {
+      const regionKey = region.toLowerCase();
+      const candidates =
+        runnersByRegion.get(regionKey) || runnersByRegion.get("default") || [];
+      const remote =
+        candidates.length > 0
+          ? await dispatchToDistributedRunner(parsed, region, candidates)
+          : null;
+      const res = remote ?? (await executeStepsOnce(parsed, region));
+      await db.insert(syntheticRuns).values({
+        id: `synr_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+        testId: test.id,
+        projectId: test.projectId,
+        region,
+        status: res.status,
+        totalLatencyMs: res.totalLatencyMs,
+        stepResultsJson: JSON.stringify(res.stepResults).slice(0, 4000),
+        errorMessage: res.errorMessage,
+        ranAt: nowIso,
+      });
+      runsOut.push({
+        region,
+        status: res.status,
+        totalLatencyMs: res.totalLatencyMs,
+        errorMessage: res.errorMessage,
+      });
+    })
+  );
 
   const recentRuns = await db
     .select()

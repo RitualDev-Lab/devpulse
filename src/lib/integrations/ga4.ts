@@ -1,4 +1,4 @@
-import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
+import { assertSafePublicHttpsUrl, validateResolvedPublicUrl } from "@/lib/security/ssrf";
 
 export interface Ga4DailyPoint {
   date: string;
@@ -59,13 +59,19 @@ async function getGoogleAccessToken(credential: string): Promise<string> {
     throw new Error("Service Account JSON must include client_email and private_key.");
   }
 
+  const rawTokenUri = parsed.token_uri || "https://oauth2.googleapis.com/token";
+  const tokenUriCheck = await validateResolvedPublicUrl(rawTokenUri, { allowHttp: false });
+  if (!tokenUriCheck.valid || !tokenUriCheck.normalized) {
+    throw new Error(tokenUriCheck.reason || "Blocked unsafe Google token_uri.");
+  }
+
   const now = Math.floor(Date.now() / 1000);
   const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claim = base64UrlEncode(
     JSON.stringify({
       iss: parsed.client_email,
       scope: "https://www.googleapis.com/auth/analytics.readonly",
-      aud: parsed.token_uri || "https://oauth2.googleapis.com/token",
+      aud: tokenUriCheck.normalized,
       exp: now + 3600,
       iat: now,
     })
@@ -87,8 +93,10 @@ async function getGoogleAccessToken(credential: string): Promise<string> {
   );
   const assertion = `${signingInput}.${base64UrlEncode(new Uint8Array(sig))}`;
 
-  const tokenRes = await fetch(parsed.token_uri || "https://oauth2.googleapis.com/token", {
+  const tokenRes = await fetch(tokenUriCheck.normalized, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",

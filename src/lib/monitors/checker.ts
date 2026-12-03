@@ -4,7 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { dispatchCrashAlerts, resolveDecryptedWebhookConfig } from "@/lib/alerts/webhook";
 import { decryptSecret } from "@/lib/security/crypto";
 import { buildDowntimeEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
-import { validatePublicUrl } from "@/lib/security/ssrf";
+import { validatePublicUrl, validateResolvedPublicUrl } from "@/lib/security/ssrf";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 
 export function isValidPublicMonitorUrl(rawUrl: string): { valid: boolean; reason?: string; normalized?: string } {
@@ -50,11 +50,16 @@ export async function runMonitorCheck(monitorId: string, edgeRegion = "cf-edge")
   let errorMessage: string | null = null;
 
   try {
+    const ssrfCheck = await validateResolvedPublicUrl(monitor.url, { allowHttp: true });
+    if (!ssrfCheck.valid || !ssrfCheck.normalized) {
+      throw new Error(ssrfCheck.reason || "Blocked unsafe monitor target URL");
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(monitor.url, {
+    const res = await fetch(ssrfCheck.normalized, {
       method: monitor.method,
-      redirect: "follow",
+      redirect: "error",
       signal: controller.signal,
       headers: {
         "User-Agent": `DevPulse-EdgeMonitor/1.0 (+${PUBLIC_APP_URL})`,

@@ -489,3 +489,30 @@ export function symbolicateStackTrace(
     matchedMaps: Array.from(matchedSet),
   };
 }
+
+/**
+ * Extracts the longest available stack trace from an offloaded R2 crash object,
+ * supporting both structured JSON ({ stackTrace } / { stack }) and raw text/plain dumps.
+ */
+export function extractStackTraceFromR2Payload(
+  rawPayload: string,
+  inlineStackTrace = "",
+): string {
+  if (!rawPayload) return inlineStackTrace;
+  try {
+    const parsed = JSON.parse(rawPayload) as { stackTrace?: unknown; stack?: unknown };
+    const candidate =
+      typeof parsed.stackTrace === "string"
+        ? parsed.stackTrace
+        : typeof parsed.stack === "string"
+          ? parsed.stack
+          : "";
+    if (candidate.length > inlineStackTrace.length) {
+      return candidate;
+    }
+    return inlineStackTrace;
+  } catch {
+    const plain = rawPayload.trim();
+    return plain.length > inlineStackTrace.length ? rawPayload : inlineStackTrace;
+  }
+}

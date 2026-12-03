@@ -13,19 +13,12 @@ import { hashApiKey } from "@/lib/security/api-keys";
 import {
   SAML_PROVIDER_PRESETS,
   inspectX509Certificate,
+  parseAllowedDomains,
   type SamlProvider,
 } from "@/lib/saml/saml-core";
+import { resolveSafePublicOrigin } from "@/lib/security/origin";
 
 export const dynamic = "force-dynamic";
-
-function resolvePublicOrigin(req: NextRequest): string {
-  const fwdHost = req.headers.get("x-forwarded-host");
-  const fwdProto = req.headers.get("x-forwarded-proto") || "https";
-  if (fwdHost && process.env.NODE_ENV !== "development") {
-    return `${fwdProto}://${fwdHost}`;
-  }
-  return req.nextUrl.origin;
-}
 
 async function assertOrgOwner(organizationId: string, userId: string, githubUsername: string) {
   const [org] = await db
@@ -99,7 +92,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const origin = resolvePublicOrigin(req);
+    const origin = resolveSafePublicOrigin(req);
 
     const [cfg] = await db
       .select()
@@ -218,7 +211,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "save_saml") {
-      const origin = resolvePublicOrigin(req);
+      const origin = resolveSafePublicOrigin(req);
       const provider = (["okta", "azure_ad", "google", "custom"].includes(body.provider)
         ? body.provider
         : "custom") as SamlProvider;

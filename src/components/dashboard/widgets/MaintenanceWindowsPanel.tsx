@@ -33,6 +33,7 @@ export function MaintenanceWindowsPanel({
   const [suppressAlerts, setSuppressAlerts] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mountNow] = useState(() => Date.now());
 
   const load = useCallback(async () => {
     if (isDemo) {
@@ -201,7 +202,7 @@ export function MaintenanceWindowsPanel({
             </div>
             <div className="grid grid-cols-7 gap-1.5">
               {[0, 1, 2, 3, 4, 5, 6].map((offset) => {
-                const dayMs = Date.now() + offset * 86_400_000;
+                const dayMs = mountNow + offset * 86_400_000;
                 const dayIso = new Date(dayMs).toISOString().slice(0, 10);
                 const hasWindow = windows.some((w) => w.startsAt.slice(0, 10) === dayIso || w.isActiveNow);
                 return (

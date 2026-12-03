@@ -8,7 +8,14 @@ export interface PgSqlClientLike {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>;
 }
 
+export interface PgPoolLike {
+  connect: () => Promise<PgSqlClientLike & { release: () => void }>;
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>;
+  end?: () => Promise<void>;
+}
+
 const VALID_TENANT_ID_RE = /^[a-zA-Z0-9_-]{2,64}$/;
+const pgPools = new Map<string, PgPoolLike>();
 
 export function assertValidTenantOrgId(orgId: string): string {
   const clean = orgId.trim();
@@ -18,10 +25,29 @@ export function assertValidTenantOrgId(orgId: string): string {
   return clean;
 }
 
+export async function getPostgresPool(connectionString: string): Promise<PgPoolLike> {
+  const existing = pgPools.get(connectionString);
+  if (existing) return existing;
+
+  const pgModuleName = "pg";
+  const pgMod = (await import(/* webpackIgnore: true */ pgModuleName)) as {
+    Pool: new (opts: { connectionString: string; max?: number; ssl?: { rejectUnauthorized: boolean } }) => PgPoolLike;
+  };
+  const requiresSsl =
+    connectionString.includes("sslmode=require") || process.env.NODE_ENV === "production";
+  const pool = new pgMod.Pool({
+    connectionString,
+    max: 15,
+    ...(requiresSsl ? { ssl: { rejectUnauthorized: true } } : {}),
+  });
+  pgPools.set(connectionString, pool);
+  return pool;
+}
+
 export async function withTenantTx<T>(
   client: PgSqlClientLike,
   orgId: string,
-  fn: (txClient: PgSqlClientLike) => Promise<T>
+  fn: (txClient: PgSqlClientLike) => Promise<T>,
 ): Promise<T> {
   const validOrgId = assertValidTenantOrgId(orgId);
   await client.query("BEGIN");
@@ -34,5 +60,25 @@ export async function withTenantTx<T>(
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;
+  }
+}
+
+export async function queryWithTenantRls(
+  orgId: string,
+  sqlText: string,
+  params: unknown[] = [],
+  connectionString?: string,
+  poolOverride?: PgPoolLike,
+): Promise<{ rows: Array<Record<string, unknown>> }> {
+  const dsn = connectionString?.trim() || process.env.POSTGRES_DATABASE_URL?.trim();
+  if (!dsn && !poolOverride) {
+    throw new Error("POSTGRES_DATABASE_URL is not configured for PostgreSQL RLS execution");
+  }
+  const pool = poolOverride ?? (await getPostgresPool(dsn!));
+  const conn = await pool.connect();
+  try {
+    return await withTenantTx(conn, orgId, (tx) => tx.query(sqlText, params));
+  } finally {
+    conn.release();
   }
 }

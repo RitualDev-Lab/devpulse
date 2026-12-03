@@ -18,6 +18,7 @@ import { buildDefaultLayout } from "@/lib/layout/grid-engine";
 import { isValidPublicMonitorUrl } from "@/lib/monitors/checker";
 import { apiError } from "@/lib/security/api-error";
 import { resolveProjectAccess } from "@/lib/security/rbac";
+import { sanitizeProjectRow } from "@/lib/security/sanitize-project";
 
 export async function GET() {
   try {
@@ -274,7 +275,10 @@ export async function POST(request: Request) {
       await refreshProjectSnapshots(created[0], { userIdForOAuth: user.id }).catch(() => {});
     }
 
-    return NextResponse.json({ success: true, project: created[0] });
+    return NextResponse.json({
+      success: true,
+      project: created[0] ? sanitizeProjectRow(created[0]) : null,
+    });
   } catch (error: any) {
     return apiError(error, "Internal Server Error", 500);
   }

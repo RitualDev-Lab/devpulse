@@ -62,7 +62,7 @@ export function BugReportBadgeCard({ projectSlug, projectName }: BugReportBadgeC
         </div>
 
         <p className="text-xs text-zinc-300 mb-3">
-          Users of your package on npm or PyPI often don't have GitHub accounts to open issues. Give them this 1-click form to paste logs or report crashes.
+          Users of your package on npm or PyPI often don&apos;t have GitHub accounts to open issues. Give them this 1-click form to paste logs or report crashes.
         </p>
 
         {/* Public Link Box */}

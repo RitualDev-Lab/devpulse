@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { auditLogs } from "@/db/schema";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { getClientIp } from "./rate-limit";
 import { AUDIT_CHAIN_VERSION, computeAuditEntryHash } from "./audit-chain";
 
@@ -27,7 +27,8 @@ function isUniqueConstraintError(err: unknown): boolean {
 }
 
 /**
- * Appends a hash-chained security audit record to audit_logs. The chain is per actor (userId).
+ * Appends a hash-chained security audit record to audit_logs.
+ * Organization actions share one sequential chain per organizationId; personal actions chain per userId.
  * Failures are logged at error level and never thrown to callers, so a logging problem cannot break the
  * action being audited. A missing AUDIT_CHAIN_KEY therefore blocks writes and produces error logs.
  */
@@ -40,12 +41,17 @@ export async function recordAuditEvent(input: AuditEventInput): Promise<void> {
     const metadataJson = input.metadata ? JSON.stringify(input.metadata).slice(0, 4000) : null;
     // Same format as SQLite CURRENT_TIMESTAMP, set explicitly so the timestamp is covered by the hash.
     const createdAt = new Date().toISOString().slice(0, 19).replace("T", " ");
+    const orgScopeId = input.organizationId?.trim() || null;
 
     for (let attempt = 1; attempt <= MAX_APPEND_ATTEMPTS; attempt++) {
       const [latest] = await db
         .select({ seq: auditLogs.seq, entryHash: auditLogs.entryHash })
         .from(auditLogs)
-        .where(eq(auditLogs.userId, input.userId))
+        .where(
+          orgScopeId
+            ? eq(auditLogs.organizationId, orgScopeId)
+            : and(eq(auditLogs.userId, input.userId), isNull(auditLogs.organizationId))
+        )
         .orderBy(desc(auditLogs.seq), desc(auditLogs.createdAt))
         .limit(1);
 
@@ -58,7 +64,7 @@ export async function recordAuditEvent(input: AuditEventInput): Promise<void> {
         createdAt,
         userId: input.userId,
         actorUsername: input.actorUsername,
-        organizationId: input.organizationId || null,
+        organizationId: orgScopeId,
         workspaceId: input.workspaceId || null,
         projectId: input.projectId || null,
         action: input.action,
@@ -82,11 +88,19 @@ export async function recordAuditEvent(input: AuditEventInput): Promise<void> {
         // Head checkpoint for external retention. A log drain that keeps these lines lets an operator detect
         // truncation of newer entries, which the database alone cannot show.
         console.info(
-          JSON.stringify({ event: "audit_chain_head", userId: input.userId, seq, entryHash, createdAt })
+          JSON.stringify({
+            event: "audit_chain_head",
+            scope: orgScopeId ? "organization" : "user",
+            organizationId: orgScopeId,
+            userId: input.userId,
+            seq,
+            entryHash,
+            createdAt,
+          })
         );
         return;
       } catch (err) {
-        // Two writers read the same latest row. The unique (userId, seq) index rejects one of them; retry.
+        // Two writers read the same latest row. The unique (organization_id|user_id, seq) index rejects one; retry.
         if (!isUniqueConstraintError(err) || attempt === MAX_APPEND_ATTEMPTS) throw err;
       }
     }

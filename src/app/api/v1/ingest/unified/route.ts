@@ -1,0 +1,139 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/db";
+import { errorEvents, structuredLogs } from "@/db/schema";
+import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { recordAuditEvent } from "@/lib/security/audit";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { scrubTelemetryValue } from "@/lib/security/ingest-scrub";
+import { devpulseMetrics, extractOrCreateRequestId } from "@/lib/telemetry/otel";
+
+export const dynamic = "force-dynamic";
+
+const ALLOWED_SOURCES = new Set(["agentshield", "dbshield", "poly"]);
+
+export interface UnifiedSecurityEventInput {
+  source: "agentshield" | "dbshield" | "poly";
+  eventType: string;
+  severity?: "critical" | "high" | "medium" | "low" | "info";
+  action: string;
+  projectId?: string;
+  actor?: string;
+  target?: string;
+  framework?: string;
+  metadata?: Record<string, unknown>;
+  timestamp?: string;
+}
+
+export async function POST(req: NextRequest) {
+  const requestId = extractOrCreateRequestId(req.headers);
+  const auth = req.headers.get("authorization") || "";
+  const token = auth.replace(/^Bearer\s+/i, "").trim();
+  if (!token) {
+    return NextResponse.json(
+      { error: "Missing Authorization Bearer telemetry key" },
+      { status: 401, headers: { "X-Request-Id": requestId } }
+    );
+  }
+
+  const rl = await checkRateLimit({
+    key: `unified:${getClientIp(req.headers)}`,
+    limit: 300,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded" },
+      { status: 429, headers: { "X-Request-Id": requestId } }
+    );
+  }
+
+  const project = await verifyTelemetryApiKey(token);
+  if (!project) {
+    return NextResponse.json(
+      { error: "Invalid telemetry key" },
+      { status: 403, headers: { "X-Request-Id": requestId } }
+    );
+  }
+
+  const body = (await req.json().catch(() => null)) as
+    | { events?: UnifiedSecurityEventInput[] }
+    | UnifiedSecurityEventInput
+    | null;
+  const rawEvents = Array.isArray((body as { events?: UnifiedSecurityEventInput[] })?.events)
+    ? (body as { events: UnifiedSecurityEventInput[] }).events
+    : body && "source" in body
+      ? [body]
+      : [];
+
+  if (rawEvents.length === 0 || rawEvents.length > 100) {
+    return NextResponse.json(
+      { error: "Provide between 1 and 100 unified security events" },
+      { status: 400, headers: { "X-Request-Id": requestId } }
+    );
+  }
+
+  let accepted = 0;
+  for (const rawEvt of rawEvents) {
+    if (!rawEvt || !ALLOWED_SOURCES.has(rawEvt.source) || !rawEvt.eventType || !rawEvt.action) {
+      continue;
+    }
+    const evt = scrubTelemetryValue(rawEvt) as UnifiedSecurityEventInput;
+    const sev = evt.severity || "info";
+    const nowMs = Date.now();
+    const tsIso = evt.timestamp || new Date(nowMs).toISOString();
+
+    await db.insert(structuredLogs).values({
+      id: `ulog_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      projectId: project.id,
+      level: sev === "critical" ? "fatal" : sev === "high" ? "error" : sev === "medium" ? "warn" : "info",
+      serviceName: evt.source,
+      message: `[${evt.source}] ${evt.eventType} (${evt.action})${evt.target ? ` -> ${evt.target}` : ""}`,
+      labelsJson: JSON.stringify({
+        source: evt.source,
+        eventType: evt.eventType,
+        action: evt.action,
+        framework: evt.framework || null,
+        metadata: evt.metadata || {},
+      }).slice(0, 4000),
+      timestampMs: nowMs,
+      timestampIso: tsIso,
+    });
+
+    if (sev === "critical" || sev === "high") {
+      await db.insert(errorEvents).values({
+        id: `uevt_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+        projectId: project.id,
+        errorName: `${evt.source}:${evt.eventType}`,
+        message: `Policy ${evt.action} by ${evt.actor || "system"} on ${evt.target || "resource"}`,
+        runtime: evt.source,
+        platform: "security-plane",
+        errorCategory: "security",
+      });
+    }
+
+    await recordAuditEvent({
+      userId: project.userId,
+      actorUsername: evt.actor || evt.source,
+      organizationId: project.organizationId,
+      workspaceId: project.workspaceId,
+      projectId: project.id,
+      action: `${evt.source}.${evt.eventType}`,
+      resourceType: evt.framework || "security_policy",
+      resourceId: evt.target || null,
+      status: evt.action.toUpperCase() === "BLOCKED" ? "denied" : "success",
+      headers: req.headers,
+      metadata: { severity: sev, ...evt.metadata },
+    });
+
+    devpulseMetrics.inc("devpulse_unified_security_events_total", {
+      source: evt.source,
+      severity: sev,
+    });
+    accepted++;
+  }
+
+  return NextResponse.json(
+    { accepted, projectId: project.id, requestId },
+    { status: 202, headers: { "X-Request-Id": requestId } }
+  );
+}

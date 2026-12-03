@@ -152,3 +152,25 @@ export async function verifyAuditChain(rows: AuditChainRow[]): Promise<AuditChai
 
   return { valid: true, checked };
 }
+
+/**
+ * Filters mixed audit log rows to a single organization's hash chain in ascending sequence order.
+ */
+export function scopeAuditChainRowsByOrg(
+  rows: AuditChainRow[],
+  organizationId: string
+): AuditChainRow[] {
+  return rows
+    .filter((row) => row.organizationId === organizationId)
+    .sort((a, b) => a.seq - b.seq || a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * Verifies an organization-scoped audit chain.
+ */
+export async function verifyOrgAuditChain(
+  rows: AuditChainRow[],
+  organizationId: string
+): Promise<AuditChainVerification> {
+  return verifyAuditChain(scopeAuditChainRowsByOrg(rows, organizationId));
+}

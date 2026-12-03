@@ -1,6 +1,7 @@
 "use client";
 
 import { PORTAL_DOMAIN } from "@/lib/config/app-url";
+import Link from "next/link";
 import React, { useState } from "react";
 import {
   Activity,
@@ -67,7 +68,7 @@ export function DashboardHeader({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           {/* Left: Branding & Multi-Project Workspace Switcher */}
           <div className="flex items-center gap-3">
-            <a href="/" className="flex items-center gap-2.5 group">
+            <Link href="/" className="flex items-center gap-2.5 group">
               <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 p-[1px] shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition">
                 <div className="w-full h-full bg-zinc-950 rounded-[11px] flex items-center justify-center">
                   <Activity className="w-4 h-4 text-indigo-400" />
@@ -76,7 +77,7 @@ export function DashboardHeader({
               <span className="font-extrabold text-white text-base tracking-tight hidden sm:inline">
                 DevPulse
               </span>
-            </a>
+            </Link>
 
             {/* Separator */}
             <div className="h-5 w-[1px] bg-zinc-800" />

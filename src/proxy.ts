@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PRIMARY_PORTAL_DOMAIN } from "@/lib/domains/cloudflare-saas";
 import { applySecurityHeaders } from "@/lib/security/headers";
+import { devpulseMetrics, extractOrCreateRequestId, parseTraceparent, formatTraceparent } from "@/lib/telemetry/otel";
 
 const MAIN_APP_HOSTS = new Set([
   PRIMARY_PORTAL_DOMAIN,
@@ -17,6 +18,18 @@ function stripPort(hostHeader: string): string {
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  const requestId = extractOrCreateRequestId(request.headers);
+  const { traceId } = parseTraceparent(request.headers.get("traceparent"));
+  const traceparent = formatTraceparent(
+    traceId,
+    requestId.replace(/[^0-9a-f]/g, "").padEnd(16, "0").slice(0, 16)
+  );
+  devpulseMetrics.inc("devpulse_proxy_requests_total", { pathname: pathname.slice(0, 64) });
+  const attachCorrelation = (res: NextResponse) => {
+    res.headers.set("X-Request-Id", requestId);
+    res.headers.set("traceparent", traceparent);
+    return applySecurityHeaders(res, pathname);
+  };
   const rawHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
   const host = stripPort(rawHost);
 
@@ -46,7 +59,7 @@ export function proxy(request: NextRequest) {
     pathname === "/favicon.ico" ||
     /\.(svg|png|jpe?g|gif|webp|ico|css|js|map|txt|xml)$/i.test(pathname)
   ) {
-    return applySecurityHeaders(NextResponse.next(), pathname);
+    return attachCorrelation(NextResponse.next());
   }
 
   if (!host || MAIN_APP_HOSTS.has(host) || host.endsWith(".pages.dev")) {
@@ -56,7 +69,7 @@ export function proxy(request: NextRequest) {
       callbackUrl.pathname = "/auth/callback";
       return NextResponse.redirect(callbackUrl);
     }
-    return applySecurityHeaders(NextResponse.next(), pathname);
+    return attachCorrelation(NextResponse.next());
   }
 
   let hostKey: string | null = null;

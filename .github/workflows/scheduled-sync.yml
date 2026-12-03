@@ -18,13 +18,9 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           DEVPULSE_APP_URL: ${{ vars.DEVPULSE_APP_URL }}
         run: |
-          if [ -z "$DEVPULSE_APP_URL" ]; then
-            echo "ERROR: DEVPULSE_APP_URL repository variable is not configured."
-            exit 1
-          fi
-          if [ -z "$CRON_SECRET" ]; then
-            echo "ERROR: CRON_SECRET repository secret is not configured."
-            exit 1
+          if [ -z "$DEVPULSE_APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::notice::Skipping DevPulse Scheduled Sync: configure vars.DEVPULSE_APP_URL and secrets.CRON_SECRET to enable."
+            exit 0
           fi
           echo "Triggering DevPulse scheduled metrics ingestion..."
           RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST \

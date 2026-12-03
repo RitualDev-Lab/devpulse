@@ -14,6 +14,7 @@ import { recordAuditEvent } from "@/lib/security/audit";
 import { verifyGitHubRepoOwnership } from "@/lib/security/github-ownership";
 import { encryptSecret } from "@/lib/security/crypto";
 import { apiError } from "@/lib/security/api-error";
+import { sanitizeProjectRow } from "@/lib/security/sanitize-project";
 
 export async function POST(request: Request) {
   try {
@@ -87,7 +88,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         message: "Repository is already imported.",
-        project: existing[0],
+        project: sanitizeProjectRow(existing[0]),
         summary: scanned.summary,
       });
     }
@@ -231,7 +232,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      project: created[0],
+      project: created[0] ? sanitizeProjectRow(created[0]) : null,
       summary: scanned.summary,
     });
   } catch (error: any) {

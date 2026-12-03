@@ -5,6 +5,8 @@ import { eq, and, or, desc, inArray, sql } from "drizzle-orm";
 import type { AuthenticatedUser } from "@/lib/auth";
 
 import { normalizeOrgRole, type OrgRole } from "./org-roles";
+import { canSessionAccessProjectScope, isSamlSession } from "./session-scope";
+import { checkOpenFgaPermission, resolveOpenFgaConfig } from "./openfga";
 
 export { VALID_ORG_ROLES, normalizeOrgRole, clampProvisionedRole, type OrgRole } from "./org-roles";
 
@@ -47,7 +49,14 @@ export async function resolveProjectAccess(
 
   if (!proj) return null;
 
-  if (proj.userId === user.id) {
+  // SAML SSO sessions are strictly scoped to ssoOrganizationId (never personal projects or other orgs)
+  if (!canSessionAccessProjectScope(user, proj)) {
+    return null;
+  }
+
+  const samlScoped = isSamlSession(user);
+
+  if (!samlScoped && proj.userId === user.id) {
     return {
       project: proj,
       role: "owner",
@@ -87,11 +96,13 @@ export async function resolveProjectAccess(
     .where(
       and(
         eq(organizationMembers.organizationId, proj.organizationId),
-        or(
-          eq(organizationMembers.userId, user.id),
-          eq(organizationMembers.githubUsername, normalizedHandle),
-          normalizedEmail ? sql`lower(${organizationMembers.email}) = ${normalizedEmail}` : sql`0`
-        )
+        samlScoped
+          ? eq(organizationMembers.userId, user.id)
+          : or(
+              eq(organizationMembers.userId, user.id),
+              eq(organizationMembers.githubUsername, normalizedHandle),
+              normalizedEmail ? sql`lower(${organizationMembers.email}) = ${normalizedEmail}` : sql`0`
+            )
       )
     )
     .limit(1);
@@ -107,12 +118,31 @@ export async function resolveProjectAccess(
   }
 
   const role = normalizeOrgRole(membership.role);
+  const fgaCfg = resolveOpenFgaConfig();
+  let canRead = true;
+  let canWrite = roleAllowsWrite(role);
+  let canManageSecurity = roleAllowsSecurityAdmin(role);
+
+  if (fgaCfg.enabled && proj.organizationId) {
+    const projectObj = `project:${proj.id}`;
+    const orgObj = `organization:${proj.organizationId}`;
+    const [fgaRead, fgaWrite, fgaSecrets] = await Promise.all([
+      checkOpenFgaPermission({ userId: user.id, object: projectObj, parentOrgObject: orgObj, requiredRelation: "can_read", config: fgaCfg }),
+      checkOpenFgaPermission({ userId: user.id, object: projectObj, parentOrgObject: orgObj, requiredRelation: "can_write", config: fgaCfg }),
+      checkOpenFgaPermission({ userId: user.id, object: projectObj, parentOrgObject: orgObj, requiredRelation: "can_read_secrets", config: fgaCfg }),
+    ]);
+    canRead = fgaRead;
+    if (!canRead) return null;
+    canWrite = fgaWrite;
+    canManageSecurity = canManageSecurity && fgaSecrets;
+  }
+
   return {
     project: proj,
     role,
-    canRead: true,
-    canWrite: roleAllowsWrite(role),
-    canManageSecurity: roleAllowsSecurityAdmin(role),
+    canRead,
+    canWrite,
+    canManageSecurity,
     canManageBilling: roleAllowsBilling(role),
   };
 }
@@ -121,6 +151,51 @@ export async function resolveProjectAccess(
  * Lists all projects accessible to a user across multi-org / workspace memberships.
  */
 export const listAccessibleProjects = cache(async function listAccessibleProjects(user: AuthenticatedUser) {
+  if (isSamlSession(user)) {
+    const ssoOrgId = user.ssoOrganizationId;
+    if (!ssoOrgId) return [];
+
+    const [memberships, ownedOrgs] = await Promise.all([
+      db
+        .select({
+          organizationId: organizationMembers.organizationId,
+          role: organizationMembers.role,
+          status: organizationMembers.status,
+        })
+        .from(organizationMembers)
+        .where(
+          and(
+            eq(organizationMembers.organizationId, ssoOrgId),
+            eq(organizationMembers.userId, user.id)
+          )
+        ),
+      db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(and(eq(organizations.id, ssoOrgId), eq(organizations.ownerUserId, user.id))),
+    ]);
+
+    let ssoRole: OrgRole | null = null;
+    for (const m of memberships) {
+      if (m.status !== "suspended") {
+        ssoRole = normalizeOrgRole(m.role);
+        break;
+      }
+    }
+    if (ownedOrgs.length > 0) {
+      ssoRole = "owner";
+    }
+    if (!ssoRole) return [];
+
+    const rows = await db
+      .select()
+      .from(projects)
+      .where(eq(projects.organizationId, ssoOrgId))
+      .orderBy(desc(projects.createdAt));
+
+    return rows.map((p) => ({ ...p, accessRole: ssoRole as OrgRole }));
+  }
+
   const normalizedHandle = user.githubUsername.toLowerCase();
   const normalizedEmail = user.email ? user.email.toLowerCase() : null;
 

@@ -131,6 +131,18 @@ export async function POST(req: NextRequest) {
       if (!found) return NextResponse.json({ error: "Synthetic test not found" }, { status: 404 });
 
       const result = await executeSyntheticTestAcrossRegions(testId);
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId: access.project.organizationId,
+        workspaceId: access.project.workspaceId,
+        projectId,
+        action: "synthetic.test_run",
+        resourceType: "synthetic_test",
+        resourceId: testId,
+        headers: req.headers,
+        metadata: { regions: result.runs.length, status: result.status },
+      });
       return NextResponse.json({ success: true, result });
     }
 
@@ -139,6 +151,17 @@ export async function POST(req: NextRequest) {
       await db
         .delete(syntheticTests)
         .where(and(eq(syntheticTests.id, testId), eq(syntheticTests.projectId, projectId)));
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId: access.project.organizationId,
+        workspaceId: access.project.workspaceId,
+        projectId,
+        action: "synthetic.test_deleted",
+        resourceType: "synthetic_test",
+        resourceId: testId,
+        headers: req.headers,
+      });
       return NextResponse.json({ success: true });
     }
 

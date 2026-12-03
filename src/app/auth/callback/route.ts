@@ -11,20 +11,17 @@ import {
   computeSupabaseCookieFingerprint,
   createSignedSessionCacheToken,
 } from "@/lib/security/session-cache";
+import {
+  resolveSafePublicOrigin,
+  sanitizeRelativeRedirectPath,
+} from "@/lib/security/origin";
 import { cookies } from "next/headers";
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/dashboard";
-
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const isLocalEnv = process.env.NODE_ENV === "development";
-  const baseUrl = isLocalEnv
-    ? origin
-    : forwardedHost
-    ? `https://${forwardedHost}`
-    : origin;
+  const next = sanitizeRelativeRedirectPath(searchParams.get("next"), "/dashboard");
+  const baseUrl = resolveSafePublicOrigin(request);
 
   if (code) {
     const supabase = await createClient();

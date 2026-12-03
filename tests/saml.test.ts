@@ -24,7 +24,7 @@ const config: SamlConfigRecord = {
   attributeName: "name",
   attributeRole: "role",
   defaultRole: "viewer",
-  allowedDomains: null,
+  allowedDomains: "example.com",
 } as unknown as SamlConfigRecord;
 
 function isoOffset(ms: number) {
@@ -132,6 +132,15 @@ test("rejects a response with a wrong InResponseTo", async () => {
 test("rejects an unsolicited response (no pending AuthnRequest)", async () => {
   const signed = signAssertion(responseXml(assertionXml()), privatePem);
   await expectRejected(signed, null);
+});
+
+test("rejects SAML response when allowedDomains is empty or null", async () => {
+  const signed = signAssertion(responseXml(assertionXml()), privatePem);
+  const noDomainConfig = { ...config, allowedDomains: null } as unknown as SamlConfigRecord;
+  await assert.rejects(
+    parseSamlResponse(encode(signed), noDomainConfig, { acsUrl: ACS, expectedRequest }),
+    /allowed email domain/i,
+  );
 });
 
 test("rejects an assertion from a different issuer", async () => {

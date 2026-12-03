@@ -272,3 +272,52 @@ export async function deleteR2Object(creds: R2Credentials, objectKey: string): P
     return false;
   }
 }
+
+export async function putR2BucketLifecycle(
+  creds: R2Credentials,
+  lifecycleXml: string
+): Promise<{ ok: boolean; status: number }> {
+  const endpointUrl = new URL(creds.endpoint);
+  const region = inferRegion(creds.endpoint, creds.region);
+  const { amzDate, dateStamp } = getAmzDates();
+  const payloadHash = await sha256Hex(lifecycleXml);
+  const canonicalUri = `/${creds.bucketName}`;
+  const canonicalQuerystring = "lifecycle=";
+  const headersToSign: Record<string, string> = {
+    host: endpointUrl.host,
+    "x-amz-content-sha256": payloadHash,
+    "x-amz-date": amzDate,
+  };
+  const sortedKeys = Object.keys(headersToSign).sort();
+  const canonicalHeaders = sortedKeys.map((k) => `${k}:${headersToSign[k]}\n`).join("");
+  const signedHeaders = sortedKeys.join(";");
+  const canonicalRequest = [
+    "PUT",
+    canonicalUri,
+    canonicalQuerystring,
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join("\n");
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    await sha256Hex(canonicalRequest),
+  ].join("\n");
+  const signingKey = await getSigningKey(creds.secretAccessKey, dateStamp, region, "s3");
+  const signature = toHex(await hmacSha256(signingKey, stringToSign));
+
+  const res = await fetch(`${endpointUrl.origin}${canonicalUri}?${canonicalQuerystring}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/xml",
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate,
+      Authorization: `AWS4-HMAC-SHA256 Credential=${creds.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    },
+    body: lifecycleXml,
+  });
+  return { ok: res.ok, status: res.status };
+}

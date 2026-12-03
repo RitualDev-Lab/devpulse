@@ -156,3 +156,15 @@ export async function decryptSecret(stored?: string | null): Promise<string | nu
     ? lastError
     : new Error("Failed to decrypt secret with available encryption keys.");
 }
+
+/**
+ * Re-encrypts a legacy or prior-version encrypted secret under CURRENT_KEY_VERSION.
+ */
+export async function rotateSecretCiphertext(stored?: string | null): Promise<string | null> {
+  if (!stored) return null;
+  const trimmed = stored.trim();
+  if (!trimmed) return null;
+  const plain = await decryptSecret(trimmed);
+  if (!plain) return null;
+  return encryptSecret(plain);
+}

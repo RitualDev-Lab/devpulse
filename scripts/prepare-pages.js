@@ -69,62 +69,15 @@ export default {
                 if (reqOrResp instanceof Response) {
                     return reqOrResp;
                 }
-                if (url.searchParams.has("__debug")) {
-                    return new Response(JSON.stringify({
-                        reqOrResp,
-                        envKeys: Object.keys(env || {}),
-                        url: request.url
-                    }, null, 2), {
-                        status: 200,
-                        headers: { "content-type": "application/json" }
-                    });
-                }
 
-                const capturedErrors = [];
-                const originalConsoleError = console.error;
-                console.error = (...args) => {
-                    capturedErrors.push(args.map(a => (a && a.stack) ? a.stack : String(a)).join(" "));
-                    originalConsoleError(...args);
-                };
-
-                let res;
-                try {
-                    const { handler } = await import("./server-functions/default/handler.mjs");
-                    res = await handler(reqOrResp, env, ctx, request.signal);
-                } finally {
-                    console.error = originalConsoleError;
-                }
-
-                if (url.searchParams.has("__debug_errors") || (res && res.status === 500 && capturedErrors.length > 0)) {
-                    return new Response(JSON.stringify({
-                        status: res ? res.status : 500,
-                        errors: capturedErrors,
-                        url: request.url
-                    }, null, 2), {
-                        status: 500,
-                        headers: { "content-type": "application/json" }
-                    });
-                }
-
-                if (url.searchParams.has("__debug_res")) {
-                    const cloned = res.clone();
-                    const text = await cloned.text();
-                    return new Response(JSON.stringify({
-                        status: res.status,
-                        headers: Object.fromEntries(res.headers.entries()),
-                        body: text
-                    }, null, 2), {
-                        status: 200,
-                        headers: { "content-type": "application/json" }
-                    });
-                }
-                return res;
+                const { handler } = await import("./server-functions/default/handler.mjs");
+                return await handler(reqOrResp, env, ctx, request.signal);
             });
         } catch (err) {
             console.error("Next.js Server Execution Error:", err);
-            return new Response("DevPulse Edge Error:\\n" + (err.stack || err.message || String(err)), {
+            return new Response(JSON.stringify({ error: "Internal Server Error" }), {
                 status: 500,
-                headers: { "content-type": "text/plain; charset=utf-8" }
+                headers: { "content-type": "application/json; charset=utf-8" }
             });
         }
     },

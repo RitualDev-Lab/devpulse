@@ -11,6 +11,7 @@ import { runDueSyntheticTests } from "@/lib/synthetics/yaml-runner";
 import { refreshAllProjectSnapshots } from "@/lib/dashboard/snapshots";
 import { pruneExpiredRateLimits } from "@/lib/security/rate-limit";
 import { pruneExpiredPendingUploads } from "@/lib/storage/quota";
+import { purgeExpiredTelemetryForAllTiers, syncR2RetentionLifecycle } from "@/lib/retention/worker";
 import { apiError } from "@/lib/security/api-error";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,8 @@ async function handleSync(req: NextRequest) {
       syntheticsSummary,
       prunedRateLimits,
       prunedPendingUploads,
+      retentionSummary,
+      r2LifecycleSummary,
     ] = await Promise.all([
       syncAllProjects({ offset, limit }),
       refreshAllProjectSnapshots(limit).catch(() => ({ refreshed: 0, projectIds: [] })),
@@ -66,6 +69,12 @@ async function handleSync(req: NextRequest) {
       runDueSyntheticTests().catch(() => ({ totalActive: 0, executed: 0 })),
       pruneExpiredRateLimits(),
       pruneExpiredPendingUploads(),
+      purgeExpiredTelemetryForAllTiers({ limitProjects: limit }).catch(() => ({
+        projectsProcessed: 0,
+        r2ObjectsDeleted: 0,
+        byTier: {},
+      })),
+      syncR2RetentionLifecycle().catch(() => ({ applied: false })),
     ]);
 
     // Dispatch weekly maintainer digest for projects opted into digestEnabled (>7 days since lastDigestSentAt)
@@ -105,6 +114,8 @@ async function handleSync(req: NextRequest) {
       maintenance: {
         prunedRateLimits,
         prunedPendingUploads,
+        retentionSummary,
+        r2LifecycleSummary,
       },
       digestsSent,
       details: results,

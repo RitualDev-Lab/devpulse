@@ -149,6 +149,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
       }
       const result = await runMonitorCheck(monitorId, "manual");
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId: access.project.organizationId,
+        workspaceId: access.project.workspaceId,
+        projectId,
+        action: "monitor.ping",
+        resourceType: "uptime_monitor",
+        resourceId: monitorId,
+        headers: req.headers,
+        metadata: { status: result.status, latencyMs: result.latencyMs },
+      });
       return NextResponse.json({ success: true, result });
     }
 
@@ -159,6 +171,18 @@ export async function POST(req: NextRequest) {
         .update(uptimeMonitors)
         .set({ isActive, updatedAt: new Date().toISOString() })
         .where(and(eq(uptimeMonitors.id, monitorId), eq(uptimeMonitors.projectId, projectId)));
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId: access.project.organizationId,
+        workspaceId: access.project.workspaceId,
+        projectId,
+        action: "monitor.toggle",
+        resourceType: "uptime_monitor",
+        resourceId: monitorId,
+        headers: req.headers,
+        metadata: { isActive },
+      });
       return NextResponse.json({ success: true, isActive });
     }
 

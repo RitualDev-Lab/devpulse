@@ -3,20 +3,12 @@ import { db } from "@/db";
 import { samlConfig, organizations } from "@/db/schema";
 import { eq, or } from "drizzle-orm";
 import { buildSpMetadataXml } from "@/lib/saml/saml-core";
+import { resolveSafePublicOrigin } from "@/lib/security/origin";
 
 export const dynamic = "force-dynamic";
 
-function resolvePublicOrigin(req: NextRequest): string {
-  const fwdHost = req.headers.get("x-forwarded-host");
-  const fwdProto = req.headers.get("x-forwarded-proto") || "https";
-  if (fwdHost && process.env.NODE_ENV !== "development") {
-    return `${fwdProto}://${fwdHost}`;
-  }
-  return req.nextUrl.origin;
-}
-
 export async function GET(req: NextRequest) {
-  const origin = resolvePublicOrigin(req);
+  const origin = resolveSafePublicOrigin(req);
   const acsUrl = `${origin}/api/auth/saml`;
   const orgParam = req.nextUrl.searchParams.get("org");
   let spEntityId = origin;

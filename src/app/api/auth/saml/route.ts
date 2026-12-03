@@ -11,6 +11,7 @@ import { eq, and, or, sql } from "drizzle-orm";
 import {
   buildSamlAuthnRequest,
   buildSpMetadataXml,
+  parseAllowedDomains,
   parseSamlResponse,
   SAML_REQUEST_TTL_MS,
 } from "@/lib/saml/saml-core";
@@ -19,28 +20,15 @@ import {
   buildSsoCookieOptions,
   createSsoSessionToken,
 } from "@/lib/saml/sso-session";
+import { consumeAssertionIdOnce } from "@/lib/saml/replay-cache";
 import { getCurrentUser } from "@/lib/auth";
 import { recordAuditEvent } from "@/lib/security/audit";
+import {
+  resolveSafePublicOrigin,
+  sanitizeRelativeRedirectPath,
+} from "@/lib/security/origin";
 
 export const dynamic = "force-dynamic";
-
-function resolvePublicOrigin(req: NextRequest): string {
-  const fwdHost = req.headers.get("x-forwarded-host");
-  const fwdProto = req.headers.get("x-forwarded-proto") || "https";
-  if (fwdHost && process.env.NODE_ENV !== "development") {
-    return `${fwdProto}://${fwdHost}`;
-  }
-  return req.nextUrl.origin;
-}
-
-function sanitizeRedirectPath(raw?: string | null): string {
-  if (!raw) return "/dashboard";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
-    return "/dashboard";
-  }
-  return trimmed;
-}
 
 async function findOrgByIdOrSlug(idOrSlug: string) {
   const clean = idOrSlug.trim();
@@ -62,11 +50,7 @@ async function findActiveSamlByDomain(domainInput: string) {
     .where(eq(samlConfig.isActive, true));
 
   for (const cfg of activeConfigs) {
-    if (!cfg.allowedDomains) continue;
-    const list = cfg.allowedDomains
-      .split(",")
-      .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
-      .filter(Boolean);
+    const list = parseAllowedDomains(cfg.allowedDomains);
     if (list.includes(domain)) {
       return cfg;
     }
@@ -92,7 +76,7 @@ function deriveSafeSsoHandle(email: string): string {
  * - ?org=<idOrSlug> or ?domain=... -> SP-initiated SAML AuthnRequest 302 redirect to IdP
  */
 export async function GET(req: NextRequest) {
-  const origin = resolvePublicOrigin(req);
+  const origin = resolveSafePublicOrigin(req);
   const acsUrl = `${origin}/api/auth/saml`;
   const action = req.nextUrl.searchParams.get("action");
   const wantMetadata = req.nextUrl.searchParams.get("metadata") === "1" || action === "metadata";
@@ -160,12 +144,12 @@ export async function GET(req: NextRequest) {
       cfg = await findActiveSamlByDomain(domainParam);
     }
 
-    if (!cfg || !cfg.isActive) {
+    if (!cfg || !cfg.isActive || parseAllowedDomains(cfg.allowedDomains).length === 0) {
       return NextResponse.redirect(`${origin}/dashboard?error=sso-not-configured`);
     }
 
     const relayState = `rs_${crypto.randomUUID().replace(/-/g, "")}`;
-    const redirectTo = sanitizeRedirectPath(req.nextUrl.searchParams.get("redirect"));
+    const redirectTo = sanitizeRelativeRedirectPath(req.nextUrl.searchParams.get("redirect"));
     const expiresAt = new Date(Date.now() + SAML_REQUEST_TTL_MS).toISOString();
 
     const { redirectUrl, requestId } = await buildSamlAuthnRequest(
@@ -194,7 +178,7 @@ export async function GET(req: NextRequest) {
  * SAML 2.0 HTTP-POST Assertion Consumer Service (ACS) callback from Okta / Azure AD / Google Workspace.
  */
 export async function POST(req: NextRequest) {
-  const origin = resolvePublicOrigin(req);
+  const origin = resolveSafePublicOrigin(req);
   const isHttps = origin.startsWith("https://");
 
   try {
@@ -238,7 +222,7 @@ export async function POST(req: NextRequest) {
     }
 
     const organizationId = sessionRow.organizationId;
-    const redirectTo = sanitizeRedirectPath(sessionRow.redirectTo);
+    const redirectTo = sanitizeRelativeRedirectPath(sessionRow.redirectTo);
     const expectedRequest = sessionRow.requestId
       ? { id: sessionRow.requestId, issuedAt: Date.parse(sessionRow.expiresAt) - SAML_REQUEST_TTL_MS }
       : null;
@@ -249,8 +233,8 @@ export async function POST(req: NextRequest) {
       .where(and(eq(samlConfig.organizationId, organizationId), eq(samlConfig.isActive, true)))
       .limit(1);
 
-    if (!cfg) {
-      return NextResponse.redirect(`${origin}/?error=saml-disabled`);
+    if (!cfg || parseAllowedDomains(cfg.allowedDomains).length === 0) {
+      return NextResponse.redirect(`${origin}/?error=sso-not-configured`);
     }
 
     // 3. Cryptographically verify XML signature, Issuer, Conditions, Domain, Role
@@ -270,25 +254,82 @@ export async function POST(req: NextRequest) {
       { acsUrl: `${origin}/api/auth/saml`, expectedRequest }
     );
 
-    // 4. Find or JIT-provision Turso user record
+    // 4. Enforce assertion replay protection (single-use assertion ID within org scope)
+    const replayCheck = await consumeAssertionIdOnce(
+      organizationId,
+      samlUser.assertionId || `${samlUser.nameId}:${samlUser.email}:${sessionRow.requestId || relayState}`,
+      600,
+    );
+    if (!replayCheck.accepted) {
+      await recordAuditEvent({
+        userId: `sso_${samlUser.email.toLowerCase()}`,
+        actorUsername: samlUser.email,
+        organizationId,
+        action: "auth.saml_replay_blocked",
+        resourceType: "sso_assertion",
+        resourceId: samlUser.assertionId || relayState,
+        status: "denied",
+        headers: req.headers,
+        metadata: { reason: replayCheck.reason },
+      });
+      return NextResponse.redirect(`${origin}/?error=saml-replay`);
+    }
+
+    // 5. Enforce SCIM suspension check & scope user identity strictly to this organization
+    // Never look up global `users` by email across tenants, which would allow an IdP to
+    // bind to another user's personal account or external organizations.
     const normalizedEmail = samlUser.email.toLowerCase();
-    const [existingUser] = await db
+    const [existingMember] = await db
       .select()
-      .from(users)
-      .where(sql`lower(${users.email}) = ${normalizedEmail}`)
+      .from(organizationMembers)
+      .where(
+        and(
+          eq(organizationMembers.organizationId, organizationId),
+          sql`lower(${organizationMembers.email}) = ${normalizedEmail}`
+        )
+      )
       .limit(1);
+
+    if (existingMember?.status === "suspended") {
+      await recordAuditEvent({
+        userId: existingMember.userId || `sso_${normalizedEmail}`,
+        actorUsername: existingMember.githubUsername,
+        organizationId,
+        action: "auth.saml_login",
+        resourceType: "user",
+        resourceId: existingMember.userId || existingMember.id,
+        status: "denied",
+        headers: req.headers,
+        metadata: { reason: "member_suspended_by_scim", email: normalizedEmail },
+      });
+      return NextResponse.redirect(`${origin}/?error=sso-suspended`);
+    }
 
     let userId: string;
     let actorUsername: string;
+    const memberUser =
+      existingMember?.userId
+        ? (
+            await db
+              .select()
+              .from(users)
+              .where(eq(users.id, existingMember.userId))
+              .limit(1)
+          )[0]
+        : undefined;
 
-    if (existingUser) {
-      userId = existingUser.id;
-      actorUsername = existingUser.githubUsername;
-      if (samlUser.name && samlUser.name !== existingUser.name) {
+    if (memberUser) {
+      userId = memberUser.id;
+      actorUsername = memberUser.githubUsername;
+      if (
+        (userId.startsWith("sso_") || userId.startsWith("scim_")) &&
+        samlUser.name &&
+        samlUser.name !== memberUser.name
+      ) {
         await db
           .update(users)
           .set({ name: samlUser.name, updatedAt: new Date().toISOString() })
-          .where(eq(users.id, existingUser.id));
+          .where(eq(users.id, memberUser.id));
       }
     } else {
       userId = `sso_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -301,36 +342,6 @@ export async function POST(req: NextRequest) {
         storageTier: "team",
         customDomainVerified: false,
       });
-    }
-
-    // 5. Enforce SCIM suspension check & bind/JIT-provision org membership
-    const [existingMember] = await db
-      .select()
-      .from(organizationMembers)
-      .where(
-        and(
-          eq(organizationMembers.organizationId, organizationId),
-          or(
-            eq(organizationMembers.userId, userId),
-            sql`lower(${organizationMembers.email}) = ${normalizedEmail}`
-          )
-        )
-      )
-      .limit(1);
-
-    if (existingMember?.status === "suspended") {
-      await recordAuditEvent({
-        userId,
-        actorUsername,
-        organizationId,
-        action: "auth.saml_login",
-        resourceType: "user",
-        resourceId: userId,
-        status: "denied",
-        headers: req.headers,
-        metadata: { reason: "member_suspended_by_scim", email: normalizedEmail },
-      });
-      return NextResponse.redirect(`${origin}/?error=sso-suspended`);
     }
 
     if (existingMember) {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { projects } from "@/db/schema";
+import { pendingUploads, projects } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import {
@@ -129,10 +129,50 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const objectKey = req.nextUrl.searchParams.get("objectKey");
+  const objectKey = req.nextUrl.searchParams.get("objectKey")?.trim();
   if (!objectKey) {
     return NextResponse.json({ error: "Missing objectKey" }, { status: 400 });
   }
+
+  const authHeader = req.headers.get("authorization");
+  const apiKey =
+    req.headers.get("x-telemetry-api-key") ||
+    req.nextUrl.searchParams.get("apiKey") ||
+    (authHeader?.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : null);
+
+  const user = await getCurrentUser();
+  if (!user && !apiKey) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const [pending] = await db
+    .select()
+    .from(pendingUploads)
+    .where(eq(pendingUploads.objectKey, objectKey))
+    .limit(1);
+
+  if (!pending) {
+    return NextResponse.json({ error: "Pending upload not found" }, { status: 404 });
+  }
+
+  let authorized = false;
+  if (apiKey) {
+    const verified = await verifyTelemetryApiKey(String(apiKey));
+    if (verified && verified.id === pending.projectId) {
+      authorized = true;
+    }
+  }
+  if (!authorized && user) {
+    const access = await resolveProjectAccess(pending.projectId, user);
+    if (access && access.canWrite) {
+      authorized = true;
+    }
+  }
+
+  if (!authorized) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   await releasePendingUpload(objectKey);
   return NextResponse.json({ released: true });
 }

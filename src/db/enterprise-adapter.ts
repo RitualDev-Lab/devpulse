@@ -1,10 +1,12 @@
 /**
- * Enterprise Dual-Mode Storage Adapter
+ * Enterprise Dual-Mode Storage Adapter & Real Data-Plane Connectors
  * Supports:
  * - "edge": Managed Cloud / Turso libSQL + R2 (default DevPulse SaaS)
- * - "lean": Single-VPC PostgreSQL 16 + TimescaleDB hypertables + S3/MinIO
- * - "scale": High-throughput PostgreSQL 16 + ClickHouse OLAP analytics + S3/MinIO
+ * - "lean": Single-VPC PostgreSQL 16 (RLS) + TimescaleDB hypertables + S3/MinIO + optional Valkey/OpenFGA
+ * - "scale": High-throughput PostgreSQL 16 (RLS) + ClickHouse OLAP analytics + Valkey/Redis + OpenFGA
  */
+
+import { queryWithTenantRls, type PgPoolLike } from "./postgres-rls";
 
 export type EnterpriseStorageMode = "edge" | "lean" | "scale";
 
@@ -12,13 +14,17 @@ export interface DualStorageConfig {
   mode: EnterpriseStorageMode;
   postgresUrl?: string;
   clickhouseUrl?: string;
+  redisUrl?: string;
+  openfgaEnabled: boolean;
+  openfgaApiUrl?: string;
+  openfgaStoreId?: string;
   timescaleEnabled: boolean;
   enforcePostgresRls: boolean;
   airgappedZeroEgress: boolean;
 }
 
 export function resolveEnterpriseStorageConfig(
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
 ): DualStorageConfig {
   const rawMode = (env.DEVPULSE_STORAGE_MODE || "edge").toLowerCase();
   const mode: EnterpriseStorageMode =
@@ -28,6 +34,10 @@ export function resolveEnterpriseStorageConfig(
     mode,
     postgresUrl: env.POSTGRES_DATABASE_URL?.trim() || undefined,
     clickhouseUrl: env.CLICKHOUSE_URL?.trim() || undefined,
+    redisUrl: env.VALKEY_URL?.trim() || env.REDIS_URL?.trim() || undefined,
+    openfgaEnabled: env.DEVPULSE_OPENFGA_ENABLED === "true",
+    openfgaApiUrl: env.OPENFGA_API_URL?.trim() || undefined,
+    openfgaStoreId: env.OPENFGA_STORE_ID?.trim() || undefined,
     timescaleEnabled: mode === "lean",
     enforcePostgresRls:
       env.DEVPULSE_ENFORCE_PG_RLS === "true" || mode === "lean" || mode === "scale",
@@ -49,5 +59,176 @@ export function validateEnterpriseStorageConfig(cfg: DualStorageConfig): {
   if ((cfg.mode === "lean" || cfg.mode === "scale") && !cfg.enforcePostgresRls) {
     errors.push("Enterprise VPC modes require PostgreSQL Row-Level Security enabled");
   }
+  if (cfg.openfgaEnabled && (!cfg.openfgaApiUrl || !cfg.openfgaStoreId)) {
+    errors.push("DEVPULSE_OPENFGA_ENABLED=true requires OPENFGA_API_URL and OPENFGA_STORE_ID");
+  }
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Minimal RESP2 Valkey / Redis client over TCP or TLS (uses dynamic Node imports so Edge bundles stay clean).
+ */
+export async function sendRedisCommand(
+  redisUrl: string,
+  args: string[],
+  timeoutMs = 3000,
+): Promise<string | null> {
+  const parsed = new URL(redisUrl);
+  const useTls = parsed.protocol === "rediss:" || parsed.protocol === "valkeys:";
+  const host = parsed.hostname || "127.0.0.1";
+  const port = Number(parsed.port || (useTls ? 6380 : 6379));
+  const password = parsed.password ? decodeURIComponent(parsed.password) : undefined;
+  const dbIndex = parsed.pathname && parsed.pathname.length > 1 ? parsed.pathname.slice(1) : undefined;
+
+  const netModName = useTls ? "node:tls" : "node:net";
+  const netMod = (await import(/* webpackIgnore: true */ netModName)) as {
+    connect: (opts: { host: string; port: number; servername?: string }) => NodeJS.ReadWriteStream & {
+      once: (ev: string, cb: (...a: unknown[]) => void) => void;
+      on: (ev: string, cb: (d: Buffer) => void) => void;
+      write: (d: string) => void;
+      destroy: () => void;
+      setTimeout: (ms: number, cb: () => void) => void;
+    };
+  };
+
+  const encodeCmd = (parts: string[]) =>
+    `*${parts.length}\r\n${parts.map((p) => `$${Buffer.byteLength(p, "utf8")}\r\n${p}\r\n`).join("")}`;
+
+  const commands: string[][] = [];
+  if (password) commands.push(["AUTH", password]);
+  if (dbIndex) commands.push(["SELECT", dbIndex]);
+  commands.push(args);
+
+  return new Promise<string | null>((resolve, reject) => {
+    const socket = netMod.connect(useTls ? { host, port, servername: host } : { host, port });
+    let buffer = "";
+    let repliesSeen = 0;
+
+    socket.setTimeout(timeoutMs, () => {
+      socket.destroy();
+      reject(new Error("Valkey/Redis command timeout"));
+    });
+
+    socket.once("error", (err: unknown) => {
+      socket.destroy();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    });
+
+    socket.once("connect", () => {
+      socket.write(commands.map(encodeCmd).join(""));
+    });
+
+    socket.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      const lines = buffer.split("\r\n");
+      while (lines.length > 1) {
+        const line = lines.shift()!;
+        if (!line) continue;
+        if (line.startsWith("-")) {
+          socket.destroy();
+          reject(new Error(`Valkey/Redis error: ${line.slice(1)}`));
+          return;
+        }
+        if (line.startsWith("+") || line.startsWith(":")) {
+          repliesSeen++;
+          if (repliesSeen === commands.length) {
+            socket.destroy();
+            resolve(line.slice(1));
+            return;
+          }
+        } else if (line.startsWith("$-1")) {
+          repliesSeen++;
+          if (repliesSeen === commands.length) {
+            socket.destroy();
+            resolve(null);
+            return;
+          }
+        } else if (line.startsWith("$")) {
+          const val = lines.shift();
+          if (val === undefined) {
+            lines.unshift(line);
+            break;
+          }
+          repliesSeen++;
+          if (repliesSeen === commands.length) {
+            socket.destroy();
+            resolve(val);
+            return;
+          }
+        }
+      }
+      buffer = lines.join("\r\n");
+    });
+  });
+}
+
+export async function queryClickHouse(
+  clickhouseUrl: string,
+  sqlText: string,
+  params: Record<string, string | number> = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<{ data: Array<Record<string, unknown>> }> {
+  const url = new URL(clickhouseUrl);
+  url.searchParams.set("default_format", "JSON");
+  for (const [k, v] of Object.entries(params)) {
+    url.searchParams.set(`param_${k}`, String(v));
+  }
+  const headers: Record<string, string> = {
+    "Content-Type": "text/plain; charset=utf-8",
+  };
+  if (url.username || url.password) {
+    headers.Authorization = `Basic ${btoa(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`)}`;
+    url.username = "";
+    url.password = "";
+  }
+  const res = await fetchFn(url.toString(), {
+    method: "POST",
+    headers,
+    body: sqlText,
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    throw new Error(`ClickHouse query failed (${res.status})`);
+  }
+  return (await res.json()) as { data: Array<Record<string, unknown>> };
+}
+
+export class EnterpriseDataPlane {
+  public readonly config: DualStorageConfig;
+
+  constructor(
+    env: Record<string, string | undefined> = process.env,
+    private readonly pgPoolOverride?: PgPoolLike,
+    private readonly fetchFn: typeof fetch = fetch,
+  ) {
+    this.config = resolveEnterpriseStorageConfig(env);
+  }
+
+  async queryTenantPostgres(
+    orgId: string,
+    sqlText: string,
+    params: unknown[] = [],
+  ): Promise<{ rows: Array<Record<string, unknown>> }> {
+    return queryWithTenantRls(orgId, sqlText, params, this.config.postgresUrl, this.pgPoolOverride);
+  }
+
+  async queryAnalytics(
+    orgId: string,
+    sqlText: string,
+    params: Record<string, string | number> = {},
+  ): Promise<{ rows: Array<Record<string, unknown>> }> {
+    if (this.config.mode === "scale" && this.config.clickhouseUrl) {
+      const ch = await queryClickHouse(
+        this.config.clickhouseUrl,
+        sqlText,
+        { org_id: orgId, ...params },
+        this.fetchFn,
+      );
+      return { rows: ch.data || [] };
+    }
+    if (this.config.postgresUrl || this.pgPoolOverride) {
+      return this.queryTenantPostgres(orgId, sqlText, Object.values(params));
+    }
+    throw new Error("No enterprise PostgreSQL or ClickHouse backend configured");
+  }
 }
