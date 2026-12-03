@@ -65,6 +65,8 @@ jobs:
           TURSO_DATABASE_URL: http://127.0.0.1:8080
           TURSO_AUTH_TOKEN: ci-local-sqlite-token
           NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-local-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-local-anon-key-placeholder
           NEXTAUTH_SECRET: ci-build-only-secret-not-for-prod
           AUTH_SECRET: ci-build-only-secret-not-for-prod
         run: |
