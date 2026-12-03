@@ -62,7 +62,7 @@ jobs:
           tests/*.test.ts
       - name: Production Build & Live HTTP/DB + Headless Browser E2E
         env:
-          TURSO_DATABASE_URL: file:./tmp-ci.db
+          TURSO_DATABASE_URL: http://127.0.0.1:8080
           TURSO_AUTH_TOKEN: ci-local-sqlite-token
           NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
           NEXTAUTH_SECRET: ci-build-only-secret-not-for-prod

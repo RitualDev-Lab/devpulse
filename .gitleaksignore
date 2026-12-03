@@ -1,0 +1,17 @@
+# Intentional test fixtures, documentation placeholder curl snippet, and historical scrubbed commits
+0f715d0c086cd75c88fb74c39b735a65dba47e8b:tests/phase1-security.test.ts:generic-api-key:41
+b5f401774baf450da09d58f33433dd74f64ad778:tests/pii-redact.test.ts:stripe-access-token:9
+b5f401774baf450da09d58f33433dd74f64ad778:tests/pii-redact.test.ts:jwt:7
+7e5fb0d5398cdfa3b628b8e07ddebefd09ddca3d:src/components/dashboard/pages/DefenseSuiteFullView.tsx:curl-auth-header:77
+80c3201e1f63cbd4876ec9a546f02906bbc59bfa:tests/phase5-sdks.test.ts:generic-api-key:16
+f15e5ffe1dae3725b38bea8bc140bfc3d3e01d5e:wrangler.toml:generic-api-key:14
+c44bcd1246c16036ad873f2dd8117e6731f023d1:packages/devpulse-py/tests/test_sdk.py:generic-api-key:31
+38d7e7f4128126e6091fd45c390033e1cfd88a9d:src/app/dashboard/page.tsx:generic-api-key:51
+4babac10d106f18812c608bfb284831cffe5aed9:src/app/page.tsx:generic-api-key:50
+951ad9996835729ba37c25bde3397be00cc6c6dd:src/db/index.ts:jwt:10
+e4d18c290ffbdd640c7f5e67c2ca1f2218f33491:wrangler.toml:generic-api-key:9
+951ad9996835729ba37c25bde3397be00cc6c6dd:wrangler.toml:jwt:8
+e4d18c290ffbdd640c7f5e67c2ca1f2218f33491:src/lib/supabase/server.ts:generic-api-key:9
+e4d18c290ffbdd640c7f5e67c2ca1f2218f33491:src/lib/supabase/client.ts:generic-api-key:6
+e4d18c290ffbdd640c7f5e67c2ca1f2218f33491:src/db/index.ts:jwt:10
+ea4001390f8d129365b3f7fc78aa134f68d93028:src/db/seed.ts:generic-api-key:34
