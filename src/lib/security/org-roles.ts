@@ -28,3 +28,15 @@ export function clampProvisionedRole(raw?: string | null): OrgRole {
   const role = normalizeOrgRole(raw);
   return role === "owner" ? "admin" : role;
 }
+
+export function roleAllowsWrite(role: OrgRole): boolean {
+  return role === "owner" || role === "admin" || role === "developer";
+}
+
+export function roleAllowsSecurityAdmin(role: OrgRole): boolean {
+  return role === "owner" || role === "admin";
+}
+
+export function roleAllowsBilling(role: OrgRole): boolean {
+  return role === "owner" || role === "billing";
+}

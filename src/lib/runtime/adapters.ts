@@ -2,7 +2,7 @@ import { getCloudflareEnv, writeAnalyticsEngineBatch, type AnalyticsEnginePointI
 import { putR2Object, getR2ObjectText } from "@/lib/storage/r2";
 import { queryClickHouse, sendRedisCommand } from "@/db/enterprise-adapter";
 import { checkOpenFgaPermission } from "@/lib/security/openfga";
-import { roleAllowsWrite, roleAllowsSecurityAdmin, type OrgRole } from "@/lib/security/rbac";
+import { roleAllowsWrite, roleAllowsSecurityAdmin, type OrgRole } from "@/lib/security/org-roles";
 import type { DevPulseIngestQueueMessage } from "@/lib/ingest/types";
 
 export type DevPulseRuntimeTarget = "cloudflare" | "kubernetes";

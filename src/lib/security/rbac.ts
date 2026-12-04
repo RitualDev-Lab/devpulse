@@ -8,7 +8,15 @@ import { normalizeOrgRole, type OrgRole } from "./org-roles";
 import { canSessionAccessProjectScope, isSamlSession } from "./session-scope";
 import { checkOpenFgaPermission, resolveOpenFgaConfig } from "./openfga";
 
-export { VALID_ORG_ROLES, normalizeOrgRole, clampProvisionedRole, type OrgRole } from "./org-roles";
+export {
+  VALID_ORG_ROLES,
+  normalizeOrgRole,
+  clampProvisionedRole,
+  roleAllowsWrite,
+  roleAllowsSecurityAdmin,
+  roleAllowsBilling,
+  type OrgRole,
+} from "./org-roles";
 
 export interface ProjectAccessResult {
   project: typeof projects.$inferSelect;
@@ -17,18 +25,6 @@ export interface ProjectAccessResult {
   canWrite: boolean; // owner | admin | developer
   canManageSecurity: boolean; // owner | admin
   canManageBilling: boolean; // owner | billing
-}
-
-export function roleAllowsWrite(role: OrgRole): boolean {
-  return role === "owner" || role === "admin" || role === "developer";
-}
-
-export function roleAllowsSecurityAdmin(role: OrgRole): boolean {
-  return role === "owner" || role === "admin";
-}
-
-export function roleAllowsBilling(role: OrgRole): boolean {
-  return role === "owner" || role === "billing";
 }
 
 /**
