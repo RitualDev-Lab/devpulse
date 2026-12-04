@@ -1,4 +1,5 @@
 import React from "react";
+import type { Metadata } from "next";
 import { db } from "@/db";
 import { dailyMetrics, projects, uptimeMonitors } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
@@ -6,6 +7,10 @@ import { Activity, Star, Download, Gauge } from "lucide-react";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: true },
+};
 
 export default async function EmbedMetricsCardPage(props: {
   params: Promise<{ slug: string }>;

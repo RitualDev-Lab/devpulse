@@ -1,17 +1,70 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Activity, ArrowRight, CheckCircle2, ShieldCheck, Zap, GitBranch } from "lucide-react";
 import { OssInsightConverterClient } from "./OssInsightConverterClient";
+import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 
-export const metadata = {
-  title: "OSSInsight Alternative for GitHub READMEs & Analytics — DevPulse",
+export const metadata: Metadata = {
+  title: "OSSInsight Alternative for GitHub READMEs & Analytics",
   description:
     "Replace frozen next.ossinsight.io embeds and discontinued api.ossinsight.io endpoints with live edge-cached SVG telemetry cards across GitHub, npm, PyPI & Crates.",
+  alternates: {
+    canonical: "/ossinsight-alternative",
+  },
+  openGraph: {
+    title: "OSSInsight Alternative for GitHub READMEs & Analytics — DevPulse",
+    description:
+      "Drop-in live SVG badges, lifetime GitHub traffic retention past 14 days, and 23+ package registries.",
+    url: "/ossinsight-alternative",
+    images: [
+      {
+        url: "/api/og?mode=ossinsight",
+        width: 1200,
+        height: 630,
+        alt: "DevPulse — OSSInsight Alternative for GitHub README Badges",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "OSSInsight Alternative for GitHub READMEs — DevPulse",
+    description:
+      "Replace frozen next.ossinsight.io widgets with live edge-cached SVG telemetry badges and lifetime GitHub traffic.",
+    images: ["/api/og?mode=ossinsight"],
+  },
 };
 
 export default function OssInsightAlternativePage() {
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: [
+      {
+        "@type": "Question",
+        name: "How do I replace next.ossinsight.io README widgets?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: `Import your repository on ${PUBLIC_APP_URL}/dashboard and swap frozen next.ossinsight.io image URLs with DevPulse edge-cached SVG badges (/api/badge/stars/{slug}.svg, /api/badge/downloads/{slug}.svg, /api/badge/health/{slug}.svg, and /api/badge/security/{slug}.svg).`,
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Does DevPulse keep GitHub clone and traffic stats past 14 days?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Yes. DevPulse snapshots daily GitHub clones, views, stars, and package registry downloads into persistent storage so historical trends are never lost at GitHub's 14-day cutoff.",
+        },
+      },
+    ],
+  };
+
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col overflow-x-hidden">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <header className="w-full border-b border-zinc-800/80 bg-zinc-950/80 backdrop-blur-xl sticky top-0 z-40">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5">

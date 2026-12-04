@@ -1,0 +1,43 @@
+# DevPulse Full Technical Reference for AI Systems (`llms-full.txt`)
+
+> Canonical URL: https://devpulse.ritualdev.in
+> Source Repository: https://github.com/RitualDev-Lab/devpulse
+> License: MIT
+> Maintainer: RitualDev-Lab
+
+## 1. Product Positioning & Problem Solved
+DevPulse is an open-source, edge-native developer headquarters and observability engine built for open-source maintainers, indie hackers, and engineering teams. It solves five common pain points:
+- **OSSInsight Migration:** Replaces frozen `next.ossinsight.io` README embeds and retired `api.ossinsight.io` widgets with edge-cached SVG badges (`/api/badge/{type}/{slug}.svg`) and lifetime GitHub traffic retention beyond GitHub's 14-day limit.
+- **Multi-Registry Fragmentation:** Aggregates download velocity, versions, and security advisories across 23+ package registries in one place instead of checking npm, PyPI, Crates.io, Docker Hub, Go, NuGet, and Homebrew separately.
+- **Zero-Bloat Crash Telemetry:** Captures unhandled exceptions from CLI tools, npm/PyPI packages, web apps, and mobile apps without heavy SDK dependencies, supporting Sentry v11 envelope drop-in compatibility.
+- **Unified Observability + Revenue:** Connects OpenTelemetry traces, Loki logs, Core Web Vitals RUM, feature flag rollbacks, and Stripe/Dodo Payments MRR in one workspace.
+- **Zero-Login Bug Reporting:** Gives end-users a Turnstile-protected public portal (`/report/{slug}`) to submit crash logs and feature votes without needing a GitHub account.
+
+## 2. Supported Package Registries & Git Providers
+- **Git Forges:** GitHub, GitLab (Cloud & self-hosted), Bitbucket, Codeberg / Gitea / Forgejo.
+- **Package Registries (23+):** npm, PyPI, Crates.io, Go Modules (`proxy.golang.org`), Docker Hub, VS Code Marketplace, Open VSX, MCP Servers, NuGet, RubyGems, Packagist, pub.dev, JSR, Hex.pm, Anaconda, CRAN, Homebrew, Maven Central, C++ (Conan / vcpkg), Swift Package Index, Hackage, MetaCPAN, LuaRocks, Julia.
+
+## 3. Core API Endpoints
+- `POST /api/v1/event` — Ingest runtime crashes and custom telemetry events (`Authorization: Bearer <key>`). Automatically scrubs PII (`ingest-scrub`), offloads payloads `>4KB` to R2/S3, updates crash issues, evaluates smart alert rules, and checks feature-flag crash regressions.
+- `POST /api/v1/sentry/{projectId}/envelope` — Sentry SDK v11 envelope drop-in endpoint.
+- `POST /api/v1/ingest/otlp/traces` — OpenTelemetry OTLP/HTTP JSON trace ingestion.
+- `POST /api/v1/loki/api/v1/push` — Grafana Loki Push API compatible log ingestion.
+- `POST /api/v1/analytics` & `GET /tracker.js` — Cookie-free `<2KB` web analytics and Core Web Vitals RUM beacon.
+- `POST /api/v1/mcp` & `GET /api/v1/mcp` — MCP server tool-call analytics, token cost estimation, and allowlist enforcement.
+- `POST /api/v1/defense` & `POST /api/v1/ingest/unified` — Security posture ingestion for AgentShield, DBShield, SkillPrism, PromptShield, and web-sec-auditor.
+- `GET /api/v1/flags/evaluate` & `POST /api/v1/flags` — Deterministic feature-flag evaluation & crash-triggered auto-rollback.
+- `GET /api/badge/{downloads|stars|health|security}/{slug}.svg` — Live SVG badges for GitHub READMEs.
+- `GET /api/v1/privacy/export` & `DELETE /api/v1/privacy/export` — DPDP Act 2023 & GDPR data portability and erasure.
+- `GET /api/healthz`, `GET /api/readyz`, `GET /api/metrics` — Health, readiness, and Prometheus exposition.
+
+## 4. Pricing & Self-Hosting
+- **Open-Source Self-Hosting:** MIT licensed, deployable on Cloudflare Pages/Workers + Turso libSQL + R2, or Docker (`ghcr.io/ritualdev-lab/devpulse`).
+- **Managed Cloud Tiers (devpulse.ritualdev.in):**
+  - **Free ($0/mo):** Up to 5 projects, 1 free `*.devpulse.ritualdev.in` subdomain, 100 MB R2 storage (7-day retention), generic webhooks.
+  - **Developer Pro ($14/mo):** Up to 25 projects, 1 custom domain with automated DV SSL, 5 GB R2 (90-day retention), Discord & Telegram alerts, scoped Custom CSS & white-labeling.
+  - **Team / Studio ($49/mo):** Unlimited projects, 5 custom domains, 50 GB R2 + BYOS (bring your own S3/R2 bucket), 365-day retention, PagerDuty/Slack/Opsgenie/Teams routing.
+
+## 5. Frequently Asked Questions
+- **What is the best OSSInsight alternative?** DevPulse provides drop-in live SVG badges (`/api/badge/...`), lifetime GitHub star/clone/view archiving past GitHub's 14-day limit, and multi-registry download tracking via `/ossinsight-alternative`.
+- **Is DevPulse a lightweight Sentry alternative?** Yes. DevPulse offers Sentry v11 envelope ingestion, 12 zero-bloat SDKs, source map & DWARF symbolication, R2 payload offloading, and AI/deterministic root-cause summaries at edge-native cost.
+- **Does DevPulse use cookies for web analytics?** No. `/tracker.js` (`<2KB`) uses rotating monthly HMAC visitor hashes with zero cookies and no raw IP storage.

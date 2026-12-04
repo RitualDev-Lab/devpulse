@@ -2,180 +2,131 @@
 
 # ⚡ DevPulse
 
-### The Open-Source Developer Headquarters & Multi-Registry Telemetry Engine
+### The Open-Source Developer Headquarters, Multi-Registry Telemetry & Observability Engine
 
-[![GitHub License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
+[![GitHub Release](https://img.shields.io/github/v/release/RitualDev-Lab/devpulse?style=flat-square&color=6366f1&label=Release)](https://github.com/RitualDev-Lab/devpulse/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/RitualDev-Lab/devpulse/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/RitualDev-Lab/devpulse/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/RitualDev-Lab/devpulse/codeql.yml?branch=main&style=flat-square&label=CodeQL)](https://github.com/RitualDev-Lab/devpulse/actions/workflows/codeql.yml)
+[![Container Image](https://img.shields.io/badge/GHCR-ghcr.io%2Fritualdev--lab%2Fdevpulse-06b6d4?style=flat-square&logo=docker&logoColor=white)](https://github.com/RitualDev-Lab/devpulse/pkgs/container/devpulse)
+[![GitHub Stars](https://img.shields.io/github/stars/RitualDev-Lab/devpulse?style=flat-square&color=f59e0b)](https://github.com/RitualDev-Lab/devpulse/stargazers)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
+
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js)](https://nextjs.org)
 [![Turso libSQL](https://img.shields.io/badge/Database-Turso%20libSQL-00E599?style=flat-square)](https://turso.tech)
-[![Cloudflare Pages](https://img.shields.io/badge/Deploy-Cloudflare%20Pages-F38020?style=flat-square&logo=cloudflare)](https://pages.cloudflare.com)
+[![Cloudflare](https://img.shields.io/badge/Edge-Cloudflare%20%2B%20R2-F38020?style=flat-square&logo=cloudflare)](https://pages.cloudflare.com)
 [![Supabase Auth](https://img.shields.io/badge/Auth-Supabase-3ECF8E?style=flat-square&logo=supabase)](https://supabase.com)
-[![Built by RitualDev-Lab](https://img.shields.io/badge/Org-RitualDev--Lab-7c3aed?style=flat-square)](https://github.com/RitualDev-Lab)
 
-**DevPulse by RitualDev** (`@ritualdev/pulse`) is a unified command center designed for modern maintainers and indie hackers. If you maintain multiple repositories, ship npm packages, release PyPI libraries, or build CLI tools, DevPulse brings all your downloads, open issues, pull requests, and live runtime crashes into **one customizable, draggable mission control dashboard.**
+**DevPulse by RitualDev** (`@ritualdev/pulse`) is a sovereign, open-source developer command center and observability platform. Unify **GitHub, GitLab, Bitbucket & Codeberg PRs**, **23+ package registries**, **OpenTelemetry OTLP traces**, **Loki structured logs**, **runtime crash diagnostics & symbolication**, **Core Web Vitals RUM**, **SBOM CVE auditing**, **MCP agent analytics**, and **Stripe / Dodo Payments MRR** into one customizable mission control dashboard.
 
-[Live Demo](https://devpulse.ritualdev.in/dashboard?demo=1) • [OSSInsight Alternative](https://devpulse.ritualdev.in/ossinsight-alternative) • [Report a Bug](https://devpulse.ritualdev.in/report/ritual-core) • [OpenAPI](./public/openapi.json) • [Security](./SECURITY.md) • [Contributing](./CONTRIBUTING.md) • [Accessibility](./ACCESSIBILITY.md) • [llms.txt](./llms.txt)
+[🚀 Live Demo](https://devpulse.ritualdev.in/dashboard?demo=1) • [🔄 OSSInsight Alternative](https://devpulse.ritualdev.in/ossinsight-alternative) • [🐛 Public Bug Portal](https://devpulse.ritualdev.in/report/ritual-core) • [📘 OpenAPI Spec](./public/openapi.json) • [🤖 llms.txt](./public/llms.txt) • [🛡️ Security](./SECURITY.md)
 
 </div>
 
 ---
 
-## 🌟 The Problem DevPulse Solves
+## 📑 Table of Contents
 
-As open-source authors and developers:
-* **Tab Overload:** Checking issues, PRs, and stars across 30+ repositories requires dozens of open tabs.
-* **Invisible Package Telemetry:** When you publish to **npm** or **PyPI**, you get download totals, but you have zero visibility into runtime crashes, unhandled errors, or user environments.
-* **Friction in Bug Reporting:** Most users who consume your CLI tools or packages don't have a GitHub account to open an issue when your package crashes.
-* **Cluttered Dashboards:** Existing tools force you to see empty widgets for tools you don't use. DevPulse features **Smart Adaptive Cards**—if you only ship a Python package, npm cards stay out of your way.
-
----
-
-## ✨ Core Features
-
-### 1. 📊 Multi-Ecosystem Analytics (Zero Tokens Needed)
-* **GitHub Activity Hub:** Live stars, forks, open issues count, release tags, and a unified feed of open issues & PRs.
-* **npm Download Intelligence:** 30-day velocity sparkline, Today / This Week / This Month counters, and latest version tracking via public `api.npmjs.org`.
-* **PyPI Package Trends:** Daily pipeline installs history, 30-day velocity, and system distribution metrics via `pypistats.org`.
-* **Smart Ecosystem Filter:** Only renders cards for ecosystems you actually use.
-
-### 2. 🛡️ Runtime Crash Diagnostics & Telemetry
-* Receive unhandled exceptions and crashes from packages running in the wild via `POST /api/v1/event`.
-* Captures error headlines, stack traces, operating system, runtime (`node`, `python`, `cli`), and package versions.
-* Interactive stack trace modal viewer with 1-click **Resolve** and **Ignore** status toggles.
-
-### 3. 🔌 Zero-Dependency Client SDKs
-Copy-paste lightweight snippets directly into your packages:
-* **Python (`sys.excepthook`):** Uses standard library `urllib` — **0 extra pip dependencies**.
-* **Node.js (`uncaughtException`):** Uses native global `fetch` — **0 extra npm dependencies**.
-
-### 4. 📬 Public Bug Reporting Hub (`/report/[project-slug]`)
-* Share a public link (e.g. `devpulse.ritualdev.in/report/my-lib`) for end-users to submit crash logs, reproduction steps, and contact info without needing GitHub logins.
-* Includes copy-pasteable Markdown shields for your GitHub `README.md`.
-
-### 5. 🛡️ Dynamic SVG Badges for READMEs (`/api/badge/...`)
-Generate live shields for your package READMEs with real-time stats:
-* **Monthly Downloads:** `https://devpulse.ritualdev.in/api/badge/downloads/ritual-core.svg`
-* **Crash-Free Health Rate:** `https://devpulse.ritualdev.in/api/badge/health/ritual-core.svg`
-
-```markdown
-[![DevPulse Downloads](https://devpulse.ritualdev.in/api/badge/downloads/ritual-core.svg)](https://devpulse.ritualdev.in)
-[![DevPulse Health](https://devpulse.ritualdev.in/api/badge/health/ritual-core.svg)](https://devpulse.ritualdev.in)
-```
-
-### 6. 💻 Maintainer Companion CLI (`devpulse`)
-Query project telemetry directly from your terminal:
-```bash
-npx @ritualdev/pulse status    # Prints today's stars, npm downloads & PyPI velocity
-npx @ritualdev/pulse crashes   # Streams the latest unhandled runtime crashes
-```
-
-### 7. 🍪 Cookie-Free GDPR-Compliant Web Analytics (`tracker.js`)
-A lightweight (< 2KB) snippet for documentation sites (Google Analytics alternative):
-```html
-<script defer src="https://devpulse.ritualdev.in/tracker.js" data-project="YOUR_PROJECT_KEY"></script>
-```
-Tracks unique pageviews, top referrers (GitHub, HackerNews, Reddit, X), device distribution, and country demographics with zero cookies.
-
-### 8. 🎨 Drag & Drop Layouts & Live Custom CSS
-* Click **Customize** to drag, re-order, hide, and resize cards to your preference.
-* Layouts persist automatically.
-* Built-in themes: *DevPulse Dark, Cyber Neon, Tokyo Night, Emerald Matrix*, plus a live custom CSS editor.
-
-### 6. 🌐 1 Custom Domain + Cloudflare R2 Storage (BYOS Ready)
-* Claim your custom domain (e.g., `stats.yourdomain.com`) with automatic SSL.
-* Built on Cloudflare Pages + Turso (libSQL) edge database + Cloudflare R2 storage for crash attachments.
-* **Bring Your Own Storage (BYOS)** architecture keeps operational costs at \$0.
+- [Why DevPulse?](#-why-devpulse)
+- [DevPulse vs. Alternatives](#-devpulse-vs-alternatives)
+- [Core Platform Capabilities](#-core-platform-capabilities)
+- [12 Zero-Bloat SDKs](#-12-zero-bloat-sdks)
+- [Dynamic README SVG Badges](#-dynamic-readme-svg-badges)
+- [Maintainer Companion CLI](#-maintainer-companion-cli)
+- [Architecture](#-architecture)
+- [Quick Start (Local Development)](#-quick-start-local-development)
+- [Deploying to Cloudflare (Wrangler) & Self-Hosting](#-deploying-to-cloudflare-wrangler--self-hosting)
+- [Security, Compliance & Enterprise IAM](#-security-compliance--enterprise-iam)
+- [Contributing & Community](#-contributing--community)
 
 ---
 
-## 🏗️ Architecture
+## 🌟 Why DevPulse?
 
-```
-                               [ CLIENTS / DEVELOPERS ]
-                                          │
-                                          ▼
-                ┌───────────────────────────────────────────────────┐
-                │        CLOUDFLARE PAGES / CUSTOM DOMAIN           │
-                │        (devpulse.ritualdev.in / Edge CDN)         │
-                └───────────┬───────────────────┬───────────────────┘
-                            │                   │
-         ┌──────────────────┘                   └──────────────────┐
-         ▼                                                         ▼
-┌───────────────────┐                                     ┌───────────────────┐
-│   SUPABASE AUTH   │                                     │   TURSO (libSQL)  │
-│  (GitHub OAuth)   │                                     │ (Relational Data) │
-│  • 1-Click Login  │                                     │ • User Projects   │
-│  • Secure JWTs    │                                     │ • Saved Layouts   │
-└───────────────────┘                                     │ • Daily Metrics   │
-                                                          │ • Error Events    │
-                                                          └─────────┬─────────┘
-                                                                    │
-                                                                    ▼
-                                                          ┌───────────────────┐
-                                                          │   CLOUDFLARE R2   │
-                                                          │ (Object Storage)  │
-                                                          │ • Crash Dumps     │
-                                                          │ • Bug Screenshots │
-                                                          └───────────────────┘
-```
+Modern developers and maintainers ship across too many disconnected dashboards:
+
+* **Tab Overload:** Checking stars, PRs, CI status, and issues across 20+ repos across GitHub, GitLab, Bitbucket, or Codeberg takes dozens of open tabs.
+* **GitHub's 14-Day Traffic Cliff:** GitHub permanently deletes clone and visitor traffic after 14 days. DevPulse snapshots daily traffic so you keep lifetime trends.
+* **OSSInsight Shutdown & Frozen README Widgets:** Replaces retiring `next.ossinsight.io` badges and `api.ossinsight.io` endpoints with live edge-cached SVG shields.
+* **Invisible Runtime Crashes in Packages & CLIs:** Registry APIs tell you download counts, not unhandled exceptions, failing environments, or minified stack traces.
+* **Fragmented Observability & Revenue:** Traces, logs, uptime checks, feature flags, SBOM advisories, and Stripe / Dodo MRR belong in one place—not five separate SaaS bills.
 
 ---
 
-## 🚀 Quick Start
+## ⚖️ DevPulse vs. Alternatives
 
-### Prerequisites
-* [Node.js 20+](https://nodejs.org)
-* [Turso CLI](https://turso.tech) (or local SQLite)
-
-### 1. Clone & Install
-```bash
-git clone https://github.com/RitualDev-Lab/devpulse.git
-cd devpulse
-npm install
-```
-
-### 2. Environment Variables
-Copy `.env.example` to `.env.local`:
-```bash
-cp .env.example .env.local
-```
-
-Fill in your configuration:
-```env
-# Database: Turso (libSQL). For local development run `turso dev --db-file local.db`
-# and use the http URL it prints. file: URLs are not supported at runtime.
-TURSO_DATABASE_URL=http://127.0.0.1:8080
-TURSO_AUTH_TOKEN=
-
-# Supabase Auth
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key-here
-
-# GitHub OAuth App
-GITHUB_CLIENT_ID=your-github-client-id
-GITHUB_CLIENT_SECRET=your-github-client-secret
-
-# Cloudflare R2 Storage
-CLOUDFLARE_ACCOUNT_ID=your-cf-account-id
-R2_BUCKET_NAME=devpulse-storage
-```
-
-### 3. Seed Database & Run
-```bash
-# Initialize schema and demo data
-npx tsx src/db/run-seed.ts
-
-# Start development server
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+| Capability | ⚡ DevPulse | OSSInsight | Sentry | PostHog / Plausible |
+| :--- | :---: | :---: | :---: | :---: |
+| **Multi-Git PRs & Lifetime Traffic** (GitHub, GitLab, Bitbucket, Codeberg) | ✅ | GitHub only (sunsetting) | ❌ | ❌ |
+| **23+ Package Registries** (npm, PyPI, Crates, Docker, Go, NuGet, Homebrew…) | ✅ | ❌ | ❌ | ❌ |
+| **Crash Diagnostics, Source Maps & DWARF Symbolication** | ✅ | ❌ | ✅ | Partial |
+| **OpenTelemetry (OTLP) Traces & Grafana Loki Logs** | ✅ | ❌ | Traces only | ❌ |
+| **Cookie-Free `<2KB` Web Analytics & Core Web Vitals RUM** | ✅ | ❌ | Partial | ✅ |
+| **OSV.dev SBOM CVE Scanning + 1-Click Fix PRs** | ✅ | ❌ | ❌ | ❌ |
+| **MCP Tool-Call Analytics & Allowlist Governance** | ✅ | ❌ | ❌ | ❌ |
+| **Feature Flags with Crash-Triggered Auto-Rollback** | ✅ | ❌ | ❌ | Flags only |
+| **Stripe & Dodo Payments MRR Telemetry** | ✅ | ❌ | ❌ | ❌ |
+| **Dynamic SVG Badges + Custom Branded Status Portals** | ✅ | Retiring | ❌ | ❌ |
+| **Zero-Cost Edge Hosting (Cloudflare + Turso + R2) / Self-Host** | ✅ MIT | ❌ | Complex | Heavy |
 
 ---
 
-## 📦 Integrating the Crash SDK into Your Packages
+## ✨ Core Platform Capabilities
 
-### Python (Zero Dependencies)
-Add this snippet to your package's `__init__.py` or CLI entrypoint:
+### 1. 📊 Multi-Git & 23+ Package Ecosystem Intelligence
+* **Multi-Git Activity Hub:** Unified PRs, open issues, stars, forks, release tags, DORA metrics, and webhook sync across **GitHub**, **GitLab** (SaaS & self-hosted), **Bitbucket**, and **Codeberg / Gitea / Forgejo**.
+* **23+ Package Registries:** **npm**, **PyPI**, **Crates.io**, **Go Modules**, **Docker Hub**, **VS Code Marketplace**, **Open VSX**, **MCP Registries**, **NuGet**, **RubyGems**, **Packagist**, **pub.dev**, **JSR**, **Hex.pm**, **Anaconda**, **CRAN**, **Homebrew**, **Maven Central**, **C++ (Conan/vcpkg)**, **Swift**, **Hackage**, **MetaCPAN**, **LuaRocks**, and **Julia**.
+* **Smart Adaptive Cards:** Drag-and-drop 2D grid only surfaces cards for ecosystems your project actually ships.
+
+### 2. 🛡️ Crash Diagnostics, Symbolication & AI Root-Cause Analysis
+* **Ingest Endpoints:** `POST /api/v1/event` and Sentry v11 envelope drop-in `POST /api/v1/sentry/{projectId}/envelope`.
+* **Source Map & DWARF Symbolication:** Upload `.map` or `.dwarf.json` artifacts via CLI (`npx @ritualdev/pulse upload-sourcemaps`) to decode minified frames back to exact source lines.
+* **Heavy Payload Offload (R2 / BYOS):** Traces and crash dumps `>4KB` automatically stream to Cloudflare R2 or your own S3-compatible bucket.
+* **Root-Cause Diagnosis:** Commit-to-crash correlation and deterministic/Gemini-powered root-cause summaries with 1-click issue status toggles (`unresolved`, `resolved`, `ignored`, `pending_release`).
+
+### 3. 🔭 Full-Stack Observability (OTLP Traces, Loki Logs, RUM & Synthetics)
+* **OpenTelemetry OTLP/HTTP Traces:** `POST /api/v1/ingest/otlp/traces` with flame-graph span waterfalls linked bi-directionally to crash events.
+* **Grafana Loki Push Compatible:** `POST /api/v1/loki/api/v1/push` with spike detection, PII scrubbing, and saved log queries.
+* **Cookie-Free Web Analytics & RUM:** `<script defer src="https://devpulse.ritualdev.in/tracker.js" data-project="YOUR_PUBLIC_WRITE_KEY"></script>` (`<2KB`, zero cookies, HMAC rotating visitor IDs) + p75 Core Web Vitals (`LCP`, `INP`, `CLS`, `TTFB`).
+* **Uptime, Cron Heartbeats & SLA:** Edge HTTP monitors, P95 latency tracking, cron dead-man switches, and maintenance suppression windows.
+
+### 4. 🤖 MCP Analytics, Feature Flags & Security Center
+* **MCP & AI Agent Telemetry:** Track per-tool call volume, latency (`p50`/`p95`), token cost, and enforce tool allowlists via `/api/v1/mcp`.
+* **A/B Feature Flags:** Deterministic user bucketing + crash-rate-triggered automatic rollback.
+* **Supply-Chain & SBOM Center:** Live **OSV.dev** vulnerability scanning, SPDX license compliance, **OpenSSF Scorecard** checks, and 1-click GitHub Fix PR creation.
+* **Defense Suite Control Plane:** Unified security telemetry ingest (`/api/v1/defense` & `/api/v1/ingest/unified`) for AgentShield, DBShield, SkillPrism, PromptShield, and web-sec-auditor.
+
+### 5. 📬 Public Bug Portals, Status Pages & Custom Domains
+* **Zero-Login Bug & Feedback Hub (`/report/[slug]`):** End-users can submit crash logs, reproduction steps, and upvote roadmap items—protected by Cloudflare Turnstile and fail-closed rate limiting.
+* **Branded Portals (`*.devpulse.ritualdev.in` & Custom Domains):** Automated DV SSL provisioning via Cloudflare for SaaS, scoped custom CSS, and 10+ preset themes.
+
+### 6. 💰 Developer Revenue Engine
+* Connect **read-only** API keys for **Stripe** or **Dodo Payments** (plus GitHub Sponsors) to monitor MRR, 30-day net volume, active subscriptions, and churn alongside engineering metrics.
+
+---
+
+## 📦 12 Zero-Bloat SDKs
+
+All 12 official SDKs live in [`packages/`](./packages):
+
+| Language / Target | Package Directory | Highlights |
+| :--- | :--- | :--- |
+| **JavaScript / TypeScript** | [`packages/devpulse-js`](./packages/devpulse-js) | Crash capture, breadcrumbs, release health, ESM/CJS + CLI source maps |
+| **Python** | [`packages/devpulse-py`](./packages/devpulse-py) | Standard-library `urllib` `sys.excepthook` — 0 extra dependencies |
+| **Rust** | [`packages/devpulse-rs`](./packages/devpulse-rs) | Panic hook + DWARF symbolication helper |
+| **Go** | [`packages/devpulse-go`](./packages/devpulse-go) | Recover middleware + structured error beacon |
+| **.NET (C#)** | [`packages/DevPulse.Sdk`](./packages/DevPulse.Sdk) | `AppDomain` unhandled exception + async task hooks |
+| **JVM (Java / Kotlin)** | [`packages/devpulse-jvm`](./packages/devpulse-jvm) | Uncaught exception handler + Maven/Gradle ready |
+| **PHP** | [`packages/devpulse-php`](./packages/devpulse-php) | Exception/shutdown handler for Laravel, Symfony & CLI |
+| **Ruby** | [`packages/devpulse-rb`](./packages/devpulse-rb) | `at_exit` / Rack middleware crash reporter |
+| **Swift** | [`packages/DevPulseSwift`](./packages/DevPulseSwift) | Apple / server-side Swift Package Manager client |
+| **C++** | [`packages/devpulse-cpp`](./packages/devpulse-cpp) | Header-only (`devpulse.hpp`) + `vcpkg.json` |
+| **Flutter / Dart** | [`packages/devpulse_flutter`](./packages/devpulse_flutter) | `FlutterError.onError` + `PlatformDispatcher` hooks |
+| **Model Context Protocol** | [`packages/devpulse-mcp`](./packages/devpulse-mcp) | MCP tool telemetry & policy wrapper |
+
+### Minimal Zero-Dependency Quickstarts
+
+<details>
+<summary><strong>Python (Zero Pip Dependencies)</strong></summary>
 
 ```python
 import sys, traceback, platform, json, urllib.request
@@ -189,15 +140,21 @@ class DevPulseTracker:
     def _handle_exception(self, exc_type, exc_value, exc_traceback):
         try:
             payload = {
-                "apiKey": self.api_key,
                 "errorName": str(exc_type.__name__),
                 "message": str(exc_value),
                 "stackTrace": "".join(traceback.format_exception(exc_type, exc_value, exc_traceback)),
                 "runtime": f"python {platform.python_version()}",
                 "os": f"{platform.system()} {platform.release()}",
-                "version": "1.0.0"
+                "version": "1.0.0",
             }
-            req = urllib.request.Request(self.endpoint, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(
+                self.endpoint,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                },
+            )
             urllib.request.urlopen(req, timeout=3)
         except Exception:
             pass
@@ -205,8 +162,10 @@ class DevPulseTracker:
 tracker = DevPulseTracker()
 ```
 
-### Node.js (Zero Dependencies)
-Add this snippet to your CLI or package entrypoint:
+</details>
+
+<details>
+<summary><strong>Node.js / TypeScript (Zero npm Dependencies)</strong></summary>
 
 ```javascript
 export function initDevPulse({ apiKey = "YOUR_PROJECT_API_KEY", version = "1.0.0" } = {}) {
@@ -214,15 +173,17 @@ export function initDevPulse({ apiKey = "YOUR_PROJECT_API_KEY", version = "1.0.0
     try {
       await fetch("https://devpulse.ritualdev.in/api/v1/event", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+        },
         body: JSON.stringify({
-          apiKey,
           errorName: err?.name || name,
           message: err?.message || String(err),
           stackTrace: err?.stack || null,
           runtime: `node ${process.version}`,
           os: `${process.platform} ${process.arch}`,
-          version
+          version,
         }),
       });
     } catch {}
@@ -233,26 +194,142 @@ export function initDevPulse({ apiKey = "YOUR_PROJECT_API_KEY", version = "1.0.0
 }
 ```
 
----
-
-## 🛡️ Security & Trust Guarantee
-
-* **Zero Secret Tokens:** DevPulse **never** asks for your npm publishing tokens, PyPI upload credentials, or GitHub repository write access.
-* **Open Source:** Every line of code is available here in this repository under the MIT license.
-* **Self-Hostable:** If your organization requires on-premise deployments, DevPulse can be self-hosted anywhere with Docker or Node.js.
+</details>
 
 ---
 
-## 🤝 Contributing
+## 🛡️ Dynamic README SVG Badges
 
-We welcome issues and pull requests! Please feel free to open a ticket on GitHub or reach out to the [RitualDev-Lab](https://github.com/RitualDev-Lab) maintainers.
+Embed real-time, CSP-sandboxed SVG shields directly in your repository `README.md`:
+
+```markdown
+[![DevPulse Downloads](https://devpulse.ritualdev.in/api/badge/downloads/ritual-core.svg)](https://devpulse.ritualdev.in)
+[![DevPulse Stars](https://devpulse.ritualdev.in/api/badge/stars/ritual-core.svg)](https://devpulse.ritualdev.in)
+[![DevPulse Health](https://devpulse.ritualdev.in/api/badge/health/ritual-core.svg)](https://devpulse.ritualdev.in)
+[![DevPulse Security](https://devpulse.ritualdev.in/api/badge/security/ritual-core.svg)](https://devpulse.ritualdev.in)
+```
+
+Migrating from **OSSInsight**? Use the interactive converter at [`devpulse.ritualdev.in/ossinsight-alternative`](https://devpulse.ritualdev.in/ossinsight-alternative).
+
+---
+
+## 💻 Maintainer Companion CLI
+
+Query downloads, crashes, and upload source maps straight from your terminal (`cli/bin/devpulse.js`):
+
+```bash
+npx @ritualdev/pulse status --project ritual-core
+npx @ritualdev/pulse crashes --project ritual-core --key YOUR_API_KEY --tail
+npx @ritualdev/pulse upload-sourcemaps --key YOUR_API_KEY --release v1.0.0 --dir ./dist
+```
+
+---
+
+## 🏗️ Architecture
+
+```
+                         [ SDKs / CLI / Webhooks / Browsers ]
+                                          │
+                                          ▼
+                ┌───────────────────────────────────────────────────┐
+                │        CLOUDFLARE EDGE / CUSTOM DOMAINS           │
+                │   (Next.js 16 + OpenNext + Security Headers)      │
+                └───────────┬───────────────────┬───────────────────┘
+                            │                   │
+         ┌──────────────────┘                   └──────────────────┐
+         ▼                                                         ▼
+┌─────────────────────┐                                   ┌─────────────────────┐
+│   IDENTITY & IAM    │                                   │   TURSO (libSQL)    │
+│ • Supabase GitHub   │                                   │ • Projects & Layout │
+│ • SAML 2.0 / OIDC   │                                   │ • Metrics & Traces  │
+│ • SCIM v2 / OpenFGA │                                   │ • Audit Hash Chain  │
+└─────────────────────┘                                   └──────────┬──────────┘
+                                                                     │
+                                                                     ▼
+                                                          ┌─────────────────────┐
+                                                          │   CLOUDFLARE R2     │
+                                                          │   (or BYOS S3)      │
+                                                          │ • >4KB Crash Dumps  │
+                                                          │ • Source Maps/DWARF │
+                                                          └─────────────────────┘
+```
+
+---
+
+## 🚀 Quick Start (Local Development)
+
+### Prerequisites
+* [Node.js 20+](https://nodejs.org)
+* [Turso CLI](https://turso.tech) (`turso dev` for local libSQL; `file:` URLs are not supported by `@libsql/client/web`)
+
+### 1. Clone & Install
+```bash
+git clone https://github.com/RitualDev-Lab/devpulse.git
+cd devpulse
+npm ci --ignore-scripts
+```
+
+### 2. Configure Environment
+```bash
+cp .env.example .env.local
+```
+Set your `TURSO_DATABASE_URL` (e.g. `http://127.0.0.1:8080` from `turso dev --db-file local.db`), `TURSO_AUTH_TOKEN`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and security keys (`SECRET_ENCRYPTION_KEY`, `AUDIT_CHAIN_KEY`, `CRON_SECRET`, `TURNSTILE_SECRET_KEY`).
+
+### 3. Push Schema, Seed & Run
+```bash
+npx drizzle-kit push --force
+npx tsx src/db/run-seed.ts
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) (or [http://localhost:3000/dashboard?demo=1](http://localhost:3000/dashboard?demo=1) with `DEVPULSE_PUBLIC_DEMO_PROJECT=true`).
+
+### 4. Verify Checks
+```bash
+npm run typecheck
+npm test
+npm run lint
+```
+
+---
+
+## ☁️ Deploying to Cloudflare (Wrangler) & Self-Hosting
+
+### Cloudflare Pages via Wrangler
+```bash
+npm run build:cf
+npx wrangler pages deploy .open-next/assets --project-name devpulse --branch main
+```
+Configure runtime secrets via `npx wrangler pages secret put <KEY>` (see [`wrangler.toml`](./wrangler.toml) and [`.env.example`](./.env.example)).
+
+### Docker / GHCR Container
+```bash
+docker pull ghcr.io/ritualdev-lab/devpulse:latest
+# or build locally:
+docker compose up --build
+```
+Enterprise VPC deployment templates (Helm + NetworkPolicy + PostgreSQL RLS + Terraform) live under [`deploy/`](./deploy) — see [`deploy/ENTERPRISE_ARCHITECTURE.md`](./deploy/ENTERPRISE_ARCHITECTURE.md).
+
+---
+
+## 🔐 Security, Compliance & Enterprise IAM
+
+* **Zero Secret Tokens for Public Stats:** DevPulse never asks for npm publish tokens or PyPI upload keys.
+* **Encryption at Rest:** Versioned AES-256-GCM ([`crypto.ts`](./src/lib/security/crypto.ts)) + KMS envelope module ([`kms-envelope.ts`](./src/lib/security/kms-envelope.ts)).
+* **Tamper-Evident Audit Trail:** HMAC-SHA256 hash-chained `audit_logs` verifiable via `/api/v1/security/audit/verify`.
+* **Enterprise Identity:** SAML 2.0 (`@node-saml/node-saml`), OIDC PKCE with JWKS verification, SCIM v2 directory sync, and optional OpenFGA ReBAC.
+* **Privacy & Vulnerability Reporting:** DPDP/GDPR export & erasure at `/api/v1/privacy/export`. See [SECURITY.md](./SECURITY.md) (`security@ritualdev.in`) and [ACCESSIBILITY.md](./ACCESSIBILITY.md).
+
+---
+
+## 🤝 Contributing & Community
+
+Contributions, bug reports, and feature ideas are welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
+
+- ⭐ Star the repo if DevPulse saves you time across your packages and repositories!
+- 🐛 [Open an Issue](https://github.com/RitualDev-Lab/devpulse/issues/new/choose)
+- 📥 [Pull Requests](https://github.com/RitualDev-Lab/devpulse/pulls)
 
 ## 📄 License
 
-Distributed under the MIT License. See `LICENSE` for more information.
-
----
-
-<div align="center">
-Made with ❤️ by <a href="https://github.com/RitualDev-Lab"><strong>RitualDev-Lab</strong></a>
-</div>
+Released under the [MIT License](./LICENSE). Built with ⚡ by [RitualDev-Lab](https://github.com/RitualDev-Lab).

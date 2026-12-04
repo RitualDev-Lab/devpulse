@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a bug, regression, or deployment issue in DevPulse
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please share clear reproduction steps so maintainers can diagnose it quickly.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Clear description of the unexpected behavior.
+      placeholder: Tell us what you saw...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal steps, command, or API request that reproduces the issue.
+      placeholder: |
+        1. Go to '...'
+        2. Run '...'
+        3. Observe error '...'
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment Environment
+      options:
+        - Hosted Cloud (devpulse.ritualdev.in)
+        - Cloudflare Pages / Wrangler
+        - Docker / Self-Hosted
+        - Local Dev (next dev)
+        - SDK / CLI Package
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Stack Trace
+      render: shell

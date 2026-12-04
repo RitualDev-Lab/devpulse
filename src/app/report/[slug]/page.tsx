@@ -1,4 +1,5 @@
 import React from "react";
+import type { Metadata } from "next";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -12,6 +13,34 @@ export const dynamic = "force-dynamic";
 interface PageProps {
   params: Promise<{ slug: string }>;
   searchParams?: Promise<{ tab?: string }>;
+}
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const [project] = await db
+    .select({ name: projects.name, description: projects.description })
+    .from(projects)
+    .where(eq(projects.slug, slug))
+    .limit(1)
+    .catch(() => []);
+
+  const title = project
+    ? `Report a Bug or Feature — ${project.name}`
+    : "Public Bug & Feature Portal";
+  const description =
+    project?.description ||
+    "Submit crash logs, reproduction steps, and feature feedback directly to maintainers with no GitHub login required.";
+
+  return {
+    title,
+    description,
+    alternates: { canonical: `/report/${encodeURIComponent(slug)}` },
+    openGraph: {
+      title,
+      description,
+      images: ["/api/og?mode=home"],
+    },
+  };
 }
 
 export default async function BugReportPage({ params, searchParams }: PageProps) {

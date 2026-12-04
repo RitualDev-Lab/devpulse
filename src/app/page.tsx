@@ -20,15 +20,114 @@ import { loadPublicShowcasePreview } from "@/lib/dashboard/public-preview";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "DevPulse - Unified Developer Headquarters & Telemetry Engine",
+  title: "DevPulse — Unified Developer Headquarters & Multi-Registry Telemetry Engine",
   description:
-    "One mission control for every star, download, crash, and dollar. Unify GitHub, npm, PyPI, VS Code, MCP, crash telemetry, and Stripe/Dodo revenue.",
+    "One mission control for every star, download, crash, and dollar. Unify GitHub, GitLab, Bitbucket & Codeberg PRs, 23+ package registries, OpenTelemetry traces, Loki logs, crash symbolication, SBOM CVEs, MCP analytics, and Stripe/Dodo revenue.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "DevPulse — Unified Developer Headquarters & Telemetry Engine",
+    description:
+      "Replace fragmented dashboards with one open-source mission control: Multi-Git PRs, 23+ registries, OTLP traces, Loki logs, crash replay, SBOM CVEs & MRR.",
+    url: "/",
+    images: [
+      {
+        url: "/api/og?mode=home",
+        width: 1200,
+        height: 630,
+        alt: "DevPulse — Unified Developer Headquarters & Telemetry Engine",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "DevPulse — Unified Developer Headquarters & Telemetry Engine",
+    description:
+      "Multi-Git PRs, 23+ package registries, OpenTelemetry traces, Loki logs, crash symbolication, SBOM CVEs & Stripe/Dodo MRR.",
+    images: ["/api/og?mode=home"],
+  },
 };
+
+const HOME_FAQ_ITEMS = [
+  {
+    q: "What is DevPulse and what problem does it solve?",
+    a: "DevPulse is an open-source developer headquarters and telemetry engine built by RitualDev-Lab. It consolidates GitHub, GitLab, Bitbucket, and Codeberg repository activity, 23+ package registries (npm, PyPI, Crates.io, Docker, Go, NuGet, Homebrew), runtime crash reporting, OpenTelemetry OTLP traces, Loki logs, cookie-free web analytics, SBOM CVE scanning, and Stripe/Dodo MRR into a single modular dashboard.",
+  },
+  {
+    q: "How does DevPulse replace OSSInsight README badges and GitHub traffic history?",
+    a: "GitHub deletes clone and visitor traffic after 14 days and OSSInsight embeds are retiring. DevPulse snapshots daily traffic continuously and serves live, edge-cached SVG badges (/api/badge/downloads, /api/badge/stars, /api/badge/health, /api/badge/security) with a 60-second converter at /ossinsight-alternative.",
+  },
+  {
+    q: "Can I use DevPulse as a lightweight Sentry or PostHog alternative?",
+    a: "Yes. DevPulse supports Sentry v11 envelope ingestion, 12 zero-bloat language SDKs, source map and Rust DWARF symbolication, R2 payload offloading, cookie-free <2KB web analytics with Core Web Vitals RUM, and A/B feature flags with crash-triggered auto-rollback.",
+  },
+  {
+    q: "Can DevPulse be self-hosted or deployed on Cloudflare?",
+    a: "Yes. DevPulse is MIT licensed and deployable on Cloudflare Pages/Workers + Turso libSQL + Cloudflare R2 via Wrangler, or self-hosted via Docker (ghcr.io/ritualdev-lab/devpulse) and Kubernetes Helm charts.",
+  },
+];
 
 export default async function HomePage() {
   const preview = await loadPublicShowcasePreview();
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": `${PUBLIC_APP_URL}/#organization`,
+        name: "RitualDev-Lab",
+        url: PUBLIC_APP_URL,
+        sameAs: [
+          "https://github.com/RitualDev-Lab",
+          "https://github.com/RitualDev-Lab/devpulse",
+        ],
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${PUBLIC_APP_URL}/#website`,
+        name: "DevPulse",
+        url: PUBLIC_APP_URL,
+        publisher: { "@id": `${PUBLIC_APP_URL}/#organization` },
+      },
+      {
+        "@type": "SoftwareApplication",
+        name: "DevPulse",
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "Web, Linux, macOS, Windows, Cloudflare Edge",
+        url: PUBLIC_APP_URL,
+        downloadUrl: "https://github.com/RitualDev-Lab/devpulse/releases",
+        license: "https://opensource.org/licenses/MIT",
+        softwareVersion: "1.0.0",
+        description:
+          "Open-source developer headquarters and multi-registry telemetry engine for GitHub/GitLab/Bitbucket/Codeberg PRs, 23+ package registries, OTLP traces, Loki logs, crash diagnostics, SBOM CVEs, MCP analytics, and Stripe/Dodo MRR.",
+        offers: [
+          { "@type": "Offer", name: "Free (OSS Solo)", price: "0", priceCurrency: "USD" },
+          { "@type": "Offer", name: "Developer Pro", price: "14", priceCurrency: "USD" },
+          { "@type": "Offer", name: "Team / Studio", price: "49", priceCurrency: "USD" },
+        ],
+        author: { "@id": `${PUBLIC_APP_URL}/#organization` },
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: HOME_FAQ_ITEMS.map((item) => ({
+          "@type": "Question",
+          name: item.q,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: item.a,
+          },
+        })),
+      },
+    ],
+  };
+
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col overflow-x-hidden selection:bg-indigo-500/30 selection:text-white">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       {/* Navigation Bar */}
       <header className="w-full border-b border-zinc-800/80 bg-zinc-950/70 backdrop-blur-xl sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between">
@@ -564,6 +663,30 @@ export default async function HomePage() {
         </div>
       </section>
 
+      {/* FAQ & Technical Answers (SEO + AI Answer Engines) */}
+      <section id="faq" className="max-w-5xl mx-auto w-full px-4 sm:px-6 py-16 border-t border-zinc-900 space-y-8">
+        <div className="text-center space-y-2">
+          <span className="text-xs font-bold uppercase tracking-widest text-indigo-400">
+            Frequently Asked Questions
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Built for Open-Source Maintainers &amp; Engineering Teams
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {HOME_FAQ_ITEMS.map((item) => (
+            <article
+              key={item.q}
+              className="p-5 rounded-2xl bg-zinc-900/50 border border-zinc-800 space-y-2"
+            >
+              <h3 className="text-sm font-bold text-white">{item.q}</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">{item.a}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {/* Footer */}
       <footer className="border-t border-zinc-900 bg-zinc-950 py-10 px-4 sm:px-6 text-xs text-zinc-500 mt-auto">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -571,13 +694,17 @@ export default async function HomePage() {
             <Activity className="w-4 h-4 text-indigo-400" />
             <span className="font-bold text-zinc-300">DevPulse</span>
             <span>&bull;</span>
-            <span>Unified Developer Headquarters & Mission Control</span>
+            <span>Unified Developer Headquarters &amp; Mission Control</span>
           </div>
 
-          <div className="flex items-center gap-6 text-zinc-400">
+          <div className="flex flex-wrap items-center gap-5 text-zinc-400">
             <Link href="/dashboard" className="hover:text-white transition">Dashboard</Link>
-            <a href="https://github.com/ritualdev-lab" target="_blank" rel="noreferrer" className="hover:text-white transition">
-              RitualDev-Lab
+            <Link href="/ossinsight-alternative" className="hover:text-white transition">OSSInsight Alt</Link>
+            <Link href="/report/ritual-core" className="hover:text-white transition">Bug Portal</Link>
+            <a href="/openapi.json" className="hover:text-white transition">OpenAPI</a>
+            <a href="/llms.txt" className="hover:text-white transition">llms.txt</a>
+            <a href="https://github.com/RitualDev-Lab/devpulse" target="_blank" rel="noreferrer" className="hover:text-white transition">
+              GitHub
             </a>
             <a href={`${PUBLIC_APP_URL}`} className="hover:text-white transition">
               {PORTAL_DOMAIN}

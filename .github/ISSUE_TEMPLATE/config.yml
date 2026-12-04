@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Public Bug & Feedback Portal (No GitHub Login Needed)
+    url: https://devpulse.ritualdev.in/report/ritual-core
+    about: Submit end-user crash reports or upvote feature requests
+  - name: Security Vulnerability Disclosure
+    url: https://github.com/RitualDev-Lab/devpulse/security/advisories/new
+    about: Report security issues privately (or email security@ritualdev.in)
+  - name: Live Demo Dashboard
+    url: https://devpulse.ritualdev.in/dashboard?demo=1
+    about: Explore DevPulse interactively without signing in

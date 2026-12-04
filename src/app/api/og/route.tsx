@@ -4,31 +4,51 @@ import { loadPortalData } from "@/lib/domains/portal-loader";
 import { PRIMARY_PORTAL_DOMAIN } from "@/lib/domains/cloudflare-saas";
 
 export async function GET(req: NextRequest) {
-  const hostKey = req.nextUrl.searchParams.get("host") || "ritualdev-lab";
+  const mode = req.nextUrl.searchParams.get("mode");
+  const explicitHost = req.nextUrl.searchParams.get("host");
+  const hostKey = explicitHost || "ritualdev-lab";
   const projectSlug = req.nextUrl.searchParams.get("project") || undefined;
 
-  const data = await loadPortalData(hostKey, projectSlug).catch(() => null);
+  const isMarketingMode = !explicitHost && (mode === "home" || mode === "ossinsight" || !projectSlug);
+  const data = isMarketingMode ? null : await loadPortalData(hostKey, projectSlug).catch(() => null);
 
   const brandTitle =
-    data?.user.brandTitle ||
-    data?.activeProject?.name ||
-    data?.user.name ||
-    "DevPulse Telemetry Portal";
+    mode === "ossinsight"
+      ? "OSSInsight Alternative for GitHub READMEs"
+      : isMarketingMode
+      ? "DevPulse Mission Control"
+      : data?.user.brandTitle ||
+        data?.activeProject?.name ||
+        data?.user.name ||
+        "DevPulse Telemetry Portal";
+
   const description =
-    data?.user.brandDescription ||
-    data?.activeProject?.description ||
-    "Real-time multi-registry downloads, release cadence, and runtime diagnostics.";
-  const hostDisplay =
-    data?.user.customDomain ||
-    (data?.user.subdomain
-      ? `${data.user.subdomain}.${PRIMARY_PORTAL_DOMAIN}`
-      : PRIMARY_PORTAL_DOMAIN);
+    mode === "ossinsight"
+      ? "Replace frozen next.ossinsight.io embeds with live edge-cached SVG badges, 23+ registries & lifetime GitHub traffic."
+      : isMarketingMode
+      ? "One mission control for Multi-Git PRs, 23+ package registries, OTLP traces, Loki logs, crash symbolication, SBOM CVEs & MRR."
+      : data?.user.brandDescription ||
+        data?.activeProject?.description ||
+        "Real-time multi-registry downloads, release cadence, and runtime diagnostics.";
+
+  const hostDisplay = isMarketingMode
+    ? PRIMARY_PORTAL_DOMAIN
+    : data?.user.customDomain ||
+      (data?.user.subdomain
+        ? `${data.user.subdomain}.${PRIMARY_PORTAL_DOMAIN}`
+        : PRIMARY_PORTAL_DOMAIN);
 
   const badges: string[] = [];
-  if (data?.activeProject?.githubRepo) badges.push(`GitHub: ${data.activeProject.githubRepo}`);
-  if (data?.activeProject?.npmPackage) badges.push(`npm: ${data.activeProject.npmPackage}`);
-  if (data?.activeProject?.pypiPackage) badges.push(`PyPI: ${data.activeProject.pypiPackage}`);
-  if (data?.activeProject?.rustCrate) badges.push(`crates.io: ${data.activeProject.rustCrate}`);
+  if (mode === "ossinsight") {
+    badges.push("Live SVG Badges", "Lifetime GitHub Traffic", "23+ Registries", "MIT Open Source");
+  } else if (isMarketingMode) {
+    badges.push("23+ Package Registries", "OTLP & Loki", "12 Zero-Bloat SDKs", "SBOM & Crash Replay");
+  } else {
+    if (data?.activeProject?.githubRepo) badges.push(`GitHub: ${data.activeProject.githubRepo}`);
+    if (data?.activeProject?.npmPackage) badges.push(`npm: ${data.activeProject.npmPackage}`);
+    if (data?.activeProject?.pypiPackage) badges.push(`PyPI: ${data.activeProject.pypiPackage}`);
+    if (data?.activeProject?.rustCrate) badges.push(`crates.io: ${data.activeProject.rustCrate}`);
+  }
 
   return new ImageResponse(
     (
@@ -62,7 +82,7 @@ export async function GET(req: NextRequest) {
               fontWeight: 600,
             }}
           >
-            LIVE STATUS &amp; TELEMETRY
+            {isMarketingMode ? "OPEN-SOURCE DEVELOPER HQ" : "LIVE STATUS & TELEMETRY"}
           </div>
           <div style={{ fontSize: "24px", color: "#a1a1aa", fontFamily: "monospace" }}>
             {hostDisplay}

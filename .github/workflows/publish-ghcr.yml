@@ -1,0 +1,47 @@
+name: Publish Container Image (GHCR)
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ghcr-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-ghcr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push image tags
+        run: |
+          IMAGE="ghcr.io/${{ github.repository_owner }}/devpulse"
+          IMAGE_LOWER=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          SHA_TAG="sha-$(echo "${{ github.sha }}" | cut -c1-7)"
+
+          TAGS="-t ${IMAGE_LOWER}:${SHA_TAG}"
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            TAGS="$TAGS -t ${IMAGE_LOWER}:latest -t ${IMAGE_LOWER}:main"
+          elif echo "${{ github.ref }}" | grep -q "^refs/tags/v"; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            TAGS="$TAGS -t ${IMAGE_LOWER}:${VERSION} -t ${IMAGE_LOWER}:latest"
+          fi
+
+          docker build $TAGS .
+          docker push --all-tags "$IMAGE_LOWER"
