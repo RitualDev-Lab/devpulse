@@ -59,10 +59,15 @@ async function getGoogleAccessToken(credential: string): Promise<string> {
     throw new Error("Service Account JSON must include client_email and private_key.");
   }
 
-  const rawTokenUri = parsed.token_uri || "https://oauth2.googleapis.com/token";
-  const tokenUriCheck = await validateResolvedPublicUrl(rawTokenUri, { allowHttp: false });
-  if (!tokenUriCheck.valid || !tokenUriCheck.normalized) {
-    throw new Error(tokenUriCheck.reason || "Blocked unsafe Google token_uri.");
+  const rawTokenUri = (parsed.token_uri || "https://oauth2.googleapis.com/token").trim();
+  const googleTokenEndpoint =
+    rawTokenUri === "https://accounts.google.com/o/oauth2/token"
+      ? "https://accounts.google.com/o/oauth2/token"
+      : rawTokenUri === "https://oauth2.googleapis.com/token"
+      ? "https://oauth2.googleapis.com/token"
+      : null;
+  if (!googleTokenEndpoint) {
+    throw new Error("Google service account token_uri must be a verified Google OAuth2 endpoint.");
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -71,7 +76,7 @@ async function getGoogleAccessToken(credential: string): Promise<string> {
     JSON.stringify({
       iss: parsed.client_email,
       scope: "https://www.googleapis.com/auth/analytics.readonly",
-      aud: tokenUriCheck.normalized,
+      aud: googleTokenEndpoint,
       exp: now + 3600,
       iat: now,
     })
@@ -93,7 +98,7 @@ async function getGoogleAccessToken(credential: string): Promise<string> {
   );
   const assertion = `${signingInput}.${base64UrlEncode(new Uint8Array(sig))}`;
 
-  const tokenRes = await fetch(tokenUriCheck.normalized, {
+  const tokenRes = await fetch(googleTokenEndpoint, {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(8000),

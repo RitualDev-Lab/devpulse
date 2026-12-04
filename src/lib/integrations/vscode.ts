@@ -58,7 +58,7 @@ export async function fetchVsCodeStats(extensionId: string): Promise<VsCodeStats
         }),
         next: { revalidate: 3600 },
       }).catch(() => null),
-      fetch(`https://open-vsx.org/api/${publisher}/${name}`, {
+      fetch(`https://open-vsx.org/api/${encodeURIComponent(publisher)}/${encodeURIComponent(name)}`, {
         next: { revalidate: 3600 },
       }).catch(() => null),
     ]);
@@ -111,7 +111,7 @@ export async function fetchVsCodeStats(extensionId: string): Promise<VsCodeStats
       openVsxUrl: ovExt ? `https://open-vsx.org/extension/${publisher}/${name}` : null,
     };
   } catch (err) {
-    console.error(`Error fetching VS Code extension ${extensionId}:`, err);
+    console.error("Error fetching VS Code extension", extensionId, err);
     return null;
   }
 }

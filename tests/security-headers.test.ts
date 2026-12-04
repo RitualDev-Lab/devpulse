@@ -15,7 +15,7 @@ test("applySecurityHeaders enforces nonce-based CSP, removes Report-Only, and sc
 
   const csp = apiRes.headers.get("Content-Security-Policy") || "";
   assert.match(csp, /frame-ancestors 'none'/);
-  assert.match(csp, new RegExp(`'nonce-${nonce.replace(/[+/=]/g, "\\$&")}'`));
+  assert.ok(csp.includes(`'nonce-${nonce}'`));
   assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
   assert.equal(apiRes.headers.get("Content-Security-Policy-Report-Only"), null);
   assert.match(apiRes.headers.get("Cache-Control") || "", /no-store/);

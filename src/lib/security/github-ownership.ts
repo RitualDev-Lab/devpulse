@@ -219,11 +219,18 @@ export async function verifyGitHubRepoOwnership(
   needsOrgReauth?: boolean;
   reason?: string;
 }> {
-  const cleaned = rawRepo
-    .trim()
-    .replace(/^https?:\/\/github\.com\//i, "")
-    .replace(/\.git$/i, "")
-    .replace(/^\/+|\/+$/g, "");
+  let raw = rawRepo.trim();
+  if (/^https?:\/\/github\.com\//i.test(raw)) {
+    raw = raw.slice(raw.toLowerCase().indexOf("github.com/") + "github.com/".length);
+  }
+  if (raw.toLowerCase().endsWith(".git")) {
+    raw = raw.slice(0, -4);
+  }
+  let s = 0;
+  let e = raw.length;
+  while (s < e && raw[s] === "/") s++;
+  while (e > s && raw[e - 1] === "/") e--;
+  const cleaned = raw.slice(s, e);
 
   const parts = cleaned.split("/");
   if (parts.length !== 2 || !parts[0] || !parts[1]) {

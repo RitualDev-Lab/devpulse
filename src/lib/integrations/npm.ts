@@ -61,15 +61,23 @@ export async function fetchNpmChunkedTotal(
   return total;
 }
 
+function encodeScopedNpmPkg(name: string): string {
+  const clean = name.trim();
+  if (!clean.startsWith("@")) return encodeURIComponent(clean);
+  const slashIdx = clean.indexOf("/");
+  if (slashIdx <= 1) return encodeURIComponent(clean);
+  const scope = clean.slice(1, slashIdx);
+  const pkg = clean.slice(slashIdx + 1);
+  return `@${encodeURIComponent(scope)}/${encodeURIComponent(pkg)}`;
+}
+
 export async function fetchNpmStats(
   packageName: string,
   npmToken?: string | null
 ): Promise<NpmStats | null> {
   try {
     const cleanName = packageName.trim();
-    const encodedPkg = cleanName.startsWith("@")
-      ? `@${encodeURIComponent(cleanName.slice(1)).replace(/%2F/i, "/")}`
-      : encodeURIComponent(cleanName);
+    const encodedPkg = encodeScopedNpmPkg(cleanName);
 
     const registryHeaders: Record<string, string> = {
       Accept: "application/json",
@@ -187,7 +195,7 @@ export async function fetchNpmStats(
       description,
     };
   } catch (err) {
-    console.error(`Error fetching npm stats for ${packageName}:`, err);
+    console.error("Error fetching npm stats for", packageName, err);
     return null;
   }
 }
@@ -239,7 +247,7 @@ export async function fetchNpmDownloadsBulk(
 
   await Promise.all([
     ...scoped.map(async (pkg) => {
-      const encoded = `@${encodeURIComponent(pkg.slice(1)).replace(/%2F/i, "/")}`;
+      const encoded = encodeScopedNpmPkg(pkg);
       const res = await fetch(`https://api.npmjs.org/downloads/point/${period}/${encoded}`, {
         headers: { Accept: "application/json" },
         next: { revalidate: 3600 },

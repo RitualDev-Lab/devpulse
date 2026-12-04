@@ -77,7 +77,8 @@ test("Tier-1 registry clients parse public API payloads and fail gracefully", as
 
   globalThis.fetch = (async (input: URL | RequestInfo) => {
     const url = String(input);
-    if (url.includes("azuresearch-usnc.nuget.org")) {
+    const parsedHost = new URL(url).hostname.toLowerCase();
+    if (parsedHost === "azuresearch-usnc.nuget.org") {
       return mockJson({
         data: [{ id: "Serilog", version: "4.2.0", totalDownloads: 950000000, verified: true, owners: ["serilog"], versions: [1, 2] }],
       });

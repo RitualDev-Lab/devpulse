@@ -127,10 +127,14 @@ export async function POST(request: Request) {
       }
     }
 
-    const baseSlug = name
+    const dashedSlug = name
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "project";
+      .replace(/[^a-z0-9]+/g, "-");
+    let slugStart = 0;
+    let slugEnd = dashedSlug.length;
+    while (slugStart < slugEnd && dashedSlug[slugStart] === "-") slugStart++;
+    while (slugEnd > slugStart && dashedSlug[slugEnd - 1] === "-") slugEnd--;
+    const baseSlug = dashedSlug.slice(slugStart, slugEnd) || "project";
 
     let slug = baseSlug;
     let counter = 1;

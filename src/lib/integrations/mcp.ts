@@ -1,4 +1,5 @@
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { encodeSingleSegment, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
 /**
  * Model Context Protocol (MCP) Server Intelligence Service
  * Queries public MCP registries (MCPShelf, Smithery, Glama) and optionally inspects
@@ -28,10 +29,12 @@ export interface McpServerStats {
 type JsonRecord = Record<string, unknown>;
 
 async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<JsonRecord | unknown[] | null> {
+  const safeUrl = resolveAllowedRegistryUrl(url);
+  if (!safeUrl) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await fetch(safeUrl, {
       headers: {
         Accept: "application/json",
         "User-Agent": `DevPulse-HQ/1.0 (${PUBLIC_APP_URL})`,
@@ -49,10 +52,12 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<Json
 }
 
 async function fetchTextWithTimeout(url: string, timeoutMs = 4500): Promise<string | null> {
+  const safeUrl = resolveAllowedRegistryUrl(url);
+  if (!safeUrl) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await fetch(safeUrl, {
       headers: {
         "User-Agent": `DevPulse-HQ/1.0 (${PUBLIC_APP_URL})`,
       },
@@ -195,12 +200,17 @@ export async function fetchMcpStats(
   }
 
   if (githubRepo && githubRepo.includes("/")) {
-    const [owner, repo] = githubRepo.trim().split("/");
-    const [mcpJsonRaw, smitheryYamlRaw, glamaJsonRaw] = await Promise.all([
-      fetchTextWithTimeout(`https://raw.githubusercontent.com/${owner}/${repo}/HEAD/mcp.json`),
-      fetchTextWithTimeout(`https://raw.githubusercontent.com/${owner}/${repo}/HEAD/smithery.yaml`),
-      fetchTextWithTimeout(`https://raw.githubusercontent.com/${owner}/${repo}/HEAD/glama.json`),
-    ]);
+    const [rawOwner, rawRepo] = githubRepo.trim().split("/");
+    const safeOwner = encodeSingleSegment(rawOwner || "");
+    const safeRepo = encodeSingleSegment(rawRepo || "");
+    const [mcpJsonRaw, smitheryYamlRaw, glamaJsonRaw] =
+      safeOwner && safeRepo
+        ? await Promise.all([
+            fetchTextWithTimeout(`https://raw.githubusercontent.com/${safeOwner}/${safeRepo}/HEAD/mcp.json`),
+            fetchTextWithTimeout(`https://raw.githubusercontent.com/${safeOwner}/${safeRepo}/HEAD/smithery.yaml`),
+            fetchTextWithTimeout(`https://raw.githubusercontent.com/${safeOwner}/${safeRepo}/HEAD/glama.json`),
+          ])
+        : [null, null, null];
 
     if (mcpJsonRaw) {
       try {

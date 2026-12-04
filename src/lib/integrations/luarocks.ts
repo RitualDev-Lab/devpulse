@@ -1,4 +1,5 @@
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { encodeSafePathSegments } from "@/lib/security/outbound-url";
 
 export interface LuaRocksStats {
   name: string;
@@ -23,9 +24,12 @@ export async function fetchLuaRocksStats(rawName: string): Promise<LuaRocksStats
     const clean = rawName.trim().toLowerCase();
     if (!clean) return null;
 
+    const safeClean = encodeSafePathSegments(clean, { strictChars: true });
+    if (!safeClean) return null;
+
     const modulePath = clean.includes("/")
-      ? `https://luarocks.org/modules/${clean}`
-      : `https://luarocks.org/modules/luarocks/${encodeURIComponent(clean)}`;
+      ? `https://luarocks.org/modules/${safeClean}`
+      : `https://luarocks.org/modules/luarocks/${safeClean}`;
 
     const res = await fetch(modulePath, {
       headers: HEADERS,

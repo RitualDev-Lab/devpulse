@@ -472,16 +472,23 @@ export function symbolicateStackTrace(
   const matchedSet = new Set<string>();
   let symbolicatedCount = 0;
 
-  // Matches JS/TS frames:
-  //   at fnName (file.js:12:34)
-  //   at file.js:12:34
-  //   fnName@https://host/file.js:12:34
-  const jsParenRe = /^\s*at\s+([^\s(]+)\s+\((.+):(\d+):(\d+)\)\s*$/;
-  const jsBareRe = /^\s*at\s+(.+):(\d+):(\d+)\s*$/;
-  const ffSafariRe = /^\s*([^@]*)@(.+):(\d+):(\d+)\s*$/;
+  const parseTrailingLineCol = (
+    input: string
+  ): { file: string; line: number; col: number } | null => {
+    const c2 = input.lastIndexOf(":");
+    if (c2 <= 0) return null;
+    const col = Number(input.slice(c2 + 1));
+    if (!Number.isInteger(col) || col < 0) return null;
+    const c1 = input.lastIndexOf(":", c2 - 1);
+    if (c1 <= 0) return null;
+    const line = Number(input.slice(c1 + 1, c2));
+    if (!Number.isInteger(line) || line < 0) return null;
+    const file = input.slice(0, c1).trim();
+    return file ? { file, line, col } : null;
+  };
 
   for (const raw of lines) {
-    const trimmed = raw.trimEnd();
+    const trimmed = raw.trim();
     if (!trimmed) continue;
 
     let fnName: string | undefined;
@@ -489,25 +496,35 @@ export function symbolicateStackTrace(
     let genLine: number | undefined;
     let genCol: number | undefined;
 
-    const m1 = trimmed.match(jsParenRe);
-    if (m1) {
-      fnName = m1[1];
-      genFile = m1[2];
-      genLine = Number(m1[3]);
-      genCol = Number(m1[4]);
+    if (trimmed.startsWith("at ") || trimmed.startsWith("at\t")) {
+      const rest = trimmed.slice(3).trim();
+      const openIdx = rest.endsWith(")") ? rest.lastIndexOf(" (") : -1;
+      if (openIdx > 0) {
+        const inner = parseTrailingLineCol(rest.slice(openIdx + 2, -1));
+        if (inner) {
+          fnName = rest.slice(0, openIdx).trim() || undefined;
+          genFile = inner.file;
+          genLine = inner.line;
+          genCol = inner.col;
+        }
+      }
+      if (!genFile) {
+        const bare = parseTrailingLineCol(rest);
+        if (bare) {
+          genFile = bare.file;
+          genLine = bare.line;
+          genCol = bare.col;
+        }
+      }
     } else {
-      const m2 = trimmed.match(jsBareRe);
-      if (m2) {
-        genFile = m2[1];
-        genLine = Number(m2[2]);
-        genCol = Number(m2[3]);
-      } else {
-        const m3 = trimmed.match(ffSafariRe);
-        if (m3) {
-          fnName = m3[1] || undefined;
-          genFile = m3[2];
-          genLine = Number(m3[3]);
-          genCol = Number(m3[4]);
+      const atIdx = trimmed.indexOf("@");
+      if (atIdx >= 0) {
+        const parsed = parseTrailingLineCol(trimmed.slice(atIdx + 1));
+        if (parsed) {
+          fnName = trimmed.slice(0, atIdx).trim() || undefined;
+          genFile = parsed.file;
+          genLine = parsed.line;
+          genCol = parsed.col;
         }
       }
     }

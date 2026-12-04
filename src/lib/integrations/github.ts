@@ -4,6 +4,10 @@
  * Zero token needed for public repos; supports optional user token for 5,000 req/hr.
  */
 
+import { encodeSingleSegment } from "@/lib/security/outbound-url";
+
+const SAFE_GH_SEG_RE = /^[a-zA-Z0-9._-]+$/;
+
 export interface GitHubRepoStats {
   owner: string;
   repo: string;
@@ -75,8 +79,15 @@ export async function fetchGitHubRepoStats(
   userToken?: string
 ): Promise<GitHubRepoStats | null> {
   try {
-    const [owner, repo] = repoFullName.trim().split("/");
-    if (!owner || !repo) return null;
+    const [rawOwner, rawRepo] = repoFullName.trim().split("/");
+    if (!rawOwner || !rawRepo || !SAFE_GH_SEG_RE.test(rawOwner) || !SAFE_GH_SEG_RE.test(rawRepo)) {
+      return null;
+    }
+    const owner = rawOwner;
+    const repo = rawRepo;
+    const safeOwner = encodeSingleSegment(rawOwner);
+    const safeRepo = encodeSingleSegment(rawRepo);
+    if (!safeOwner || !safeRepo) return null;
 
     const headers: Record<string, string> = {
       Accept: "application/vnd.github.v3+json",
@@ -106,34 +117,34 @@ export async function fetchGitHubRepoStats(
 
     // Parallelize all GitHub API requests instead of 6 sequential roundtrips
     const [repoRes, prsRes, relRes, issuesRes, depRes, clonesRes, viewsRes] = await Promise.all([
-      fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}`, {
         headers: repoHeaders,
         next: { revalidate: 1800 },
       }).catch(() => null),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/pulls?state=open&per_page=30`, {
+      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/pulls?state=open&per_page=30`, {
         headers,
         next: { revalidate: 600 },
       }).catch(() => null),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/releases/latest`, {
         headers,
         next: { revalidate: 3600 },
       }).catch(() => null),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/issues?state=open&sort=updated&per_page=15`, {
+      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/issues?state=open&sort=updated&per_page=15`, {
         headers,
         next: { revalidate: 600 },
       }).catch(() => null),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/dependabot/alerts?state=open&per_page=100`, {
+      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/dependabot/alerts?state=open&per_page=100`, {
         headers,
         next: { revalidate: 1800 },
       }).catch(() => null),
       userToken
-        ? fetch(`https://api.github.com/repos/${owner}/${repo}/traffic/clones`, {
+        ? fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/traffic/clones`, {
             headers,
             next: { revalidate: 900 },
           }).catch(() => null)
         : Promise.resolve(null),
       userToken
-        ? fetch(`https://api.github.com/repos/${owner}/${repo}/traffic/views`, {
+        ? fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/traffic/views`, {
             headers,
             next: { revalidate: 900 },
           }).catch(() => null)
@@ -339,7 +350,7 @@ export async function fetchGitHubRepoStats(
       recentIssues,
     };
   } catch (err) {
-    console.error(`Error fetching GitHub repo for ${repoFullName}:`, err);
+    console.error("Error fetching GitHub repo for", repoFullName, err);
     return null;
   }
 }

@@ -7,6 +7,8 @@
  * Requires ZERO private tokens.
  */
 
+import { encodeSafePathSegments, encodeSingleSegment } from "@/lib/security/outbound-url";
+
 export interface DockerTagInfo {
   name: string;
   sizeBytes: number;
@@ -31,9 +33,12 @@ export async function fetchDockerRepoStats(
 ): Promise<DockerRepoStats | null> {
   try {
     const cleanImage = imageName.trim();
-    const parts = cleanImage.split("/");
-    const namespace = parts.length === 1 ? "library" : parts[0];
-    const repository = parts.length === 1 ? parts[0] : parts.slice(1).join("/");
+    const parts = cleanImage.split("/").filter(Boolean);
+    const rawNamespace = parts.length <= 1 ? "library" : parts[0];
+    const rawRepository = parts.length <= 1 ? (parts[0] || "") : parts.slice(1).join("/");
+    const namespace = encodeSingleSegment(rawNamespace);
+    const repository = encodeSafePathSegments(rawRepository, { strictChars: true });
+    if (!namespace || !repository) return null;
 
     const headers: Record<string, string> = {
       "User-Agent": "Docker-Client/24.0.0 (linux)",
@@ -123,7 +128,7 @@ export async function fetchDockerRepoStats(
       hubUrl,
     };
   } catch (err) {
-    console.warn(`Error fetching Docker stats for ${imageName}:`, err);
+    console.warn("Error fetching Docker stats for", imageName, err);
     return null;
   }
 }

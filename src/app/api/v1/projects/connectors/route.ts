@@ -597,7 +597,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       const providerId = normalizeGitProvider(String(body.provider || ""));
-      const repoSlug = String(body.repoSlug || "").trim().replace(/^https?:\/\/[^/]+\//i, "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+      const rawRepoSlug = String(body.repoSlug || "").trim();
+      const withoutProto = /^https?:\/\//i.test(rawRepoSlug)
+        ? rawRepoSlug.slice(rawRepoSlug.indexOf("/", rawRepoSlug.indexOf("://") + 3) + 1 || rawRepoSlug.length)
+        : rawRepoSlug;
+      const withoutGitSuffix = withoutProto.toLowerCase().endsWith(".git")
+        ? withoutProto.slice(0, -4)
+        : withoutProto;
+      let startSlug = 0;
+      let endSlug = withoutGitSuffix.length;
+      while (startSlug < endSlug && withoutGitSuffix[startSlug] === "/") startSlug++;
+      while (endSlug > startSlug && withoutGitSuffix[endSlug - 1] === "/") endSlug--;
+      const repoSlug = withoutGitSuffix.slice(startSlug, endSlug);
       if (!providerId || !repoSlug || !repoSlug.includes("/")) {
         return NextResponse.json({ error: "Valid provider and repository slug (owner/repo) required" }, { status: 400 });
       }

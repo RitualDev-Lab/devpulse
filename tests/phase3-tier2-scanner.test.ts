@@ -36,16 +36,18 @@ test("Tier-2 registry clients extract metadata, versions, and platforms", async 
 
   globalThis.fetch = (async (input: URL | RequestInfo) => {
     const url = String(input);
-    if (url.includes("search.maven.org")) {
+    const parsedUrl = new URL(url);
+    const host = parsedUrl.hostname.toLowerCase();
+    if (host === "search.maven.org") {
       return jsonRes({ response: { docs: [{ g: "com.google.guava", a: "guava", latestVersion: "33.3.1-jre", versionCount: 120, p: "jar" }] } });
     }
-    if (url.includes("conan-center-index")) {
+    if (host === "raw.githubusercontent.com" && url.includes("conan-center-index")) {
       return textRes("versions:\n  \"11.0.2\":\n    folder: all\n  \"10.2.1\":\n    folder: all\n");
     }
-    if (url.includes("swiftpackageindex.com") && url.includes("swift-versions")) {
+    if (host === "swiftpackageindex.com" && parsedUrl.pathname.includes("swift-versions")) {
       return jsonRes({ message: "6.0 | 5.10" });
     }
-    if (url.includes("swiftpackageindex.com") && url.includes("platforms")) {
+    if (host === "swiftpackageindex.com" && parsedUrl.pathname.includes("platforms")) {
       return jsonRes({ message: "iOS | macOS | Linux" });
     }
     if (url.includes("hackage.haskell.org/package/aeson/preferred")) {
@@ -131,7 +133,7 @@ test("scanRepositoryManifests links verified manifests and strictly skips privat
     if (url.endsWith("/contents/DESCRIPTION")) {
       return jsonRes({ encoding: "base64", content: enc("Package: tidydata\nVersion: 1.0.0\n") });
     }
-    if (url.includes("search.maven.org")) {
+    if (new URL(url).hostname.toLowerCase() === "search.maven.org") {
       return jsonRes({ response: { docs: [{ g: "com.acme", a: "sdk", latestVersion: "1.2.0", versionCount: 5, p: "jar" }] } });
     }
     if (url === "https://crandb.r-pkg.org/tidydata") {

@@ -33,9 +33,19 @@ export function normalizeGitProvider(raw?: string | null): GitProviderId | null 
   return null;
 }
 
+import { hasExactOrSubdomainHost, trimCharEdges } from "@/lib/utils/strings";
+import { encodeSafePathSegments, encodeSingleSegment, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
+import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
+
 export function defaultGitBaseUrl(provider: GitProviderId, rawUrl?: string | null): string {
-  const clean = (rawUrl || "").trim().replace(/\/+$/, "");
-  if (clean && /^https:\/\//i.test(clean)) return clean;
+  const clean = trimCharEdges((rawUrl || "").trim(), "/", { start: false, end: true });
+  if (clean && /^https:\/\//i.test(clean)) {
+    try {
+      return new URL(assertSafePublicHttpsUrl(clean)).origin;
+    } catch {
+      // Fall through to official provider origin when self-hosted URL fails SSRF validation
+    }
+  }
   if (provider === "gitlab") return "https://gitlab.com";
   if (provider === "bitbucket") return "https://bitbucket.org";
   if (provider === "gitea") return "https://codeberg.org";
@@ -43,9 +53,13 @@ export function defaultGitBaseUrl(provider: GitProviderId, rawUrl?: string | nul
 }
 
 export function gitProviderLabel(provider: GitProviderId, baseUrl?: string | null): string {
-  if (provider === "gitlab") return baseUrl && !baseUrl.includes("gitlab.com") ? "GitLab (Self-Hosted)" : "GitLab";
+  if (provider === "gitlab") {
+    return baseUrl && !hasExactOrSubdomainHost(baseUrl, "gitlab.com") ? "GitLab (Self-Hosted)" : "GitLab";
+  }
   if (provider === "bitbucket") return "Bitbucket";
-  if (provider === "gitea") return baseUrl?.includes("codeberg.org") ? "Codeberg" : "Gitea / Forgejo";
+  if (provider === "gitea") {
+    return hasExactOrSubdomainHost(baseUrl, "codeberg.org") ? "Codeberg" : "Gitea / Forgejo";
+  }
   return "GitHub";
 }
 
@@ -103,7 +117,7 @@ export function resolveProjectGitConfig(params: {
 }
 
 function splitOwnerRepo(slug: string): { owner: string; repo: string } {
-  const clean = slug.trim().replace(/^\/+|\/+$/g, "");
+  const clean = trimCharEdges(slug.trim(), "/");
   const parts = clean.split("/");
   const repo = parts[parts.length - 1] || clean;
   const owner = parts.slice(0, -1).join("/") || repo;
@@ -112,7 +126,8 @@ function splitOwnerRepo(slug: string): { owner: string; repo: string } {
 
 async function fetchJsonSafe<T>(url: string, headers: Record<string, string>): Promise<T | null> {
   try {
-    const res = await fetch(url, {
+    const safeUrl = resolveAllowedRegistryUrl(url) || assertSafePublicHttpsUrl(url);
+    const res = await fetch(safeUrl, {
       headers: { Accept: "application/json", "User-Agent": UA, ...headers },
       signal: AbortSignal.timeout(4500),
       cache: "no-store",
@@ -482,10 +497,14 @@ export async function listGitRepoRootFiles(config: GitProviderConfig): Promise<s
     return Array.isArray(contents) ? contents.map((i) => String(i.name || "")).filter(Boolean) : [];
   }
 
+  const { owner, repo } = splitOwnerRepo(config.repoSlug);
+  const safeOwner = encodeSingleSegment(owner);
+  const safeRepo = encodeSingleSegment(repo);
+  if (!safeOwner || !safeRepo) return [];
   const headers: Record<string, string> = { Accept: "application/vnd.github.v3+json" };
   if (config.token) headers.Authorization = `Bearer ${config.token}`;
   const items = await fetchJsonSafe<Array<{ name?: string }>>(
-    `https://api.github.com/repos/${config.repoSlug}/contents`,
+    `https://api.github.com/repos/${safeOwner}/${safeRepo}/contents`,
     headers
   );
   return Array.isArray(items) ? items.map((i) => String(i.name || "")).filter(Boolean) : [];
@@ -501,14 +520,18 @@ export async function fetchGitRepoRawFile(
   defaultBranch = "main"
 ): Promise<string | null> {
   try {
+    const safeFilePath = encodeSafePathSegments(fileName);
+    if (!safeFilePath) return null;
+
     if (config.provider === "gitlab") {
+      const safeOrigin = defaultGitBaseUrl("gitlab", config.baseUrl);
       const encoded = encodeURIComponent(config.repoSlug);
       const headers: Record<string, string> = { "User-Agent": UA };
       if (config.token) headers["PRIVATE-TOKEN"] = config.token;
-      const res = await fetch(
-        `${config.baseUrl}/api/v4/projects/${encoded}/repository/files/${encodeURIComponent(fileName)}/raw?ref=${encodeURIComponent(defaultBranch)}`,
-        { headers, signal: AbortSignal.timeout(4000), cache: "no-store" }
-      ).catch(() => null);
+      const target = assertSafePublicHttpsUrl(
+        `${safeOrigin}/api/v4/projects/${encoded}/repository/files/${encodeURIComponent(fileName)}/raw?ref=${encodeURIComponent(defaultBranch)}`
+      );
+      const res = await fetch(target, { headers, signal: AbortSignal.timeout(4000), cache: "no-store" }).catch(() => null);
       return res && res.ok ? await res.text() : null;
     }
 
@@ -517,27 +540,32 @@ export async function fetchGitRepoRawFile(
       const headers: Record<string, string> = { "User-Agent": UA };
       if (config.token) headers.Authorization = `Bearer ${config.token}`;
       const res = await fetch(
-        `https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/src/${encodeURIComponent(defaultBranch)}/${encodeURIComponent(fileName)}`,
+        `https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/src/${encodeURIComponent(defaultBranch)}/${safeFilePath}`,
         { headers, signal: AbortSignal.timeout(4000), cache: "no-store" }
       ).catch(() => null);
       return res && res.ok ? await res.text() : null;
     }
 
     if (config.provider === "gitea") {
+      const safeOrigin = defaultGitBaseUrl("gitea", config.baseUrl);
       const { owner, repo } = splitOwnerRepo(config.repoSlug);
       const headers: Record<string, string> = { Accept: "application/json", "User-Agent": UA };
       if (config.token) headers.Authorization = `token ${config.token}`;
-      const res = await fetch(
-        `${config.baseUrl}/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/raw/${encodeURIComponent(fileName)}`,
-        { headers, signal: AbortSignal.timeout(4000), cache: "no-store" }
-      ).catch(() => null);
+      const target = assertSafePublicHttpsUrl(
+        `${safeOrigin}/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/raw/${safeFilePath}`
+      );
+      const res = await fetch(target, { headers, signal: AbortSignal.timeout(4000), cache: "no-store" }).catch(() => null);
       return res && res.ok ? await res.text() : null;
     }
 
+    const { owner, repo } = splitOwnerRepo(config.repoSlug);
+    const safeOwner = encodeSingleSegment(owner);
+    const safeRepo = encodeSingleSegment(repo);
+    if (!safeOwner || !safeRepo) return null;
     const headers: Record<string, string> = { Accept: "application/vnd.github.v3+json", "User-Agent": UA };
     if (config.token) headers.Authorization = `Bearer ${config.token}`;
     const res = await fetch(
-      `https://api.github.com/repos/${config.repoSlug}/contents/${fileName}`,
+      `https://api.github.com/repos/${safeOwner}/${safeRepo}/contents/${safeFilePath}`,
       { headers, signal: AbortSignal.timeout(4000), cache: "no-store" }
     ).catch(() => null);
     if (!res || !res.ok) return null;

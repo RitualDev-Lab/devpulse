@@ -1,4 +1,5 @@
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { encodeSafePathSegments } from "@/lib/security/outbound-url";
 /**
  * Go Modules Registry Service
  * Queries https://proxy.golang.org version list and @latest metadata. Zero tokens needed.
@@ -23,7 +24,8 @@ export async function fetchGoModuleStats(modulePath: string): Promise<GoModuleSt
     const cleanPath = modulePath.trim();
     if (!cleanPath || !cleanPath.includes(".")) return null;
 
-    const escaped = escapeGoModulePath(cleanPath);
+    const escaped = encodeSafePathSegments(escapeGoModulePath(cleanPath), { strictChars: true });
+    if (!escaped) return null;
     const headers = {
       "User-Agent": `DevPulse-HQ/1.0 (${PUBLIC_APP_URL})`,
     };
@@ -84,7 +86,7 @@ export async function fetchGoModuleStats(modulePath: string): Promise<GoModuleSt
       proxyUrl: `https://proxy.golang.org/${escaped}/@latest`,
     };
   } catch (err) {
-    console.warn(`Error fetching Go module stats for ${modulePath}:`, err);
+    console.warn("Error fetching Go module stats for", modulePath, err);
     return null;
   }
 }

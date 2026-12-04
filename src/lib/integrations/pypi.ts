@@ -205,7 +205,7 @@ export async function fetchPyPiStats(packageName: string): Promise<PyPiStats | n
       requiresDist,
     };
   } catch (err) {
-    console.error(`Error fetching PyPI stats for ${packageName}:`, err);
+    console.error("Error fetching PyPI stats for", packageName, err);
     return null;
   }
 }

@@ -512,12 +512,20 @@ export function getAppearancePrefsCss(prefs?: Partial<AppearancePreferences> | n
 export function scopeCustomCss(rawCss: string, scopeSelector = ".devpulse-workspace"): string {
   if (!rawCss || !rawCss.trim()) return "";
 
-  const sanitized = rawCss
-    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, "")
-    .replace(/<\/?(?:style|script)[^>]*>/gi, "")
+  let sanitized = rawCss;
+  let prev = "";
+  do {
+    prev = sanitized;
+    sanitized = sanitized
+      .replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, "")
+      .replace(/<\/?(?:style|script)[^>]*>/gi, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+  } while (sanitized !== prev);
+
+  sanitized = sanitized
+    .replace(/</g, "")
     .replace(/@import\b[^;]*;?/gi, "")
-    .replace(/expression\s*\(/gi, "blocked(")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
+    .replace(/expression\s*\(/gi, "blocked(");
 
   return scopeCssBlock(sanitized, scopeSelector);
 }

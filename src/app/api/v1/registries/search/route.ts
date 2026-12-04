@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { encodeSafePathSegments, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
 import { escapeGoModulePath } from "@/lib/integrations/go";
 import { searchNuGetPackages } from "@/lib/integrations/nuget";
 import { searchRubyGems } from "@/lib/integrations/rubygems";
@@ -107,7 +108,9 @@ const VALID_ECOSYSTEMS = new Set<SearchableEcosystem>([
 
 async function fetchJsonSafe<T>(url: string, headers: Record<string, string> = {}): Promise<T | null> {
   try {
-    const res = await fetch(url, {
+    const safeUrl = resolveAllowedRegistryUrl(url);
+    if (!safeUrl) return null;
+    const res = await fetch(safeUrl, {
       headers: {
         Accept: "application/json",
         "User-Agent": `DevPulse-HQ/1.0 (${PUBLIC_APP_URL})`,
@@ -281,9 +284,12 @@ export async function GET(req: NextRequest) {
     }
   } else if (ecosystem === "go" && q.includes(".")) {
     const cleanMod = q.replace(/^https?:\/\//i, "").trim();
-    const data = await fetchJsonSafe<{ Version?: string; Time?: string }>(
-      `https://proxy.golang.org/${escapeGoModulePath(cleanMod)}/@latest`
-    );
+    const safeEscaped = encodeSafePathSegments(escapeGoModulePath(cleanMod), { strictChars: true });
+    const data = safeEscaped
+      ? await fetchJsonSafe<{ Version?: string; Time?: string }>(
+          `https://proxy.golang.org/${safeEscaped}/@latest`
+        )
+      : null;
     if (data?.Version) {
       results.push({
         id: cleanMod,

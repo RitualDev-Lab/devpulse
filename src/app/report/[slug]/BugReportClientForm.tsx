@@ -32,17 +32,40 @@ export function BugReportClientForm({
   const [runtime, setRuntime] = useState("node");
   const [reporterEmail, setReporterEmail] = useState("");
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
-  const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null);
+  const [hasImagePreview, setHasImagePreview] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    if (!attachmentFile || !attachmentFile.type.startsWith("image/")) {
-      setAttachmentPreviewUrl(null);
+    const isRasterImage =
+      Boolean(attachmentFile) &&
+      /^image\/(?:png|jpeg|webp|gif)$/i.test(attachmentFile?.type || "");
+    if (!attachmentFile || !isRasterImage || typeof createImageBitmap !== "function") {
+      setHasImagePreview(false);
       return;
     }
-    const url = URL.createObjectURL(attachmentFile);
-    setAttachmentPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
+    let cancelled = false;
+    setHasImagePreview(true);
+    void createImageBitmap(attachmentFile)
+      .then((bmp) => {
+        if (cancelled) {
+          bmp.close();
+          return;
+        }
+        const canvas = previewCanvasRef.current;
+        if (canvas) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+          canvas.getContext("2d")?.drawImage(bmp, 0, 0);
+        }
+        bmp.close();
+      })
+      .catch(() => {
+        if (!cancelled) setHasImagePreview(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [attachmentFile]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -335,11 +358,11 @@ export function BugReportClientForm({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            {attachmentPreviewUrl && (
-              <img
-                src={attachmentPreviewUrl}
-                alt="Attached screenshot preview"
-                className="max-h-40 rounded-lg border border-zinc-800 object-contain"
+            {hasImagePreview && (
+              <canvas
+                ref={previewCanvasRef}
+                aria-label="Attached screenshot preview"
+                className="max-h-40 max-w-full rounded-lg border border-zinc-800 object-contain"
               />
             )}
           </div>

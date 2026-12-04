@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, createContext, useContext, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, createContext, useContext, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { getProjectStorageKey } from "@/lib/storage-keys";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -166,6 +166,7 @@ export function WorkspaceShell({
   const [appearancePrefs, setAppearancePrefs] = useState<AppearancePreferences>(
     DEFAULT_APPEARANCE_PREFS
   );
+  const dynamicStyleRef = useRef<HTMLStyleElement | null>(null);
 
   useEffect(() => {
     if (isInsideShell) return;
@@ -254,6 +255,11 @@ export function WorkspaceShell({
     .filter(Boolean)
     .join("\n");
 
+  useEffect(() => {
+    if (isInsideShell || !dynamicStyleRef.current) return;
+    dynamicStyleRef.current.textContent = combinedDynamicCss;
+  }, [combinedDynamicCss, isInsideShell]);
+
   const buildNavHref = (baseHref: string) => {
     const qs = new URLSearchParams();
     const projParam = searchParams.get("project") || currentProject.slug;
@@ -332,7 +338,7 @@ export function WorkspaceShell({
       >
         Skip to main content
       </a>
-      {combinedDynamicCss && <style dangerouslySetInnerHTML={{ __html: combinedDynamicCss }} />}
+      <style ref={dynamicStyleRef} />
 
       {/* Desktop Left Sidebar */}
       <aside

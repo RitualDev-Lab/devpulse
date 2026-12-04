@@ -152,7 +152,11 @@ export function parseSyntheticYaml(yamlSpec: string): ParsedSyntheticYaml {
       }
     } else {
       if (key === "name") name = val;
-      if (key === "baseUrl" || key === "base_url") baseUrl = val.replace(/\/+$/, "");
+      if (key === "baseUrl" || key === "base_url") {
+        let end = val.length;
+        while (end > 0 && val[end - 1] === "/") end--;
+        baseUrl = val.slice(0, end);
+      }
     }
   }
   flushStep();

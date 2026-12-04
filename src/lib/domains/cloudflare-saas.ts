@@ -40,12 +40,17 @@ export function normalizeAndValidateSubdomain(raw: string): {
   subdomain: string;
   error?: string;
 } {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(new RegExp(`\\.${PRIMARY_PORTAL_DOMAIN.split(".").join("\\.")}$`, "i"), "")
-    .replace(/[^a-z0-9-]/g, "-")
-    .replace(/^-+|-+$/g, "");
+  let base = raw.trim().toLowerCase();
+  const domainSuffix = `.${PRIMARY_PORTAL_DOMAIN.toLowerCase()}`;
+  if (base.endsWith(domainSuffix)) {
+    base = base.slice(0, -domainSuffix.length);
+  }
+  const dashed = base.replace(/[^a-z0-9-]/g, "-");
+  let s = 0;
+  let e = dashed.length;
+  while (s < e && dashed[s] === "-") s++;
+  while (e > s && dashed[e - 1] === "-") e--;
+  const cleaned = dashed.slice(s, e);
 
   if (cleaned.length < 3 || cleaned.length > 32) {
     return {
@@ -71,13 +76,16 @@ export function normalizeAndValidateCustomDomain(raw: string): {
   domain: string;
   error?: string;
 } {
-  const cleaned = raw
+  let hostPart = raw
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\//, "")
     .split("/")[0]
-    .split(":")[0]
-    .replace(/\.+$/, "");
+    .split(":")[0];
+  while (hostPart.endsWith(".")) {
+    hostPart = hostPart.slice(0, -1);
+  }
+  const cleaned = hostPart;
 
   if (!cleaned || cleaned.length > 253 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(cleaned)) {
     return {

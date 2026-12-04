@@ -5,6 +5,7 @@
  */
 
 import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
+import { hasExactOrSubdomainHost } from "@/lib/utils/strings";
 import { getCloudflareEnv, type R2BucketLike } from "@/lib/cloudflare/env";
 
 export interface R2Credentials {
@@ -80,7 +81,7 @@ function encodeS3Key(key: string): string {
 
 function inferRegion(endpoint: string, explicitRegion?: string): string {
   if (explicitRegion) return explicitRegion;
-  if (endpoint.includes(".r2.cloudflarestorage.com")) return "auto";
+  if (hasExactOrSubdomainHost(endpoint, "r2.cloudflarestorage.com")) return "auto";
   const awsMatch = endpoint.match(/s3[.-]([a-z0-9-]+)\.amazonaws\.com/i);
   if (awsMatch && awsMatch[1]) return awsMatch[1];
   return "us-east-1";

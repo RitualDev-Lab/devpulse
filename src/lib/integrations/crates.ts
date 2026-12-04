@@ -103,7 +103,7 @@ export async function fetchRustCrateStats(crateName: string): Promise<RustCrateS
       updatedAt: c.updated_at || undefined,
     };
   } catch (err) {
-    console.warn(`Failed to fetch crate stats for ${crateName}:`, err);
+    console.warn("Failed to fetch crate stats for", crateName, err);
     return null;
   }
 }

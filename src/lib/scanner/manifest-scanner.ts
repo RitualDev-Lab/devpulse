@@ -1,4 +1,5 @@
 import { escapeGoModulePath } from "@/lib/integrations/go";
+import { encodeSafePathSegments, encodeSingleSegment, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
 import { REGISTRY_ADAPTERS, type RegistryProviderId } from "@/lib/integrations/registry-adapter";
 import {
   defaultGitBaseUrl,
@@ -24,7 +25,9 @@ import { fetchJuliaStats } from "@/lib/integrations/julia";
 
 async function registryResourceExists(url: string): Promise<boolean> {
   try {
-    const res = await fetch(url, {
+    const safeUrl = resolveAllowedRegistryUrl(url);
+    if (!safeUrl) return false;
+    const res = await fetch(safeUrl, {
       headers: {
         Accept: "application/json",
         "User-Agent": "DevPulse-Scanner/1.0",
@@ -40,9 +43,10 @@ async function registryResourceExists(url: string): Promise<boolean> {
 
 function encodeNpmPackagePath(packageName: string): string {
   const clean = packageName.trim();
-  return clean.startsWith("@")
-    ? `@${encodeURIComponent(clean.slice(1)).replace(/%2F/i, "/")}`
-    : encodeURIComponent(clean);
+  if (!clean.startsWith("@")) return encodeURIComponent(clean);
+  const slashIdx = clean.indexOf("/");
+  if (slashIdx <= 1) return encodeURIComponent(clean);
+  return `@${encodeURIComponent(clean.slice(1, slashIdx))}/${encodeURIComponent(clean.slice(slashIdx + 1))}`;
 }
 
 export interface DetectedConnectorPackage {
@@ -130,15 +134,19 @@ export async function scanRepositoryManifests(
   userToken?: string
 ): Promise<ScannedRepoResult> {
   const cleanRepo = repoFullName.trim().replace(/^https?:\/\/github\.com\//, "");
-  const [owner, repo] = cleanRepo.split("/");
+  const [rawOwner, rawRepo] = cleanRepo.split("/");
+  const safeOwner = encodeSingleSegment(rawOwner || "");
+  const safeRepo = encodeSingleSegment(rawRepo || "");
 
-  if (!owner || !repo) {
+  if (!rawOwner || !rawRepo || !safeOwner || !safeRepo) {
     throw new Error(`Invalid repository format: "${repoFullName}". Expected "owner/repo".`);
   }
+  const owner = rawOwner;
+  const repo = rawRepo;
 
   const headers = getAuthHeader(userToken);
 
-  const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+  const repoRes = await fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}`, {
     headers,
     cache: "no-store",
   });
@@ -152,7 +160,7 @@ export async function scanRepositoryManifests(
 
   const repoData = await repoRes.json();
 
-  const contentsRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents`, {
+  const contentsRes = await fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/contents`, {
     headers,
     cache: "no-store",
   });
@@ -165,7 +173,9 @@ export async function scanRepositoryManifests(
 
   async function fetchFileText(fileName: string): Promise<string | null> {
     try {
-      const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${fileName}`, {
+      const safeFile = encodeSafePathSegments(fileName);
+      if (!safeFile) return null;
+      const res = await fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/contents/${safeFile}`, {
         headers,
         cache: "no-store",
       });
@@ -331,8 +341,11 @@ async function scanManifestFiles(ctx: {
       const modMatch = rawGoMod.match(/^\s*module\s+([^\s\n]+)/m);
       if (modMatch?.[1]) modName = modMatch[1].trim();
     }
-    const existsOnGoProxy = modName.includes(".")
-      ? await registryResourceExists(`https://proxy.golang.org/${escapeGoModulePath(modName)}/@latest`)
+    const safeGoMod = modName.includes(".")
+      ? encodeSafePathSegments(escapeGoModulePath(modName), { strictChars: true })
+      : null;
+    const existsOnGoProxy = safeGoMod
+      ? await registryResourceExists(`https://proxy.golang.org/${safeGoMod}/@latest`)
       : false;
     if (existsOnGoProxy) {
       detected.goModule = modName;
@@ -359,9 +372,12 @@ async function scanManifestFiles(ctx: {
   // 6. Dockerfile / docker-compose.yml
   if (fileMap.has("dockerfile") || fileMap.has("docker-compose.yml") || fileMap.has("docker-compose.yaml")) {
     const defaultDockerImage = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
-    const existsOnDockerHub = await registryResourceExists(
-      `https://hub.docker.com/v2/repositories/${defaultDockerImage}`
-    );
+    const safeDockerNs = encodeSingleSegment(owner.toLowerCase());
+    const safeDockerRepo = encodeSingleSegment(repo.toLowerCase());
+    const existsOnDockerHub =
+      safeDockerNs && safeDockerRepo
+        ? await registryResourceExists(`https://hub.docker.com/v2/repositories/${safeDockerNs}/${safeDockerRepo}`)
+        : false;
     if (existsOnDockerHub) {
       detected.dockerImage = defaultDockerImage;
       summary.push(`Detected Docker container: "${defaultDockerImage}" (from Dockerfile)`);

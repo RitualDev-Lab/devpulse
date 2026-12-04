@@ -1,4 +1,5 @@
 import type { RegistryProviderId } from "./registry-adapter";
+import { encodeSafePathSegments, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
 
 export type GroupedEcosystemId = Extract<
   RegistryProviderId,
@@ -49,7 +50,9 @@ const HEADERS = {
 
 async function fetchJson<T>(url: string, extraHeaders?: Record<string, string>): Promise<T | null> {
   try {
-    const res = await fetch(url, {
+    const safeUrl = resolveAllowedRegistryUrl(url);
+    if (!safeUrl) return null;
+    const res = await fetch(safeUrl, {
       headers: extraHeaders ? { ...HEADERS, ...extraHeaders } : HEADERS,
       signal: AbortSignal.timeout(4500),
       next: { revalidate: 1800 },
@@ -115,8 +118,10 @@ export async function fetchGroupedRegistryStats(
 
     case "carthage": {
       const repo = id.replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "");
+      const safeRepo = encodeSafePathSegments(repo, { strictChars: true });
+      if (!safeRepo) return null;
       const rel = await fetchJson<{ tag_name?: string; assets?: Array<{ download_count?: number }> }>(
-        `https://api.github.com/repos/${repo}/releases/latest`
+        `https://api.github.com/repos/${safeRepo}/releases/latest`
       );
       const downloads = Array.isArray(rel?.assets)
         ? rel.assets.reduce((s, a) => s + (a.download_count || 0), 0)
@@ -132,8 +137,10 @@ export async function fetchGroupedRegistryStats(
     }
 
     case "clojars": {
+      const safeClojars = encodeSafePathSegments(id, { strictChars: true });
+      if (!safeClojars) return null;
       const data = await fetchJson<{ latest_version?: string; downloads?: number; jar_name?: string }>(
-        `https://clojars.org/api/artifacts/${id}`
+        `https://clojars.org/api/artifacts/${safeClojars}`
       );
       return {
         provider,
@@ -194,8 +201,10 @@ export async function fetchGroupedRegistryStats(
 
     case "quay": {
       const repoPath = id.replace(/^quay\.io\//i, "");
+      const safeQuay = encodeSafePathSegments(repoPath, { strictChars: true });
+      if (!safeQuay) return null;
       const data = await fetchJson<{ tags?: Record<string, unknown>; star_count?: number }>(
-        `https://quay.io/api/v1/repository/${repoPath}`
+        `https://quay.io/api/v1/repository/${safeQuay}`
       );
       const tags = data?.tags ? Object.keys(data.tags) : [];
       return {
@@ -216,8 +225,10 @@ export async function fetchGroupedRegistryStats(
       const clean = id.replace(/^(ghcr\.io|public\.ecr\.aws|[a-z0-9-]+-docker\.pkg\.dev)\//i, "");
       if (provider === "ghcr") {
         const ownerRepo = clean.split("/").slice(0, 2).join("/");
+        const safeGhcr = encodeSafePathSegments(ownerRepo, { strictChars: true });
+        if (!safeGhcr) return null;
         const repoData = await fetchJson<{ stargazers_count?: number; default_branch?: string }>(
-          `https://api.github.com/repos/${ownerRepo}`
+          `https://api.github.com/repos/${safeGhcr}`
         );
         return {
           provider,
@@ -228,9 +239,11 @@ export async function fetchGroupedRegistryStats(
           url: fallbackUrl || `https://ghcr.io/${clean}`,
         };
       }
+      const safeOciPath = encodeSafePathSegments(clean, { strictChars: true });
+      if (!safeOciPath) return null;
       const host =
         provider === "ecr" ? "https://public.ecr.aws" : `https://${id.split("/")[0]}`;
-      const tagsRes = await fetchJson<{ tags?: string[] }>(`${host}/v2/${clean}/tags/list`);
+      const tagsRes = await fetchJson<{ tags?: string[] }>(`${host}/v2/${safeOciPath}/tags/list`);
       const tags = Array.isArray(tagsRes?.tags) ? tagsRes.tags : [];
       return {
         provider,
@@ -306,8 +319,10 @@ export async function fetchGroupedRegistryStats(
     }
 
     case "huggingface": {
+      const safeHf = encodeSafePathSegments(id, { strictChars: true });
+      if (!safeHf) return null;
       const model = await fetchJson<{ id?: string; downloads?: number; likes?: number }>(
-        `https://huggingface.co/api/models/${id}`
+        `https://huggingface.co/api/models/${safeHf}`
       );
       return {
         provider,

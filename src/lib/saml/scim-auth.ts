@@ -121,12 +121,15 @@ export function mapScimRole(raw?: string | null): OrgRole {
 }
 
 export function deriveScimUsernameHandle(identifier: string): string {
-  const base = identifier
+  const dashed = identifier
     .split("@")[0]
     .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 20) || "scim";
+    .replace(/[^a-z0-9_-]/g, "-");
+  let s = 0;
+  let e = dashed.length;
+  while (s < e && dashed[s] === "-") s++;
+  while (e > s && dashed[e - 1] === "-") e--;
+  const base = dashed.slice(s, e).slice(0, 20) || "scim";
   const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6);
   return `${base}-scim-${suffix}`;
 }
