@@ -21,6 +21,8 @@ import {
   parseLokiLabelString,
 } from "../src/lib/logs/loki-protobuf";
 import { parseLokiOrStructuredLogs } from "../src/lib/logs/loki-parser";
+import { parseOtlpTracePayload } from "../src/lib/traces/otlp-parser";
+import { buildFixSuggestionUrl, buildProjectSbomReport } from "../src/lib/security/sbom";
 import { readBoundedRequestBytes } from "../src/lib/validation/event-ingest";
 
 function encodeVarint(n: number | bigint): number[] {
@@ -378,4 +380,172 @@ test("OpenNext R2 cache, Wrangler ratelimits/self-service, and pre-router config
 
   const prepWorker = fs.readFileSync(path.join(root, "scripts/prepare-worker.js"), "utf8");
   assert.match(prepWorker, /handleFastPathPreRouter/);
+});
+
+test("parseOtlpTracePayload normalizes both OTLP ExportTraceServiceRequest and simplified span batches", () => {
+  const otlpTraces = parseOtlpTracePayload({
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "billing-api" } },
+            { key: "tags", value: { arrayValue: { values: [{ stringValue: "prod" }, { intValue: 1 }] } } },
+          ],
+        },
+        scopeSpans: [
+          {
+            spans: [
+              {
+                traceId: "tr-100",
+                spanId: "sp-root",
+                name: "POST /v1/checkout",
+                kind: 2,
+                startTimeUnixNano: "1796370000000000000",
+                endTimeUnixNano: "1796370000250000000",
+                status: { code: 2, message: "gateway timeout" },
+                attributes: [
+                  { key: "http.request.method", value: { stringValue: "POST" } },
+                  { key: "http.route", value: { stringValue: "/v1/checkout" } },
+                  { key: "http.response.status_code", value: { intValue: 504 } },
+                  { key: "retryable", value: { boolValue: false } },
+                  { key: "latency.ratio", value: { doubleValue: 1.5 } },
+                ],
+                events: [
+                  {
+                    name: "exception",
+                    timeUnixNano: "1796370000100000000",
+                    attributes: [{ key: "error.kind", value: { stringValue: "Timeout" } }],
+                  },
+                ],
+              },
+              {
+                traceId: "tr-100",
+                spanId: "sp-db",
+                parentSpanId: "sp-root",
+                name: "SELECT invoices",
+                kind: 3,
+                startTimeMs: 1796370000010,
+                endTimeMs: 1796370000080,
+                status: { code: 1 },
+              },
+              {
+                traceId: "tr-100",
+                spanId: "sp-mq",
+                parentSpanId: "sp-root",
+                name: "PUBLISH receipt",
+                kind: 4,
+                startTimeUnixNano: 1796370000090000000,
+                endTimeUnixNano: 1796370000120000000,
+                status: { code: 0 },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(otlpTraces.length, 1);
+  assert.equal(otlpTraces[0].serviceName, "billing-api");
+  assert.equal(otlpTraces[0].status, "error");
+  assert.equal(otlpTraces[0].spanCount, 3);
+  assert.equal(otlpTraces[0].httpMethod, "POST");
+  assert.equal(otlpTraces[0].httpRoute, "/v1/checkout");
+  assert.equal(otlpTraces[0].httpStatusCode, 504);
+
+  const simpleTraces = parseOtlpTracePayload({
+    traceId: "tr-200",
+    serviceName: "worker-ingest",
+    spans: [
+      {
+        spanId: "s-1",
+        name: "consume-batch",
+        kind: 5,
+        durationMs: 42,
+        status: { code: 1 },
+        attributes: { "queue.size": 25 },
+      },
+      {
+        spanId: "s-2",
+        parentSpanId: "s-1",
+        name: "internal-parse",
+        kind: 1,
+        durationMs: 5,
+      },
+    ],
+  });
+
+  assert.equal(simpleTraces.length, 1);
+  assert.equal(simpleTraces[0].traceId, "tr-200");
+  assert.equal(simpleTraces[0].status, "ok");
+  assert.equal(simpleTraces[0].spanCount, 2);
+});
+
+test("buildProjectSbomReport caches OSV.dev advisory lookups across invocations", async () => {
+  const prevFetch = globalThis.fetch;
+  let fetchCalls = 0;
+
+  globalThis.fetch = (async () => {
+    fetchCalls++;
+    return new Response(
+      JSON.stringify({
+        results: [
+          {
+            vulns: [
+              {
+                id: "GHSA-phase2-test-1",
+                summary: "Prototype pollution in demo pkg",
+                database_specific: { severity: "HIGH" },
+                affected: [
+                  {
+                    ranges: [{ events: [{ introduced: "0" }, { fixed: "1.2.4" }] }],
+                  },
+                ],
+              },
+            ],
+          },
+          { vulns: [] },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const input = {
+      project: {
+        npmPackage: "phase2-cached-pkg",
+        pypiPackage: "phase2-clean-py",
+      },
+      npmStats: { latestVersion: "1.2.3", license: "MIT" },
+      pypiStats: { latestVersion: "2.0.0", license: "Apache-2.0" },
+    };
+
+    const first = await buildProjectSbomReport(input);
+    assert.equal(fetchCalls, 1);
+    assert.equal(first.totalPackages, 2);
+    assert.equal(first.totalVulnerabilities, 1);
+    assert.equal(first.severityCounts.HIGH, 1);
+    assert.equal(first.packages[0].vulnerabilities[0].fixedVersion, "1.2.4");
+
+    // Second lookup within TTL hits withEdgeCache and makes zero OSV HTTP calls
+    const second = await buildProjectSbomReport(input);
+    assert.equal(fetchCalls, 1);
+    assert.equal(second.totalVulnerabilities, 1);
+
+    const fixUrl = buildFixSuggestionUrl({
+      githubRepo: "https://github.com/RitualDev-Lab/devpulse.git",
+      packageName: "phase2-cached-pkg",
+      ecosystem: "npm",
+      fixedVersion: "1.2.4",
+      advisoryId: "GHSA-phase2-test-1",
+    });
+    assert.ok(fixUrl && fixUrl.includes("GHSA-phase2-test-1"));
+    assert.equal(
+      buildFixSuggestionUrl({ githubRepo: null, packageName: "x", ecosystem: "npm", advisoryId: "A" }),
+      null
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });
