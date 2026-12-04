@@ -100,7 +100,7 @@ export function BugReportBadgeCard({ projectSlug, projectName }: BugReportBadgeC
         </div>
       </div>
 
-      <div className="mt-3 pt-2 text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 text-[11px] text-zinc-400 border-t border-zinc-800/40">
         Reports submitted here land directly in your Telemetry stream above.
       </div>
     </div>

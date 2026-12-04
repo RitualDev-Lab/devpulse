@@ -124,7 +124,7 @@ export function NpmDownloadsCard({ stats, packageName, security }: NpmDownloadsC
               <GitCommit className="w-3 h-3 text-red-400" />
               <span>{stats.totalReleases} releases</span>
               {stats.daysSinceLastRelease !== undefined && stats.daysSinceLastRelease > 0 && (
-                <span className="text-zinc-500">({stats.daysSinceLastRelease}d ago)</span>
+                <span className="text-zinc-400">({stats.daysSinceLastRelease}d ago)</span>
               )}
             </span>
           )}
@@ -192,7 +192,7 @@ export function NpmDownloadsCard({ stats, packageName, security }: NpmDownloadsC
         </div>
       </div>
 
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>Public Registry API</span>
         <span className="text-emerald-400 font-medium flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse"></span>

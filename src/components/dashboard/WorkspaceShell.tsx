@@ -283,7 +283,7 @@ export function WorkspaceShell({
       {NAV_GROUPS.map((group) => (
         <div key={group.title} className="space-y-1">
           {!isRail && (
-            <div className="px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            <div className="px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
               {group.title}
             </div>
           )}
@@ -307,7 +307,7 @@ export function WorkspaceShell({
                       : "text-zinc-400 hover:text-white hover:bg-zinc-900 border border-transparent"
                   }`}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? "text-indigo-400" : "text-zinc-500"}`} />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? "text-indigo-400" : "text-zinc-400"}`} />
                   {!isRail && <span className="truncate">{item.label}</span>}
                 </Link>
               );
@@ -567,7 +567,7 @@ export function WorkspaceShell({
               className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-400 hover:text-zinc-200 transition"
               title="Open Command Palette (Ctrl+K / Cmd+K)"
             >
-              <Search className="w-3.5 h-3.5 text-zinc-500" />
+              <Search className="w-3.5 h-3.5 text-zinc-400" />
               <span className="hidden 2xl:inline">Search...</span>
               <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-400">
                 ⌘K

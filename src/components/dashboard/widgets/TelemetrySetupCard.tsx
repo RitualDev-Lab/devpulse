@@ -149,7 +149,7 @@ const pulse = new DevPulseClient({
         <div className="relative rounded-xl bg-zinc-950/90 border border-zinc-800/80 p-3 overflow-hidden">
           <div className="flex items-center justify-between mb-1.5 text-[11px] text-zinc-400">
             <span className="flex items-center gap-1 font-mono text-zinc-300">
-              <Terminal className="w-3.5 h-3.5 text-zinc-500" />
+              <Terminal className="w-3.5 h-3.5 text-zinc-400" />
               {currentDisplay.file}
             </span>
             <button
@@ -167,7 +167,7 @@ const pulse = new DevPulseClient({
         </div>
       </div>
 
-      <div className="mt-3 pt-2 text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 text-[11px] text-zinc-400 border-t border-zinc-800/40">
         Captures unhandled exceptions, OS, and offloads 100 KB+ logs to Cloudflare R2 automatically.
       </div>
     </div>

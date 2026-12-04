@@ -950,7 +950,7 @@ export function ErrorStreamCard({
                 <option value={1000}>10%</option>
                 <option value={100}>1%</option>
               </select>
-              <span className="text-zinc-500">Quota Alert @</span>
+              <span className="text-zinc-400">Quota Alert @</span>
               <select
                 aria-label="Quota alert threshold"
                 disabled={savingIngestSettings}
@@ -976,7 +976,7 @@ export function ErrorStreamCard({
                   {ingestSettings.quota.used.toLocaleString()} / {ingestSettings.quota.limit.toLocaleString()} ({ingestSettings.quota.percentUsed}%)
                 </span>
               )}
-              <span className="hidden sm:inline text-[10px] text-zinc-500">
+              <span className="hidden sm:inline text-[10px] text-zinc-400">
                 Keys: J/K nav • R resolve • I ignore • A assign
               </span>
             </div>
@@ -1162,7 +1162,7 @@ export function ErrorStreamCard({
                   <p className="text-xs text-zinc-200 font-medium truncate">
                     {group.aiGroupTitle || group.latestMessage}
                   </p>
-                  <div className="flex items-center gap-3 text-[10px] text-zinc-500 mt-1">
+                  <div className="flex items-center gap-3 text-[10px] text-zinc-400 mt-1">
                     {group.oses[0] && <span>OS: {group.oses.join(", ")}</span>}
                     <span className="flex items-center gap-1 text-zinc-400">
                       <Clock className="w-3 h-3" aria-hidden="true" />
@@ -1182,7 +1182,7 @@ export function ErrorStreamCard({
                         )
                       }
                       title="Resolve Issue"
-                      className="text-zinc-500 hover:text-emerald-400 p-1 rounded hover:bg-zinc-800 transition"
+                      className="text-zinc-400 hover:text-emerald-400 p-1 rounded hover:bg-zinc-800 transition"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                     </button>
@@ -1196,7 +1196,7 @@ export function ErrorStreamCard({
         )}
       </div>
 
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>SHA-256 Auth &bull; 500 req/min rate-limited</span>
         <span className="text-zinc-400 font-mono text-[10px]">POST /api/v1/event</span>
       </div>
@@ -1342,19 +1342,19 @@ export function ErrorStreamCard({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs mb-3">
               <div>
-                <span className="text-zinc-500 block text-[10px]">Runtime</span>
+                <span className="text-zinc-400 block text-[10px]">Runtime</span>
                 <span className="text-zinc-200 font-mono">{inspectedEvent.runtime}</span>
               </div>
               <div>
-                <span className="text-zinc-500 block text-[10px]">OS / Platform</span>
+                <span className="text-zinc-400 block text-[10px]">OS / Platform</span>
                 <span className="text-zinc-200 truncate block">{inspectedEvent.os || "Unknown"}</span>
               </div>
               <div>
-                <span className="text-zinc-500 block text-[10px]">Version</span>
+                <span className="text-zinc-400 block text-[10px]">Version</span>
                 <span className="text-zinc-200 font-mono">{inspectedEvent.version || "N/A"}</span>
               </div>
               <div>
-                <span className="text-zinc-500 block text-[10px]">Release / Commit</span>
+                <span className="text-zinc-400 block text-[10px]">Release / Commit</span>
                 <span className="text-emerald-300 font-mono">
                   {inspectedEvent.version || "N/A"}
                   {inspectedEvent.commitSha ? ` (${inspectedEvent.commitSha.slice(0, 7)})` : ""}
@@ -1443,7 +1443,7 @@ export function ErrorStreamCard({
                           </span>
                           <span className="text-zinc-300 truncate flex-1">{c.message}</span>
                           {c.timestamp && (
-                            <span className="text-zinc-500 shrink-0">
+                            <span className="text-zinc-400 shrink-0">
                               {formatTime(c.timestamp)}
                             </span>
                           )}
@@ -1703,7 +1703,7 @@ export function ErrorStreamCard({
                       <span>Loading correlated trace spans...</span>
                     </div>
                   ) : linkedTraceSpans.length === 0 ? (
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[11px] text-zinc-400">
                       {inspectedEvent.traceId
                         ? `No spans stored yet for trace ${inspectedEvent.traceId}.`
                         : "Attach a W3C traceId from OpenTelemetry SDKs to view distributed waterfall spans alongside crashes."}
@@ -1762,7 +1762,7 @@ export function ErrorStreamCard({
                       <span>Correlating logs around crash timestamp...</span>
                     </div>
                   ) : preCrashLogs.length === 0 ? (
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[11px] text-zinc-400">
                       No correlated structured logs ingested in the 2s window before this crash. Send logs via Loki Push API or SDK to inspect them here.
                     </p>
                   ) : (
@@ -1780,7 +1780,7 @@ export function ErrorStreamCard({
                             <span className="text-[10px] uppercase font-bold text-amber-300">
                               {l.level}
                             </span>
-                            <span className="text-zinc-500">[{l.serviceName}]</span>
+                            <span className="text-zinc-400">[{l.serviceName}]</span>
                             <span className="truncate">{l.message}</span>
                           </div>
                           <span className="shrink-0 text-[10px] text-amber-300">
@@ -1895,7 +1895,7 @@ export function ErrorStreamCard({
                               <div className="text-cyan-200 font-semibold">
                                 at {frame.functionName || "<anonymous>"} ({frame.originalFile}:{frame.originalLine}:{frame.originalColumn || 1})
                               </div>
-                              <div className="text-[10px] text-zinc-500 truncate mb-1">
+                              <div className="text-[10px] text-zinc-400 truncate mb-1">
                                 Minified: {frame.raw}
                               </div>
                               {frame.codeContext && frame.codeContext.length > 0 && (
@@ -1907,7 +1907,7 @@ export function ErrorStreamCard({
                                         ctx.isTarget ? "bg-red-500/20 text-red-200 font-semibold" : "text-zinc-400"
                                       }`}
                                     >
-                                      <span className="w-7 text-right select-none text-zinc-500">{ctx.lineNumber}</span>
+                                      <span className="w-7 text-right select-none text-zinc-400">{ctx.lineNumber}</span>
                                       <span className="whitespace-pre">{ctx.code}</span>
                                     </div>
                                   ))}
@@ -1941,7 +1941,7 @@ export function ErrorStreamCard({
                     <div className="space-y-1.5">
                       {hiddenCount > 0 && (
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-zinc-500">
+                          <span className="text-zinc-400">
                             Showing app frames ({lines.length - hiddenCount} in-app / {hiddenCount} framework)
                           </span>
                           <button
@@ -1968,7 +1968,7 @@ export function ErrorStreamCard({
                                   ? "text-red-300 font-semibold"
                                   : isAppFrame
                                   ? "bg-indigo-950/50 text-indigo-200 border-l-2 border-indigo-400"
-                                  : "text-zinc-500"
+                                  : "text-zinc-400"
                               } whitespace-pre-wrap break-words`}
                             >
                               {line}

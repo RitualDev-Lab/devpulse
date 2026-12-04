@@ -313,7 +313,7 @@ export function UptimeMonitorsCard({
                         {m.lastStatusCode ? `HTTP ${m.lastStatusCode}` : m.lastStatus}
                       </span>
                     </div>
-                    <div className="text-[10px] font-mono text-zinc-500 truncate">
+                    <div className="text-[10px] font-mono text-zinc-400 truncate">
                       {m.url}
                     </div>
                   </div>
@@ -342,7 +342,7 @@ export function UptimeMonitorsCard({
                         onClick={() => handleDelete(m.id)}
                         disabled={pingingId === m.id || isDemo}
                         title="Delete monitor"
-                        className="p-1 rounded-md bg-zinc-900 hover:bg-red-950/60 text-zinc-500 hover:text-red-300 border border-zinc-800 transition disabled:opacity-40"
+                        className="p-1 rounded-md bg-zinc-900 hover:bg-red-950/60 text-zinc-400 hover:text-red-300 border border-zinc-800 transition disabled:opacity-40"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -357,7 +357,7 @@ export function UptimeMonitorsCard({
 
       {chartData.length > 0 && (
         <div className="mt-3 pt-2 border-t border-zinc-800/70">
-          <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1">
+          <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-1">
             <span>Recent Edge Response Latency (ms)</span>
             <span>{chartData.length} samples</span>
           </div>

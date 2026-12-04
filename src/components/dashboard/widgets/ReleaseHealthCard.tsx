@@ -62,7 +62,7 @@ export function ReleaseHealthCard({ releases, githubRepo }: ReleaseHealthCardPro
             <p className="text-zinc-300 font-medium">
               No releases tracked yet
             </p>
-            <p className="text-[11px] text-zinc-500 leading-relaxed">
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
               Pass <code className="text-zinc-300">release: &quot;v1.0.0&quot;</code> in{" "}
               <code className="text-indigo-300">@ritualdev/devpulse</code> or connect a GitHub
               webhook (<code className="text-zinc-300">push</code> /{" "}
@@ -122,7 +122,7 @@ export function ReleaseHealthCard({ releases, githubRepo }: ReleaseHealthCardPro
                       )}
                       <span>{rel.crashFreeRate === null ? "No session data" : `${rel.crashFreeRate}%`}</span>
                     </div>
-                    <div className="text-[10px] text-zinc-500">
+                    <div className="text-[10px] text-zinc-400">
                       {rel.crashCount} crashes / {rel.totalSessions.toLocaleString()} sess
                     </div>
                   </div>
@@ -133,7 +133,7 @@ export function ReleaseHealthCard({ releases, githubRepo }: ReleaseHealthCardPro
         )}
       </div>
 
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>{githubRepo ? `Webhook: ${githubRepo}` : "SDK + GitHub Release Sync"}</span>
         <button
           type="button"

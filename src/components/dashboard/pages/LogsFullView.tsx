@@ -475,7 +475,7 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
             ))}
           </select>
           <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800 text-[11px]">
-            <Clock className="w-3.5 h-3.5 text-zinc-500 mx-1" />
+            <Clock className="w-3.5 h-3.5 text-zinc-400 mx-1" />
             {(["15m", "1h", "24h", "7d", "all"] as const).map((win) => (
               <button
                 key={win}

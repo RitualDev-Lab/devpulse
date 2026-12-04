@@ -192,7 +192,7 @@ export function GitHubStatsCard({ stats, repoName, provider }: GitHubStatsCardPr
             <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
               Triage Queue & PR Activity
             </span>
-            <span className="text-[10px] text-zinc-500">Last {Math.min(stats.recentIssues.length, 4)} items</span>
+            <span className="text-[10px] text-zinc-400">Last {Math.min(stats.recentIssues.length, 4)} items</span>
           </div>
           <div className="space-y-1.5">
             {stats.recentIssues.slice(0, 4).map((issue) => (
@@ -204,7 +204,7 @@ export function GitHubStatsCard({ stats, repoName, provider }: GitHubStatsCardPr
                 className="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-zinc-800/60 text-xs text-zinc-300 hover:text-white transition group"
               >
                 <div className="flex items-center gap-2 truncate">
-                  <span className="text-zinc-500 font-mono text-[11px]">#{issue.number}</span>
+                  <span className="text-zinc-400 font-mono text-[11px]">#{issue.number}</span>
                   <span className="truncate">{issue.title}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -213,7 +213,7 @@ export function GitHubStatsCard({ stats, repoName, provider }: GitHubStatsCardPr
                       {issue.ageDays}d stale
                     </span>
                   ) : (
-                    <span className="text-[9px] text-zinc-500">
+                    <span className="text-[9px] text-zinc-400">
                       {issue.ageDays}d
                     </span>
                   )}

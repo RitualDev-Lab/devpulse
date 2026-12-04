@@ -183,6 +183,7 @@ export default async function HomePage() {
         </div>
       </header>
 
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
       {/* Hero Section */}
       <section className="relative overflow-hidden pt-16 pb-20 sm:pt-24 sm:pb-28">
         {/* Ambient Gradient Glows */}
@@ -193,7 +194,7 @@ export default async function HomePage() {
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span className="font-semibold text-emerald-400">Zero-Leak Sovereign Telemetry</span>
-            <span className="text-zinc-500">&bull;</span>
+            <span className="text-zinc-400">&bull;</span>
             <span>Cookie-Free Analytics, Edge PII Scrubbing &amp; Self-Hostable HQ</span>
           </div>
 
@@ -286,7 +287,7 @@ export default async function HomePage() {
                   </span>
                   <span className="text-xs font-semibold text-amber-400">★ Stars</span>
                 </div>
-                <p className="text-xs text-zinc-500 tabular-nums">
+                <p className="text-xs text-zinc-400 tabular-nums">
                   {preview.forks.toLocaleString("en-US")} forks &bull; {preview.openIssues.toLocaleString("en-US")} open issues
                 </p>
               </div>
@@ -303,7 +304,7 @@ export default async function HomePage() {
                   </span>
                   <span className="text-xs font-semibold text-emerald-400">30d installs</span>
                 </div>
-                <p className="text-xs text-zinc-500 tabular-nums">
+                <p className="text-xs text-zinc-400 tabular-nums">
                   {preview.npmMonthly.toLocaleString("en-US")} npm &bull; {preview.pypiMonthly.toLocaleString("en-US")} PyPI &bull; {preview.dockerPulls.toLocaleString("en-US")} Docker pulls
                 </p>
               </div>
@@ -324,7 +325,7 @@ export default async function HomePage() {
                     {preview.mrrDollars > 0 ? "Monthly Recurring" : "Demo Sandbox Ready"}
                   </span>
                 </div>
-                <p className="text-xs text-zinc-500 tabular-nums">
+                <p className="text-xs text-zinc-400 tabular-nums">
                   {preview.activeSubscribers.toLocaleString("en-US")} active subscribers &bull; ${preview.revenue30dDollars.toLocaleString("en-US")} 30d volume
                 </p>
               </div>
@@ -336,12 +337,12 @@ export default async function HomePage() {
                     <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse" />
                     <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Live Crash Telemetry &amp; Alerts</span>
                   </div>
-                  <span className="text-xs text-zinc-500 font-mono">Discord &bull; Telegram &bull; Slack</span>
+                  <span className="text-xs text-zinc-400 font-mono">Discord &bull; Telegram &bull; Slack</span>
                 </div>
                 <div className="p-3 rounded-xl bg-zinc-950 border border-red-500/20 flex items-center justify-between gap-3 text-xs">
                   <div className="space-y-0.5 min-w-0">
                     <span className="font-semibold text-red-400 block truncate">{preview.recentCrashTitle}</span>
-                    <p className="text-zinc-500 text-[11px] truncate">{preview.recentCrashSubtext}</p>
+                    <p className="text-zinc-400 text-[11px] truncate">{preview.recentCrashSubtext}</p>
                   </div>
                   <span className="px-2 py-1 rounded-lg bg-zinc-900 text-zinc-400 text-[11px] font-mono shrink-0">
                     {preview.mode === "live_demo" ? "Demo Feed" : "Sample"}
@@ -361,7 +362,7 @@ export default async function HomePage() {
                   </span>
                   <span className="text-xs text-zinc-400 font-medium">Recorded Events</span>
                 </div>
-                <p className="text-xs text-zinc-500">Zero cookies &bull; HMAC monthly visitor rotation</p>
+                <p className="text-xs text-zinc-400">Zero cookies &bull; HMAC monthly visitor rotation</p>
               </div>
             </div>
           </div>
@@ -645,11 +646,11 @@ export default async function HomePage() {
             <div className="space-y-2 font-mono text-xs text-zinc-300">
               <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between">
                 <span>devpulse status</span>
-                <span className="text-zinc-500"># Prints stars, downloads & MRR</span>
+                <span className="text-zinc-400"># Prints stars, downloads & MRR</span>
               </div>
               <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between">
                 <span>devpulse crashes</span>
-                <span className="text-zinc-500"># Streams latest unhandled errors</span>
+                <span className="text-zinc-400"># Streams latest unhandled errors</span>
               </div>
             </div>
           </div>
@@ -689,9 +690,10 @@ export default async function HomePage() {
           ))}
         </div>
       </section>
+      </main>
 
       {/* Footer */}
-      <footer className="border-t border-zinc-900 bg-zinc-950 py-10 px-4 sm:px-6 text-xs text-zinc-500 mt-auto">
+      <footer className="border-t border-zinc-900 bg-zinc-950 py-10 px-4 sm:px-6 text-xs text-zinc-400 mt-auto">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <Activity className="w-4 h-4 text-indigo-400" />

@@ -188,7 +188,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
                   Referrers
                 </span>
                 {topRefs.length === 0 ? (
-                  <span className="text-[11px] text-zinc-500">Waiting for hits...</span>
+                  <span className="text-[11px] text-zinc-400">Waiting for hits...</span>
                 ) : (
                   <div className="space-y-1">
                     {topRefs.map((r) => (
@@ -206,7 +206,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
                   Regions
                 </span>
                 {topCountries.length === 0 ? (
-                  <span className="text-[11px] text-zinc-500">Waiting for traffic...</span>
+                  <span className="text-[11px] text-zinc-400">Waiting for traffic...</span>
                 ) : (
                   <div className="space-y-1">
                     {topCountries.map((c) => (
@@ -229,7 +229,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
                 Top Paths / Events
               </span>
               {topPaths.length === 0 ? (
-                <span className="text-[11px] text-zinc-500">No events yet</span>
+                <span className="text-[11px] text-zinc-400">No events yet</span>
               ) : (
                 <div className="space-y-1">
                   {topPaths.map((p) => (
@@ -247,7 +247,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
                 <Cpu className="w-3 h-3 text-cyan-400" /> OS Breakdown
               </span>
               {topOs.length === 0 ? (
-                <span className="text-[11px] text-zinc-500">No OS telemetry</span>
+                <span className="text-[11px] text-zinc-400">No OS telemetry</span>
               ) : (
                 <div className="space-y-1">
                   {topOs.map((o) => (
@@ -298,7 +298,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
         )}
       </div>
 
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>Zero cookies &bull; GDPR &amp; App Ready</span>
         <button
           type="button"

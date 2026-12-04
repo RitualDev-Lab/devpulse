@@ -90,7 +90,7 @@ export function ChartTableToggle({
             <tbody className="divide-y divide-zinc-800/60">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length} className="px-3 py-4 text-center text-zinc-500">
+                  <td colSpan={columns.length} className="px-3 py-4 text-center text-zinc-400">
                     No data rows in window.
                   </td>
                 </tr>
