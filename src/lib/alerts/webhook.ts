@@ -10,7 +10,9 @@ import { db } from "@/db";
 import { projects, webhookDeliveries } from "@/db/schema";
 import { decryptSecret } from "@/lib/security/crypto";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
-import { safeWebhookPost, type SafePostResult } from "@/lib/security/safe-http";
+import { safeWebhookPost } from "@/lib/security/safe-http";
+
+type SafePostResult = Awaited<ReturnType<typeof safeWebhookPost>>;
 import { maskWebhookTarget } from "./mask";
 
 export { maskWebhookTarget };

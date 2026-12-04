@@ -7,7 +7,7 @@ export interface DeployRegressionInput {
     commitSha: string | null;
     errorName: string;
     message: string;
-    stackTrace: string;
+    stackTrace: string | null;
     r2ObjectKey?: string | null;
     createdAt: string;
   }>;
