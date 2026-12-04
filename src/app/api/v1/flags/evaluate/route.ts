@@ -1,22 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/db";
 import { featureFlags, flagExposures } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { evaluateFlagForUser, parseFlagVariants } from "@/lib/flags/flag-engine";
 import { buildFlagUserHash } from "@/lib/flags/user-hash";
 
 export const dynamic = "force-dynamic";
 
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    },
-  });
+  return corsPreflightResponse("GET, POST, OPTIONS");
 }
 
 /**
@@ -31,12 +25,12 @@ export async function GET(req: NextRequest) {
     const singleKey = req.nextUrl.searchParams.get("key");
 
     if (!apiKey.trim()) {
-      return NextResponse.json({ error: "Missing apiKey" }, { status: 401 });
+      return corsJsonResponse({ error: "Missing apiKey" }, 401);
     }
 
     const project = await verifyTelemetryApiKey(apiKey);
     if (!project) {
-      return NextResponse.json({ error: "Invalid apiKey" }, { status: 403 });
+      return corsJsonResponse({ error: "Invalid apiKey" }, 403);
     }
 
     const rows = singleKey
@@ -58,13 +52,14 @@ export async function GET(req: NextRequest) {
       variants[row.key] = evaluated.variant;
     }
 
-    return NextResponse.json(
+    return corsJsonResponse(
       { flags, variants, userId: userKey },
-      { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } }
+      200,
+      { "Cache-Control": "no-store" }
     );
   } catch (err) {
     console.error("GET /api/v1/flags/evaluate error:", err);
-    return NextResponse.json({ error: "Flag evaluation failed" }, { status: 500 });
+    return corsJsonResponse({ error: "Flag evaluation failed" }, 500);
   }
 }
 
@@ -79,7 +74,7 @@ export async function POST(req: NextRequest) {
       req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || body.apiKey || "";
     const project = await verifyTelemetryApiKey(String(apiKey));
     if (!project) {
-      return NextResponse.json({ error: "Invalid apiKey" }, { status: 403 });
+      return corsJsonResponse({ error: "Invalid apiKey" }, 403);
     }
 
     const flagKey = String(body.flagKey || body.key || "").trim();
@@ -88,19 +83,19 @@ export async function POST(req: NextRequest) {
     const converted = Boolean(body.converted);
 
     if (!flagKey) {
-      return NextResponse.json({ error: "Missing flagKey" }, { status: 400 });
+      return corsJsonResponse({ error: "Missing flagKey" }, 400);
     }
 
     const [flag] = await db.select().from(featureFlags).where(and(eq(featureFlags.projectId, project.id), eq(featureFlags.key, flagKey))).limit(1);
-    if (!flag) return NextResponse.json({ error: "Unknown flag" }, { status: 404 });
+    if (!flag) return corsJsonResponse({ error: "Unknown flag" }, 404);
     const allowedVariants = parseFlagVariants(flag.variantsJson).map((v) => v.name);
-    if (!allowedVariants.includes(variant)) return NextResponse.json({ error: "Unknown flag variant" }, { status: 400 });
+    if (!allowedVariants.includes(variant)) return corsJsonResponse({ error: "Unknown flag variant" }, 400);
 
     // Exposure may only be recorded for a real assignment into the enabled rollout.
     const assignment = evaluateFlagForUser(flag, rawUserKey || "anonymous");
-    if (!assignment.enabled) return NextResponse.json({ success: true, recorded: false });
+    if (!assignment.enabled) return corsJsonResponse({ success: true, recorded: false }, 200);
     if (assignment.variant !== variant) {
-      return NextResponse.json({ error: "Flag variant does not match assignment" }, { status: 400 });
+      return corsJsonResponse({ error: "Flag variant does not match assignment" }, 400);
     }
     const userHash = await buildFlagUserHash({ secret: process.env.ANALYTICS_HASH_SECRET || "", projectId: project.id, flagKey, userId: rawUserKey });
 
@@ -114,12 +109,9 @@ export async function POST(req: NextRequest) {
       converted,
     });
 
-    return NextResponse.json(
-      { success: true },
-      { headers: { "Access-Control-Allow-Origin": "*" } }
-    );
+    return corsJsonResponse({ success: true }, 200);
   } catch (err) {
     console.error("POST /api/v1/flags/evaluate error:", err);
-    return NextResponse.json({ error: "Failed to track flag exposure" }, { status: 500 });
+    return corsJsonResponse({ error: "Failed to track flag exposure" }, 500);
   }
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { crashIssues, errorEvents, projects, workspaces } from "@/db/schema";
-import { eq, and, desc, gt, lt, or, sql } from "drizzle-orm";
+import { eq, and, desc, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { extractCountryCode } from "@/lib/crashes/impact";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
@@ -12,7 +12,13 @@ import { isValidProjectR2ObjectKey } from "@/lib/security/ssrf";
 import { apiError } from "@/lib/security/api-error";
 import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
 import { processCrashEvent } from "@/lib/ingest/processors";
+import { shouldSampleEvent } from "@/lib/ingest/sampling";
 import type { CrashEventQueueMessage } from "@/lib/ingest/types";
+import {
+  corsJsonResponse,
+  corsPreflightResponse,
+  withCorsHeaders,
+} from "@/lib/security/cors";
 import {
   getMaxEventBytes,
   readBoundedRequestText,
@@ -20,25 +26,13 @@ import {
   validateEventIngestPayload,
 } from "@/lib/validation/event-ingest";
 
-const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-};
-
 function eventJson(body: unknown, status: number, extraHeaders: Record<string, string> = {}) {
-  return NextResponse.json(body, {
-    status,
-    headers: { ...CORS_HEADERS, ...extraHeaders },
-  });
+  return corsJsonResponse(body, status, extraHeaders);
 }
 
 // Enable CORS for telemetry beacons from any client
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: CORS_HEADERS,
-  });
+  return corsPreflightResponse("GET, POST, PATCH, OPTIONS");
 }
 
 /**
@@ -114,6 +108,7 @@ export async function GET(req: NextRequest) {
           version: errorEvents.version,
           environment: errorEvents.environment,
           status: errorEvents.status,
+          assignedTo: errorEvents.assignedTo,
           fingerprint: errorEvents.fingerprint,
           impactScore: errorEvents.impactScore,
           isRegression: errorEvents.isRegression,
@@ -151,9 +146,9 @@ export async function POST(req: NextRequest) {
     if (contentLengthHeader) {
       const declaredBytes = Number(contentLengthHeader);
       if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-        return NextResponse.json(
+        return eventJson(
           { error: `Payload exceeds maximum allowed size (${maxBytes} bytes). Upload oversized logs via /api/v1/storage/presign.` },
-          { status: 413 }
+          413
         );
       }
     }
@@ -171,21 +166,18 @@ export async function POST(req: NextRequest) {
         windowSeconds: 60,
       });
       if (!headerRl.allowed) {
-        return NextResponse.json(
+        return eventJson(
           {
             error: "Telemetry rate limit exceeded (max 500 beacons/min per API key).",
             code: "RATE_LIMIT_EXCEEDED",
             retryAfterSeconds: headerRl.retryAfterSeconds,
           },
+          429,
           {
-            status: 429,
-            headers: {
-              "Access-Control-Allow-Origin": "*",
-              "Retry-After": String(headerRl.retryAfterSeconds),
-              "X-RateLimit-Limit": String(headerRl.limit),
-              "X-RateLimit-Remaining": "0",
-              "X-RateLimit-Reset": String(headerRl.resetAtEpoch),
-            },
+            "Retry-After": String(headerRl.retryAfterSeconds),
+            "X-RateLimit-Limit": String(headerRl.limit),
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": String(headerRl.resetAtEpoch),
           }
         );
       }
@@ -250,6 +242,21 @@ export async function POST(req: NextRequest) {
       return eventJson(
         { error: "Invalid, rotated, or revoked telemetry apiKey" },
         403
+      );
+    }
+
+    // Apply per-project head sampling (bypassed explicitly for test crash verification)
+    const forceSample = Boolean(body.forceSample || body.isTest);
+    const samplingSeed = String(body.traceId || body.errorName || body.message || "").slice(0, 120);
+    if (!shouldSampleEvent(project.ingestSampleRateBp, samplingSeed, forceSample)) {
+      return eventJson(
+        {
+          success: true,
+          sampledOut: true,
+          ingestSampleRateBp: project.ingestSampleRateBp,
+          project: project.name,
+        },
+        202
       );
     }
 
@@ -371,9 +378,7 @@ export async function POST(req: NextRequest) {
     );
   } catch (err: any) {
     console.error("Error ingesting telemetry event:", err);
-    const res = apiError(err, "Internal Server Error", 500);
-    res.headers.set("Access-Control-Allow-Origin", "*");
-    return res;
+    return withCorsHeaders(apiError(err, "Internal Server Error", 500));
   }
 }
 
@@ -384,14 +389,30 @@ export async function PATCH(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return eventJson({ error: "Unauthorized" }, 401);
     }
 
     const body = await req.json();
-    const { eventId, projectId, status } = body;
+    const { eventId, eventIds, projectId, status, assignedTo } = body as {
+      eventId?: string;
+      eventIds?: string[];
+      projectId?: string;
+      status?: "unresolved" | "resolved" | "ignored" | "pending_release";
+      assignedTo?: string | null;
+    };
 
-    if (!eventId || !projectId || !["unresolved", "resolved", "ignored", "pending_release"].includes(status)) {
-      return NextResponse.json({ error: "Invalid eventId, projectId, or status" }, { status: 400 });
+    const targetIds = Array.from(
+      new Set([
+        ...(eventId ? [String(eventId)] : []),
+        ...(Array.isArray(eventIds) ? eventIds.map(String) : []),
+      ].filter(Boolean))
+    ).slice(0, 100);
+
+    const hasValidStatus = status !== undefined && ["unresolved", "resolved", "ignored", "pending_release"].includes(status);
+    const hasAssignedTo = assignedTo !== undefined;
+
+    if (targetIds.length === 0 || !projectId || (!hasValidStatus && !hasAssignedTo)) {
+      return eventJson({ error: "Invalid eventId(s), projectId, status, or assignedTo" }, 400);
     }
 
     // Enforce RBAC: Viewer is read-only; Maintainer/Owner can triage errors
@@ -403,37 +424,54 @@ export async function PATCH(req: NextRequest) {
         projectId: String(projectId),
         action: "crash.status_changed",
         resourceType: "error_event",
-        resourceId: String(eventId),
+        resourceId: targetIds[0],
         status: "denied",
         headers: req.headers,
-        metadata: { targetStatus: status, role: access?.role || "none" },
+        metadata: { targetStatus: status ?? null, count: targetIds.length, role: access?.role || "none" },
       });
-      return NextResponse.json(
+      return eventJson(
         { error: "Forbidden: Viewer role cannot modify crash statuses." },
-        { status: 403 }
+        403
       );
     }
 
+    const cleanAssignee =
+      hasAssignedTo ? (assignedTo ? String(assignedTo).trim().slice(0, 80) || null : null) : undefined;
+
     await db
       .update(errorEvents)
-      .set({ status })
-      .where(and(eq(errorEvents.id, eventId), eq(errorEvents.projectId, projectId)));
+      .set({
+        ...(hasValidStatus ? { status } : {}),
+        ...(hasAssignedTo ? { assignedTo: cleanAssignee } : {}),
+      })
+      .where(and(inArray(errorEvents.id, targetIds), eq(errorEvents.projectId, projectId)));
 
     await recordAuditEvent({
       userId: user.id,
       actorUsername: user.githubUsername,
       organizationId: access.project.organizationId,
       projectId: access.project.id,
-      action: "crash.status_changed",
+      action: targetIds.length > 1 ? "crash.bulk_triage" : "crash.status_changed",
       resourceType: "error_event",
-      resourceId: String(eventId),
+      resourceId: targetIds[0],
       headers: req.headers,
-      metadata: { status },
+      metadata: {
+        updatedCount: targetIds.length,
+        ...(hasValidStatus ? { status } : {}),
+        ...(hasAssignedTo ? { assignedTo: cleanAssignee ?? null } : {}),
+      },
     });
 
-    return NextResponse.json({ success: true, eventId, status });
+    return eventJson({
+      success: true,
+      eventId: targetIds[0],
+      eventIds: targetIds,
+      updatedCount: targetIds.length,
+      ...(hasValidStatus ? { status } : {}),
+      ...(hasAssignedTo ? { assignedTo: cleanAssignee ?? null } : {}),
+    }, 200);
   } catch (err: any) {
     console.error("PATCH /api/v1/event error:", err);
-    return apiError(err, "Failed to update event status", 500);
+    return withCorsHeaders(apiError(err, "Failed to update event status", 500));
   }
 }

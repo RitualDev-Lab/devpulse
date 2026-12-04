@@ -4,8 +4,17 @@ import { pageviews, projects } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { buildVisitorId } from "@/lib/analytics/visitor";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import {
+  corsJsonResponse,
+  corsPreflightResponse,
+  withCorsHeaders,
+} from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
+
+export async function OPTIONS() {
+  return corsPreflightResponse("GET, OPTIONS");
+}
 
 function resolveSafeTargetUrl(
   project: typeof projects.$inferSelect,
@@ -68,7 +77,7 @@ export async function GET(
     .limit(1);
 
   if (!project) {
-    return NextResponse.json({ error: "Project gateway slug not found" }, { status: 404 });
+    return corsJsonResponse({ error: "Project gateway slug not found" }, 404);
   }
 
   const destination = resolveSafeTargetUrl(project, target);
@@ -115,7 +124,7 @@ export async function GET(
   }
 
   if (format === "json") {
-    return NextResponse.json(
+    return corsJsonResponse(
       {
         ok: true,
         slug,
@@ -125,15 +134,18 @@ export async function GET(
         piiStored: false,
         anonymizedVisitorPrefix: anonVisitorId ? `${anonVisitorId.slice(0, 8)}...` : null,
       },
-      { headers: { "Cache-Control": "no-store" } }
+      200,
+      { "Cache-Control": "no-store" }
     );
   }
 
-  return NextResponse.redirect(destination, {
-    status: 302,
-    headers: {
-      "Cache-Control": "no-store",
-      "X-DevPulse-Zero-PII": "enforced",
-    },
-  });
+  return withCorsHeaders(
+    NextResponse.redirect(destination, {
+      status: 302,
+      headers: {
+        "Cache-Control": "no-store",
+        "X-DevPulse-Zero-PII": "enforced",
+      },
+    })
+  );
 }

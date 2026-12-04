@@ -29,6 +29,7 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  Building2,
 } from "lucide-react";
 import { AuthButton } from "@/components/auth/AuthButton";
 import {
@@ -130,6 +131,7 @@ const NAV_GROUPS: Array<{
     title: "Platform",
     items: [
       { href: "/dashboard/revenue", label: "Revenue & Plan", icon: CreditCard },
+      { href: "/dashboard/admin", label: "Org & RBAC Admin", icon: Building2 },
       { href: "/dashboard/settings", label: "Settings", icon: Settings },
     ],
   },

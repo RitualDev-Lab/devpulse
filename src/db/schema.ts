@@ -62,6 +62,8 @@ export const projects = sqliteTable("projects", {
   stackPreset: text("stack_preset").default("saas").notNull(), // 'saas' | 'package' | 'desktop' | 'mcp'
   telemetryApiKey: text("telemetry_api_key").unique().notNull(), // For crash reports & events
   publicWriteKey: text("public_write_key").unique(), // Public read/analytics beacon writeKey (dp_pub_*)
+  ingestSampleRateBp: integer("ingest_sample_rate_bp").default(10000).notNull(), // 10000 = 100%
+  quotaAlertPercent: integer("quota_alert_percent").default(80).notNull(), // 1..100% alert threshold
   npmTokenEncrypted: text("npm_token_encrypted"), // Optional npm Read Token for private packages
   githubTokenEncrypted: text("github_token_encrypted"), // Optional repo-scoped GitHub PAT
   isPublic: integer("is_public", { mode: "boolean" }).default(true).notNull(),
@@ -175,6 +177,7 @@ export const errorEvents = sqliteTable("error_events", {
   os: text("os"),
   environment: text("environment").default("production"), // 'production', 'development', etc.
   status: text("status", { enum: ["unresolved", "resolved", "ignored", "pending_release"] }).default("unresolved").notNull(),
+  assignedTo: text("assigned_to"),
   attachmentUrl: text("attachment_url"), // Cloudflare R2 or BYOS S3 bucket link / object key
   r2ObjectKey: text("r2_object_key"), // Key in R2 / BYOS for heavy 100KB+ stack traces & terminal logs
   payloadSizeBytes: integer("payload_size_bytes").default(0).notNull(),

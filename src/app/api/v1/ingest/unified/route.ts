@@ -1,13 +1,18 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/db";
 import { errorEvents, structuredLogs } from "@/db/schema";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { scrubTelemetryValue } from "@/lib/security/ingest-scrub";
+import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { devpulseMetrics, extractOrCreateRequestId } from "@/lib/telemetry/otel";
 
 export const dynamic = "force-dynamic";
+
+export async function OPTIONS() {
+  return corsPreflightResponse("POST, OPTIONS");
+}
 
 const ALLOWED_SOURCES = new Set(["agentshield", "dbshield", "poly"]);
 
@@ -29,9 +34,10 @@ export async function POST(req: NextRequest) {
   const auth = req.headers.get("authorization") || "";
   const token = auth.replace(/^Bearer\s+/i, "").trim();
   if (!token) {
-    return NextResponse.json(
+    return corsJsonResponse(
       { error: "Missing Authorization Bearer telemetry key" },
-      { status: 401, headers: { "X-Request-Id": requestId } }
+      401,
+      { "X-Request-Id": requestId }
     );
   }
 
@@ -41,17 +47,19 @@ export async function POST(req: NextRequest) {
     windowSeconds: 60,
   });
   if (!rl.allowed) {
-    return NextResponse.json(
+    return corsJsonResponse(
       { error: "Rate limit exceeded" },
-      { status: 429, headers: { "X-Request-Id": requestId } }
+      429,
+      { "X-Request-Id": requestId }
     );
   }
 
   const project = await verifyTelemetryApiKey(token);
   if (!project) {
-    return NextResponse.json(
+    return corsJsonResponse(
       { error: "Invalid telemetry key" },
-      { status: 403, headers: { "X-Request-Id": requestId } }
+      403,
+      { "X-Request-Id": requestId }
     );
   }
 
@@ -66,9 +74,10 @@ export async function POST(req: NextRequest) {
       : [];
 
   if (rawEvents.length === 0 || rawEvents.length > 100) {
-    return NextResponse.json(
+    return corsJsonResponse(
       { error: "Provide between 1 and 100 unified security events" },
-      { status: 400, headers: { "X-Request-Id": requestId } }
+      400,
+      { "X-Request-Id": requestId }
     );
   }
 
@@ -132,8 +141,9 @@ export async function POST(req: NextRequest) {
     accepted++;
   }
 
-  return NextResponse.json(
+  return corsJsonResponse(
     { accepted, projectId: project.id, requestId },
-    { status: 202, headers: { "X-Request-Id": requestId } }
+    202,
+    { "X-Request-Id": requestId }
   );
 }

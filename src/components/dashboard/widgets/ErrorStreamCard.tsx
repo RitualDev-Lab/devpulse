@@ -30,12 +30,16 @@ import {
   Copy,
   Check,
   Radio,
+  UserCheck,
+  Sliders,
 } from "lucide-react";
 import Link from "next/link";
 import { formatDate, formatTime } from "@/lib/utils/format";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { maskApiKey } from "@/lib/security/mask-key";
 import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
+import { ActionableEmptyState } from "../ui/DashboardStates";
+import { resolveTriageKeyboardCommand } from "@/lib/crashes/triage-shortcuts";
 
 export interface ErrorEventItem {
   id: string;
@@ -47,6 +51,7 @@ export interface ErrorEventItem {
   os?: string | null;
   environment?: string | null;
   status: "unresolved" | "resolved" | "ignored" | "pending_release";
+  assignedTo?: string | null;
   attachmentUrl?: string | null;
   r2ObjectKey?: string | null;
   payloadSizeBytes?: number;
@@ -93,6 +98,7 @@ interface IssueGroup {
   hasRegression: boolean;
   firstSeen: string;
   lastSeen: string;
+  assignedTo?: string | null;
   versions: string[];
   oses: string[];
   events: ErrorEventItem[];
@@ -162,6 +168,7 @@ function groupErrorsIntoIssues(items: ErrorEventItem[]): IssueGroup[] {
       hasRegression,
       firstSeen: earliest.createdAt,
       lastSeen: latest.createdAt,
+      assignedTo: latest.assignedTo || sorted.find((e) => e.assignedTo)?.assignedTo || null,
       versions: Array.from(new Set(sorted.map((e) => e.version).filter(Boolean) as string[])),
       oses: Array.from(new Set(sorted.map((e) => e.os).filter(Boolean) as string[])),
       events: sorted,
@@ -189,8 +196,19 @@ export function ErrorStreamCard({
   const [analyzingAi, setAnalyzingAi] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState<IssueGroup | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<ErrorEventItem | null>(null);
+  const [focusedIndex, setFocusedIndex] = useState<number>(0);
+  const [selectedFingerprints, setSelectedFingerprints] = useState<Set<string>>(new Set());
   const [simulating, setSimulating] = useState(false);
-  const [copiedBeacon, setCopiedBeacon] = useState(false);
+  const [ingestSettings, setIngestSettings] = useState<{
+    ingestSampleRateBp: number;
+    quotaAlertPercent: number;
+    quota?: { used: number; limit: number; percentUsed: number; alertTriggered: boolean };
+  } | null>(null);
+  const [savingIngestSettings, setSavingIngestSettings] = useState(false);
+  const [linkedTraceSpans, setLinkedTraceSpans] = useState<
+    Array<{ id: string; spanName: string; serviceName: string; statusCode: string; startTimeMs: number; durationMs: number }>
+  >([]);
+  const [loadingTraceSpans, setLoadingTraceSpans] = useState(false);
 
   const [ghBusy, setGhBusy] = useState(false);
   const [ghStatusMsg, setGhStatusMsg] = useState<string | null>(null);
@@ -252,6 +270,21 @@ export function ErrorStreamCard({
   useEffect(() => {
     setErrors(initialErrors);
   }, [initialErrors]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/v1/projects/ingest-settings?projectId=${encodeURIComponent(projectId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && typeof d.ingestSampleRateBp === "number") {
+          setIngestSettings(d);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
 
   const liveTransport = useDevPulseLiveStream<ErrorEventItem>({
     projectId,
@@ -329,28 +362,71 @@ export function ErrorStreamCard({
   }, [issueGroups, statusFilter, platformFilter, countryFilter, sortMode]);
 
   useEffect(() => {
-    if (!selectedGroup) return;
+    if (filteredGroups.length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName || "";
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.key === "Escape") {
-        setSelectedGroup(null);
-        setSelectedEvent(null);
-      } else if (e.key === "j" || e.key === "k") {
-        if (filteredGroups.length < 2) return;
-        const idx = filteredGroups.findIndex((g) => g.fingerprint === selectedGroup.fingerprint);
-        if (idx === -1) return;
-        const nextIdx =
-          e.key === "j"
-            ? (idx + 1) % filteredGroups.length
-            : (idx - 1 + filteredGroups.length) % filteredGroups.length;
-        setSelectedGroup(filteredGroups[nextIdx]);
-        setSelectedEvent(null);
+      const target = e.target as HTMLElement | null;
+      const cmd = resolveTriageKeyboardCommand({
+        key: e.key,
+        targetTagName: target?.tagName,
+        isContentEditable: target?.isContentEditable,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+      });
+      if (!cmd) return;
+
+      if (cmd.type === "close") {
+        if (selectedGroup) {
+          setSelectedGroup(null);
+          setSelectedEvent(null);
+        }
+        return;
+      }
+
+      if (cmd.type === "next" || cmd.type === "prev") {
+        e.preventDefault();
+        if (selectedGroup) {
+          if (filteredGroups.length < 2) return;
+          const idx = filteredGroups.findIndex((g) => g.fingerprint === selectedGroup.fingerprint);
+          const curIdx = idx === -1 ? 0 : idx;
+          const nextIdx =
+            cmd.type === "next"
+              ? (curIdx + 1) % filteredGroups.length
+              : (curIdx - 1 + filteredGroups.length) % filteredGroups.length;
+          setFocusedIndex(nextIdx);
+          setSelectedGroup(filteredGroups[nextIdx]);
+          setSelectedEvent(null);
+        } else {
+          setFocusedIndex((prev) =>
+            cmd.type === "next"
+              ? (prev + 1) % filteredGroups.length
+              : (prev - 1 + filteredGroups.length) % filteredGroups.length
+          );
+        }
+        return;
+      }
+
+      const activeGroup = selectedGroup || filteredGroups[Math.min(focusedIndex, filteredGroups.length - 1)];
+      if (!activeGroup) return;
+
+      if (cmd.type === "open" && !selectedGroup) {
+        setSelectedGroup(activeGroup);
+        setSelectedEvent(activeGroup.latest);
+        return;
+      }
+
+      const targetIds = activeGroup.events.map((ev) => ev.id);
+      if (cmd.type === "resolve") {
+        void updateIssueStatus(targetIds, "resolved");
+      } else if (cmd.type === "ignore") {
+        void updateIssueStatus(targetIds, "ignored");
+      } else if (cmd.type === "assign") {
+        void promptAssignIssue(targetIds);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedGroup, filteredGroups]);
+  });
 
   const runGeminiAnalyze = async (errorId?: string) => {
     setAnalyzingAi(true);
@@ -498,6 +574,7 @@ export function ErrorStreamCard({
     setSymbolicatedResult(null);
     setGhStatusMsg(null);
     setPreCrashLogs([]);
+    setLinkedTraceSpans([]);
     if (!activeErr) {
       setFullPayload(null);
       setDownloadUrl(null);
@@ -506,23 +583,34 @@ export function ErrorStreamCard({
     }
 
     let cancelled = false;
-    async function loadPreLogs(errId: string) {
+    async function loadPreLogs(errId: string, traceId?: string | null) {
       setLoadingPreLogs(true);
+      if (traceId) setLoadingTraceSpans(true);
       try {
-        const res = await fetch(
-          `/api/v1/logs?projectId=${encodeURIComponent(projectId)}&aroundErrorId=${encodeURIComponent(errId)}`
-        );
-        const data = await res.json();
-        if (res.ok && !cancelled && Array.isArray(data.logs)) {
+        const [logsRes, traceRes] = await Promise.all([
+          fetch(`/api/v1/logs?projectId=${encodeURIComponent(projectId)}&aroundErrorId=${encodeURIComponent(errId)}`),
+          traceId
+            ? fetch(`/api/v1/traces?projectId=${encodeURIComponent(projectId)}&traceId=${encodeURIComponent(traceId)}`)
+            : Promise.resolve(null),
+        ]);
+        const data = await logsRes.json();
+        if (logsRes.ok && !cancelled && Array.isArray(data.logs)) {
           setPreCrashLogs(data.logs);
+        }
+        if (traceRes && traceRes.ok && !cancelled) {
+          const td = await traceRes.json();
+          if (Array.isArray(td.spans)) setLinkedTraceSpans(td.spans);
         }
       } catch {
         // non-blocking
       } finally {
-        if (!cancelled) setLoadingPreLogs(false);
+        if (!cancelled) {
+          setLoadingPreLogs(false);
+          setLoadingTraceSpans(false);
+        }
       }
     }
-    loadPreLogs(activeErr.id);
+    loadPreLogs(activeErr.id, activeErr.traceId);
 
     async function loadR2Assets(errItem: ErrorEventItem) {
       if (!errItem.r2ObjectKey && !errItem.attachmentUrl) {
@@ -573,7 +661,8 @@ export function ErrorStreamCard({
     e?: React.MouseEvent
   ) => {
     if (e) e.stopPropagation();
-    const idSet = new Set(eventIds);
+    const targetIds = eventIds.slice(0, 100);
+    const idSet = new Set(targetIds);
     setErrors((prev) =>
       prev.map((item) => (idSet.has(item.id) ? { ...item, status: nextStatus } : item))
     );
@@ -585,17 +674,60 @@ export function ErrorStreamCard({
       });
     }
 
-    for (const id of eventIds.slice(0, 10)) {
-      fetch("/api/v1/event", {
-        method: "PATCH",
+    await fetch("/api/v1/event", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eventIds: targetIds, projectId, status: nextStatus }),
+    }).catch(() => {});
+  };
+
+  const promptAssignIssue = async (eventIds: string[], e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const assignee = typeof window !== "undefined" ? window.prompt("Assign issue(s) to GitHub handle / teammate:", "") : null;
+    if (assignee === null) return;
+    const clean = assignee.trim() || null;
+    const targetIds = eventIds.slice(0, 100);
+    const idSet = new Set(targetIds);
+    setErrors((prev) =>
+      prev.map((item) => (idSet.has(item.id) ? { ...item, assignedTo: clean } : item))
+    );
+    if (selectedGroup) {
+      setSelectedGroup({
+        ...selectedGroup,
+        assignedTo: clean,
+        events: selectedGroup.events.map((ev) => ({ ...ev, assignedTo: clean })),
+      });
+    }
+
+    await fetch("/api/v1/event", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eventIds: targetIds, projectId, assignedTo: clean }),
+    }).catch(() => {});
+  };
+
+  const updateProjectIngestConfig = async (next: { ingestSampleRateBp?: number; quotaAlertPercent?: number }) => {
+    if (!ingestSettings) return;
+    setSavingIngestSettings(true);
+    const merged = {
+      ingestSampleRateBp: next.ingestSampleRateBp ?? ingestSettings.ingestSampleRateBp,
+      quotaAlertPercent: next.quotaAlertPercent ?? ingestSettings.quotaAlertPercent,
+    };
+    try {
+      const res = await fetch("/api/v1/projects/ingest-settings", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId: id, projectId, status: nextStatus }),
-      }).catch(() => {});
+        body: JSON.stringify({ projectId, ...merged }),
+      });
+      if (res.ok) {
+        setIngestSettings((prev) => (prev ? { ...prev, ...merged } : prev));
+      }
+    } finally {
+      setSavingIngestSettings(false);
     }
   };
 
   const simulateCrashEvent = async () => {
-    if (!telemetryApiKey || telemetryApiKey.startsWith("revoked_")) return;
     setSimulating(true);
     try {
       const sampleStack = [
@@ -611,28 +743,17 @@ export function ErrorStreamCard({
         { timestamp: new Date().toISOString(), category: "console", level: "error", message: "AuthVerifier threw SessionVerificationError" },
       ];
 
-      const res = await fetch("/api/v1/event", {
+      const res = await fetch("/api/v1/crashes/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          apiKey: telemetryApiKey,
-          errorName: "SessionVerificationError",
-          message: "Simulated Sentry diagnostic event from DevPulse Command Center",
-          stackTrace: sampleStack,
-          runtime: "node 22.x",
-          version: "v1.0.0",
-          commitSha: "f5b5fc4",
-          os: typeof navigator !== "undefined" ? navigator.platform : "Edge",
-          environment: "production",
-          breadcrumbs: sampleCrumbs,
-        }),
+        body: JSON.stringify({ projectId }),
       });
       if (res.ok) {
         const d = await res.json();
         const synthetic: ErrorEventItem = {
           id: d.eventId || `err_${Date.now()}`,
           errorName: "SessionVerificationError",
-          message: "Simulated Sentry diagnostic event from DevPulse Command Center",
+          message: "Simulated telemetry beacon verified from DevPulse Dashboard",
           stackTrace: sampleStack,
           runtime: "node 22.x",
           version: "v1.0.0",
@@ -651,14 +772,6 @@ export function ErrorStreamCard({
   };
 
   const testBeaconCommand = `curl -X POST ${PUBLIC_APP_URL}/api/v1/event -H "Content-Type: application/json" -d '{"apiKey":"${maskApiKey(telemetryApiKey, "YOUR_KEY")}","errorName":"UnhandledError","runtime":"node","message":"Crash report test"}'`;
-
-  const copyTestBeacon = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(testBeaconCommand);
-      setCopiedBeacon(true);
-      setTimeout(() => setCopiedBeacon(false), 2000);
-    }
-  };
 
   const inspectedEvent = selectedEvent || selectedGroup?.latest || null;
 
@@ -705,22 +818,20 @@ export function ErrorStreamCard({
                   : "Live (5s)"}
               </span>
             </button>
-            {telemetryApiKey && !telemetryApiKey.startsWith("revoked_") && (
-              <button
-                type="button"
-                disabled={simulating}
-                onClick={simulateCrashEvent}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 transition disabled:opacity-50"
-                title="Send a live crash event to verify telemetry & alerts"
-              >
-                {simulating ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : (
-                  <Play className="w-3 h-3 text-emerald-400" />
-                )}
-                <span>Test Crash</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={simulating}
+              onClick={simulateCrashEvent}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 transition disabled:opacity-50"
+              title="Send a live crash event to verify telemetry & alerts"
+            >
+              {simulating ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Play className="w-3 h-3 text-emerald-400" />
+              )}
+              <span>Test Crash</span>
+            </button>
             <span
               className={`text-xs px-2.5 py-1 rounded-full font-medium ${
                 unresolvedCount > 0
@@ -812,45 +923,162 @@ export function ErrorStreamCard({
           </div>
         )}
 
-        {/* Grouped Issues List */}
-        {filteredGroups.length === 0 ? (
-          <div className="py-5 px-4 text-center rounded-xl bg-zinc-950/60 border border-zinc-800/60 flex flex-col items-center">
-            <CheckCircle2 className="w-7 h-7 text-emerald-400 mb-2" />
-            <p className="text-sm font-semibold text-white">
-              {errors.length === 0 ? "Zero Crashes Recorded" : `No ${statusFilter} issues`}
-            </p>
-            <p className="text-xs text-zinc-400 mt-1 max-w-sm">
-              Connect the DevPulse SDK (Python, Node, Rust, React/Electron, or CLI) or click{" "}
-              <strong className="text-zinc-200">Test Crash</strong> to verify ingest.
-            </p>
-            <div className="w-full mt-3 flex items-center justify-between gap-2 p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-zinc-300">
-              <span className="truncate text-left text-zinc-400 select-all">
-                {testBeaconCommand}
+        {/* Ingestion Sampling & Quota Alert Bar */}
+        {ingestSettings && (
+          <div className="mb-3 px-3 py-2 rounded-xl bg-zinc-950/75 border border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-zinc-400 font-medium">
+                <Sliders className="w-3 h-3 text-indigo-400" />
+                <span>Sample:</span>
               </span>
-              <button
-                type="button"
-                onClick={copyTestBeacon}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition"
+              <select
+                aria-label="Ingestion sample rate"
+                disabled={savingIngestSettings}
+                value={ingestSettings.ingestSampleRateBp}
+                onChange={(e) => void updateProjectIngestConfig({ ingestSampleRateBp: Number(e.target.value) })}
+                className="px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 font-mono"
               >
-                {copiedBeacon ? "Copied!" : "Copy"}
-              </button>
+                <option value={10000}>100% (All)</option>
+                <option value={5000}>50%</option>
+                <option value={2500}>25%</option>
+                <option value={1000}>10%</option>
+                <option value={100}>1%</option>
+              </select>
+              <span className="text-zinc-500">Quota Alert @</span>
+              <select
+                aria-label="Quota alert threshold"
+                disabled={savingIngestSettings}
+                value={ingestSettings.quotaAlertPercent}
+                onChange={(e) => void updateProjectIngestConfig({ quotaAlertPercent: Number(e.target.value) })}
+                className="px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 font-mono"
+              >
+                <option value={70}>70%</option>
+                <option value={80}>80%</option>
+                <option value={90}>90%</option>
+                <option value={95}>95%</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2 font-mono">
+              {ingestSettings.quota && (
+                <span
+                  className={`px-2 py-0.5 rounded-full border text-[10px] ${
+                    ingestSettings.quota.alertTriggered
+                      ? "bg-amber-500/20 border-amber-500/40 text-amber-300"
+                      : "bg-zinc-900 border-zinc-800 text-zinc-400"
+                  }`}
+                >
+                  {ingestSettings.quota.used.toLocaleString()} / {ingestSettings.quota.limit.toLocaleString()} ({ingestSettings.quota.percentUsed}%)
+                </span>
+              )}
+              <span className="hidden sm:inline text-[10px] text-zinc-500">
+                Keys: J/K nav • R resolve • I ignore • A assign
+              </span>
             </div>
           </div>
+        )}
+
+        {/* Bulk Selection Triage Bar */}
+        {selectedFingerprints.size > 0 && (
+          <div className="mb-3 px-3 py-2 rounded-xl bg-indigo-950/40 border border-indigo-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-indigo-200">
+              {selectedFingerprints.size} issue group(s) selected
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(() => {
+                const selectedEventIds = filteredGroups
+                  .filter((g) => selectedFingerprints.has(g.fingerprint))
+                  .flatMap((g) => g.events.map((ev) => ev.id));
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void updateIssueStatus(selectedEventIds, "resolved");
+                        setSelectedFingerprints(new Set());
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold"
+                    >
+                      Resolve Selected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void updateIssueStatus(selectedEventIds, "ignored");
+                        setSelectedFingerprints(new Set());
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200 text-[11px] font-semibold"
+                    >
+                      Ignore Selected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void promptAssignIssue(selectedEventIds)}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-[11px] font-semibold flex items-center gap-1"
+                    >
+                      <UserCheck className="w-3 h-3" />
+                      <span>Assign</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFingerprints(new Set())}
+                      className="px-2 py-1 rounded-lg text-zinc-400 hover:text-white text-[11px]"
+                    >
+                      Clear
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+
+        {/* Grouped Issues List */}
+        {filteredGroups.length === 0 ? (
+          <ActionableEmptyState
+            icon={<CheckCircle2 className="w-5 h-5 text-emerald-400" />}
+            title={errors.length === 0 ? "Zero Crashes Recorded" : `No ${statusFilter} issues`}
+            description="Connect the DevPulse SDK (Node, Python, Rust, React/Electron, or CLI) or send a test crash to verify end-to-end ingest."
+            sdkSnippet={testBeaconCommand}
+            primaryLabel="Send Test Crash"
+            primaryBusy={simulating}
+            onPrimaryAction={simulateCrashEvent}
+          />
         ) : (
-          <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-            {filteredGroups.map((group) => (
+          <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+            {filteredGroups.map((group, groupIdx) => {
+              const isChecked = selectedFingerprints.has(group.fingerprint);
+              const isFocused = focusedIndex === groupIdx;
+              return (
               <div
                 key={group.fingerprint}
                 onClick={() => {
+                  setFocusedIndex(groupIdx);
                   setSelectedGroup(group);
                   setSelectedEvent(group.latest);
                 }}
                 className={`p-3 rounded-xl border transition cursor-pointer text-left flex items-start justify-between gap-3 ${
-                  group.status === "resolved"
+                  isFocused
+                    ? "ring-1 ring-indigo-500/70 border-indigo-500/60 bg-zinc-950"
+                    : group.status === "resolved"
                     ? "bg-zinc-950/40 border-zinc-800/40 opacity-65 hover:opacity-100"
                     : "bg-zinc-950/80 border-zinc-800 hover:border-indigo-500/40"
                 }`}
               >
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  aria-label={`Select ${group.errorName}`}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    setSelectedFingerprints((prev) => {
+                      const next = new Set(prev);
+                      if (e.target.checked) next.add(group.fingerprint);
+                      else next.delete(group.fingerprint);
+                      return next;
+                    });
+                  }}
+                  className="mt-1 rounded border-zinc-700 bg-zinc-900 text-indigo-500 focus:ring-indigo-500 shrink-0"
+                />
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 mb-1">
                     <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-red-950/80 border border-red-800/60 text-red-300 font-semibold truncate max-w-[190px]">
@@ -904,6 +1132,11 @@ export function ErrorStreamCard({
                         </span>
                       </span>
                     )}
+                    {group.assignedTo && (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-mono">
+                        <UserCheck className="w-2.5 h-2.5" />@{group.assignedTo}
+                      </span>
+                    )}
                     {group.latest.traceId && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
                         <Workflow className="w-2.5 h-2.5" />
@@ -951,7 +1184,8 @@ export function ErrorStreamCard({
                   <ChevronRight className="w-4 h-4 text-zinc-600" />
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -975,7 +1209,7 @@ export function ErrorStreamCard({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl p-4 sm:p-6 text-left relative max-h-[90vh] overflow-hidden flex flex-col"
+              className="w-full max-w-5xl bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl p-4 sm:p-6 text-left relative max-h-[90vh] overflow-hidden flex flex-col"
             >
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-4 pb-3 border-b border-zinc-800 shrink-0">
               <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1438,54 +1672,117 @@ export function ErrorStreamCard({
                 )}
               </div>
 
-              {/* Logs Immediately Before Crash (<= 500ms Loki Correlation) */}
-              <div className="p-3 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-zinc-200 flex items-center gap-1.5">
-                    <ScrollText className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Pre-Crash Structured Logs (&le;500ms before crash)</span>
-                  </span>
-                  <Link
-                    href={`/dashboard/logs`}
-                    className="text-[11px] text-cyan-300 hover:underline font-medium"
-                  >
-                    Open Log Explorer &rarr;
-                  </Link>
-                </div>
-                {loadingPreLogs ? (
-                  <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Correlating logs around crash timestamp...</span>
-                  </div>
-                ) : preCrashLogs.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500">
-                    No correlated structured logs ingested in the 2s window before this crash. Send logs via Loki Push API or SDK to inspect them here.
-                  </p>
-                ) : (
-                  <div className="space-y-1 max-h-36 overflow-y-auto font-mono text-[11px]">
-                    {preCrashLogs.map((l) => (
-                      <div
-                        key={l.id}
-                        className={`flex items-center justify-between gap-2 px-2 py-1 rounded border ${
-                          l.within500ms
-                            ? "bg-amber-950/35 border-amber-600/40 text-amber-100"
-                            : "bg-zinc-900/70 border-zinc-800 text-zinc-300"
-                        }`}
+              {/* Side-by-Side Trace Waterfall <-> Pre-Crash Structured Logs */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-zinc-200 flex items-center gap-1.5">
+                      <Workflow className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Trace Waterfall</span>
+                    </span>
+                    {inspectedEvent.traceId && (
+                      <Link
+                        href={`/dashboard/traces?traceId=${encodeURIComponent(inspectedEvent.traceId)}`}
+                        className="text-[11px] text-cyan-300 hover:underline font-medium"
                       >
-                        <div className="truncate flex items-center gap-2">
-                          <span className="text-[10px] uppercase font-bold text-amber-300">
-                            {l.level}
-                          </span>
-                          <span className="text-zinc-500">[{l.serviceName}]</span>
-                          <span className="truncate">{l.message}</span>
-                        </div>
-                        <span className="shrink-0 text-[10px] text-amber-300">
-                          {l.msBeforeCrash >= 0 ? `-${l.msBeforeCrash}ms` : `+${Math.abs(l.msBeforeCrash)}ms`}
-                        </span>
-                      </div>
-                    ))}
+                        Full Trace &rarr;
+                      </Link>
+                    )}
                   </div>
-                )}
+                  {loadingTraceSpans ? (
+                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>Loading correlated trace spans...</span>
+                    </div>
+                  ) : linkedTraceSpans.length === 0 ? (
+                    <p className="text-[11px] text-zinc-500">
+                      {inspectedEvent.traceId
+                        ? `No spans stored yet for trace ${inspectedEvent.traceId}.`
+                        : "Attach a W3C traceId from OpenTelemetry SDKs to view distributed waterfall spans alongside crashes."}
+                    </p>
+                  ) : (
+                    (() => {
+                      const minStart = Math.min(...linkedTraceSpans.map((s) => s.startTimeMs));
+                      const maxEnd = Math.max(...linkedTraceSpans.map((s) => s.startTimeMs + Math.max(1, s.durationMs)));
+                      const totalSpanMs = Math.max(1, maxEnd - minStart);
+                      return (
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto font-mono text-[10px]">
+                          {linkedTraceSpans.slice(0, 12).map((sp) => {
+                            const leftPct = ((sp.startTimeMs - minStart) / totalSpanMs) * 100;
+                            const widthPct = Math.max(4, (Math.max(1, sp.durationMs) / totalSpanMs) * 100);
+                            return (
+                              <div key={sp.id} className="space-y-0.5">
+                                <div className="flex items-center justify-between text-zinc-300">
+                                  <span className="truncate">[{sp.serviceName}] {sp.spanName}</span>
+                                  <span className={sp.statusCode === "ERROR" ? "text-red-400" : "text-cyan-300"}>
+                                    {sp.durationMs}ms
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded bg-zinc-900 relative overflow-hidden">
+                                  <div
+                                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                                    className={`absolute top-0 bottom-0 rounded ${
+                                      sp.statusCode === "ERROR" ? "bg-red-500" : "bg-cyan-500"
+                                    }`}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-zinc-200 flex items-center gap-1.5">
+                      <ScrollText className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Pre-Crash Structured Logs (&le;500ms)</span>
+                    </span>
+                    <Link
+                      href={`/dashboard/logs`}
+                      className="text-[11px] text-cyan-300 hover:underline font-medium"
+                    >
+                      Open Log Explorer &rarr;
+                    </Link>
+                  </div>
+                  {loadingPreLogs ? (
+                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>Correlating logs around crash timestamp...</span>
+                    </div>
+                  ) : preCrashLogs.length === 0 ? (
+                    <p className="text-[11px] text-zinc-500">
+                      No correlated structured logs ingested in the 2s window before this crash. Send logs via Loki Push API or SDK to inspect them here.
+                    </p>
+                  ) : (
+                    <div className="space-y-1 max-h-36 overflow-y-auto font-mono text-[11px]">
+                      {preCrashLogs.map((l) => (
+                        <div
+                          key={l.id}
+                          className={`flex items-center justify-between gap-2 px-2 py-1 rounded border ${
+                            l.within500ms
+                              ? "bg-amber-950/35 border-amber-600/40 text-amber-100"
+                              : "bg-zinc-900/70 border-zinc-800 text-zinc-300"
+                          }`}
+                        >
+                          <div className="truncate flex items-center gap-2">
+                            <span className="text-[10px] uppercase font-bold text-amber-300">
+                              {l.level}
+                            </span>
+                            <span className="text-zinc-500">[{l.serviceName}]</span>
+                            <span className="truncate">{l.message}</span>
+                          </div>
+                          <span className="shrink-0 text-[10px] text-amber-300">
+                            {l.msBeforeCrash >= 0 ? `-${l.msBeforeCrash}ms` : `+${Math.abs(l.msBeforeCrash)}ms`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div>

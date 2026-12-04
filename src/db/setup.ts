@@ -966,5 +966,9 @@ export async function initDb() {
     ON webhook_deliveries(project_id, created_at);
   `).catch(() => {});
 
+  await client.execute(`ALTER TABLE projects ADD COLUMN ingest_sample_rate_bp INTEGER DEFAULT 10000 NOT NULL;`).catch(() => {});
+  await client.execute(`ALTER TABLE projects ADD COLUMN quota_alert_percent INTEGER DEFAULT 80 NOT NULL;`).catch(() => {});
+  await client.execute(`ALTER TABLE error_events ADD COLUMN assigned_to TEXT;`).catch(() => {});
+
   console.log("DevPulse Database tables verified successfully.");
 }

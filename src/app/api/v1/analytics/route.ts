@@ -10,6 +10,7 @@ import { client } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { buildFunnelResults, parseFunnelSteps } from "@/lib/analytics/engagement";
+import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
 
@@ -17,14 +18,7 @@ const BOT_UA_REGEX =
   /\b(bot|crawler|spider|slurp|headlesschrome|puppeteer|playwright|selenium|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|bingpreview|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|whatsapp|telegrambot|bytespider|gptbot|claudebot|anthropic-ai|ccbot|semrush|ahrefs|mj12bot|dotbot|petalbot|yandex)\b|^(curl|wget|python-requests|python-urllib|go-http-client|node-fetch|undici|axios)\b/i;
 
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    },
-  });
+  return corsPreflightResponse("GET, POST, OPTIONS");
 }
 
 function detectBrowser(userAgent: string): string {
@@ -168,15 +162,10 @@ export async function POST(req: NextRequest) {
       windowSeconds: 60,
     });
     if (!rl.allowed) {
-      return NextResponse.json(
+      return corsJsonResponse(
         { error: "Analytics rate limit exceeded", retryAfterSeconds: rl.retryAfterSeconds },
-        {
-          status: 429,
-          headers: {
-            "Access-Control-Allow-Origin": "*",
-            "Retry-After": String(rl.retryAfterSeconds),
-          },
-        }
+        429,
+        { "Retry-After": String(rl.retryAfterSeconds) }
       );
     }
 
@@ -185,11 +174,11 @@ export async function POST(req: NextRequest) {
       const rawText = await req.text();
       const parsed: unknown = rawText ? JSON.parse(rawText) : {};
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return corsJsonResponse({ error: "Invalid JSON" }, 400);
       }
       body = parsed as Record<string, unknown>;
     } catch {
-      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+      return corsJsonResponse({ error: "Invalid JSON" }, 400);
     }
 
     const sourceType = ["web", "app", "desktop", "cli"].includes(String(body.sourceType || body.source_type))
@@ -198,17 +187,14 @@ export async function POST(req: NextRequest) {
 
     // 2. Drop automated bots/crawlers on web beacons cleanly (still allow explicit CLI/app beacons)
     if (sourceType === "web" && userAgent && BOT_UA_REGEX.test(userAgent)) {
-      return NextResponse.json(
-        { success: true, accepted: false, filtered: "bot" },
-        { status: 202, headers: { "Access-Control-Allow-Origin": "*" } }
-      );
+      return corsJsonResponse({ success: true, accepted: false, filtered: "bot" }, 202);
     }
 
     // Prefer dedicated frontend read-only `writeKey` (`dp_pub_*`), with slug/id/legacy apiKey compat
     const projectIdentifier =
       body.writeKey || body.publicWriteKey || body.project || body.projectId || body.apiKey;
     if (!projectIdentifier) {
-      return NextResponse.json({ error: "Missing writeKey or project identifier" }, { status: 400 });
+      return corsJsonResponse({ error: "Missing writeKey or project identifier" }, 400);
     }
 
     const idStr = String(projectIdentifier).trim();
@@ -226,7 +212,7 @@ export async function POST(req: NextRequest) {
       .limit(1);
 
     if (!project) {
-      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+      return corsJsonResponse({ error: "Project not found" }, 404);
     }
 
     const path = String(body.path || body.screen || "/").slice(0, 255);
@@ -367,21 +353,16 @@ export async function POST(req: NextRequest) {
         .catch(() => {});
     }
 
-    return NextResponse.json(
+    return corsJsonResponse(
       {
         success: true,
         hitId,
         ...(hasCustomMetric ? { metricName: rawMetricName.trim(), metricValue: rawMetricValue } : {}),
       },
-      {
-        status: 201,
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-        },
-      }
+      201
     );
   } catch (err) {
     console.error("Analytics ingest error:", err);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return corsJsonResponse({ error: "Internal Server Error" }, 500);
   }
 }

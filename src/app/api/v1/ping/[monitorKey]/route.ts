@@ -1,7 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { processHeartbeatPing } from "@/lib/monitors/heartbeat";
+import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
+
+export async function OPTIONS() {
+  return corsPreflightResponse("GET, POST, OPTIONS");
+}
 
 async function handlePing(
   req: NextRequest,
@@ -11,7 +16,7 @@ async function handlePing(
     const { monitorKey } = await context.params;
     const cleanKey = (monitorKey || "").trim();
     if (!cleanKey) {
-      return NextResponse.json({ error: "Missing monitorKey" }, { status: 400 });
+      return corsJsonResponse({ error: "Missing monitorKey" }, 400);
     }
 
     let stateParam = (req.nextUrl.searchParams.get("state") || "finish").toLowerCase();
@@ -36,10 +41,10 @@ async function handlePing(
     });
 
     if (!result) {
-      return NextResponse.json({ error: "Heartbeat monitor not found" }, { status: 404 });
+      return corsJsonResponse({ error: "Heartbeat monitor not found" }, 404);
     }
 
-    return NextResponse.json({
+    return corsJsonResponse({
       ok: true,
       monitorKey: cleanKey,
       state: result.state,
@@ -48,7 +53,7 @@ async function handlePing(
     });
   } catch (err) {
     console.error("Heartbeat ping error:", err);
-    return NextResponse.json({ error: "Heartbeat ping failed" }, { status: 500 });
+    return corsJsonResponse({ error: "Heartbeat ping failed" }, 500);
   }
 }
 

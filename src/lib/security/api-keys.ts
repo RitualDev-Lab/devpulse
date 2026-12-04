@@ -41,6 +41,8 @@ export interface VerifiedProjectRecord {
   notificationEmail: string | null;
   emailProvider: string | null;
   emailApiKeyEncrypted: string | null;
+  ingestSampleRateBp: number;
+  quotaAlertPercent: number;
   matchedKeyId: string | null;
 }
 
@@ -85,6 +87,8 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
         notificationEmail: projects.notificationEmail,
         emailProvider: projects.emailProvider,
         emailApiKeyEncrypted: projects.emailApiKeyEncrypted,
+        ingestSampleRateBp: projects.ingestSampleRateBp,
+        quotaAlertPercent: projects.quotaAlertPercent,
       })
       .from(projects)
       .where(eq(projects.id, keyRow.projectId))
@@ -121,6 +125,8 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
       notificationEmail: projects.notificationEmail,
       emailProvider: projects.emailProvider,
       emailApiKeyEncrypted: projects.emailApiKeyEncrypted,
+      ingestSampleRateBp: projects.ingestSampleRateBp,
+      quotaAlertPercent: projects.quotaAlertPercent,
     })
     .from(projects)
     .where(eq(projects.telemetryApiKey, trimmed))

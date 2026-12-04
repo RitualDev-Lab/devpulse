@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/db";
 import { projects, errorEvents } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -11,9 +11,18 @@ import { recordCrashIssueOccurrence } from "@/lib/crashes/issues";
 import { apiError } from "@/lib/security/api-error";
 import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import {
+  corsJsonResponse,
+  corsPreflightResponse,
+  withCorsHeaders,
+} from "@/lib/security/cors";
 
 const R2_OFFLOAD_THRESHOLD_BYTES = 4096;
 const MAX_TURSO_PREVIEW_CHARS = 2000;
+
+export async function OPTIONS() {
+  return corsPreflightResponse("POST, OPTIONS");
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,15 +35,13 @@ export async function POST(req: NextRequest) {
       windowSeconds: 60,
     });
     if (!rl.allowed) {
-      return NextResponse.json(
+      return corsJsonResponse(
         { error: "Too many bug reports from this IP. Please retry in a minute." },
+        429,
         {
-          status: 429,
-          headers: {
-            "Retry-After": String(rl.retryAfterSeconds),
-            "X-RateLimit-Limit": String(rl.limit),
-            "X-RateLimit-Remaining": "0",
-          },
+          "Retry-After": String(rl.retryAfterSeconds),
+          "X-RateLimit-Limit": String(rl.limit),
+          "X-RateLimit-Remaining": "0",
         }
       );
     }
@@ -51,18 +58,18 @@ export async function POST(req: NextRequest) {
     } = body;
 
     if (!projectSlug || !message) {
-      return NextResponse.json(
+      return corsJsonResponse(
         { error: "Missing projectSlug or description message." },
-        { status: 400 }
+        400
       );
     }
 
     // Verify Cloudflare Turnstile bot challenge
     const turnstileCheck = await verifyTurnstileToken(turnstileToken, ip);
     if (!turnstileCheck.ok) {
-      return NextResponse.json(
+      return corsJsonResponse(
         { error: turnstileCheck.error || "Bot verification failed.", code: "TURNSTILE_FAILED" },
-        { status: 403 }
+        403
       );
     }
 
@@ -73,7 +80,7 @@ export async function POST(req: NextRequest) {
       .limit(1);
 
     if (!project) {
-      return NextResponse.json({ error: "Project not found." }, { status: 404 });
+      return corsJsonResponse({ error: "Project not found." }, 404);
     }
 
     const eventId = `err_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -111,9 +118,9 @@ export async function POST(req: NextRequest) {
     let validatedAttachmentKey: string | null = null;
     if (attachmentKey) {
       if (!isValidProjectR2ObjectKey(attachmentKey, project.id, project.userId)) {
-        return NextResponse.json(
+        return corsJsonResponse(
           { error: "Invalid attachmentKey: must be a project-scoped R2 object key." },
-          { status: 400 }
+          400
         );
       }
       validatedAttachmentKey = attachmentKey.trim();
@@ -174,9 +181,9 @@ export async function POST(req: NextRequest) {
       ).catch(() => {});
     }
 
-    return NextResponse.json({ success: true, eventId }, { status: 201 });
+    return corsJsonResponse({ success: true, eventId }, 201);
   } catch (err: any) {
     console.error("POST /api/v1/report error:", err);
-    return apiError(err, "Failed to submit bug report", 500);
+    return withCorsHeaders(apiError(err, "Failed to submit bug report", 500));
   }
 }

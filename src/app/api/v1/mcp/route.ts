@@ -9,8 +9,13 @@ import { recordAuditEvent } from "@/lib/security/audit";
 import { DEVPULSE_MCP_TOOLS, parseMcpToolAllowlist } from "@/lib/integrations/mcp-policy";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { aggregateMcpMetrics } from "@/lib/integrations/mcp-analytics";
+import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
+
+export async function OPTIONS() {
+  return corsPreflightResponse("GET, POST, OPTIONS");
+}
 
 function getBearer(req: NextRequest): string {
   return req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
@@ -72,7 +77,7 @@ export async function POST(req: NextRequest) {
   try {
     const parsed: unknown = await req.json();
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+      return corsJsonResponse({ error: "Invalid JSON body" }, 400);
     }
     const body = parsed as Record<string, unknown>;
     const action = String(body.action || "");
@@ -93,17 +98,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, allowedTools });
     }
     const apiKey = getBearer(req);
-    if (!apiKey) return NextResponse.json({ error: "Missing bearer API key" }, { status: 401 });
+    if (!apiKey) return corsJsonResponse({ error: "Missing bearer API key" }, 401);
     const verified = await verifyTelemetryApiKey(apiKey);
-    if (!verified) return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
+    if (!verified) return corsJsonResponse({ error: "Invalid API key" }, 401);
 
     const toolName = String(body.toolName || "").trim();
     if (!DEVPULSE_MCP_TOOLS.includes(toolName as (typeof DEVPULSE_MCP_TOOLS)[number])) {
-      return NextResponse.json({ error: "Unknown MCP tool" }, { status: 400 });
+      return corsJsonResponse({ error: "Unknown MCP tool" }, 400);
     }
     const [project] = await db.select({ userId: projects.userId, organizationId: projects.organizationId, workspaceId: projects.workspaceId, policy: projects.mcpAllowedToolsJson })
       .from(projects).where(eq(projects.id, verified.id)).limit(1);
-    if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    if (!project) return corsJsonResponse({ error: "Project not found" }, 404);
     const allowedTools = parseMcpToolAllowlist(project.policy);
 
     if (action === "authorize") {
@@ -125,7 +130,7 @@ export async function POST(req: NextRequest) {
           metadata: { toolName, policyMode: "allowlist" },
         });
       }
-      return NextResponse.json({ allowed, reason: allowed ? null : "Tool is not in this project's MCP allowlist." });
+      return corsJsonResponse({ allowed, reason: allowed ? null : "Tool is not in this project's MCP allowlist." });
     }
 
     if (action === "complete") {
@@ -145,11 +150,11 @@ export async function POST(req: NextRequest) {
         headers: req.headers,
         metadata: { toolName, outcome, durationMs },
       });
-      return NextResponse.json({ success: true });
+      return corsJsonResponse({ success: true });
     }
-    return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
+    return corsJsonResponse({ error: "Unsupported action" }, 400);
   } catch (error) {
     console.error("MCP tool telemetry error:", error);
-    return NextResponse.json({ error: "MCP tool policy check failed" }, { status: 500 });
+    return corsJsonResponse({ error: "MCP tool policy check failed" }, 500);
   }
 }

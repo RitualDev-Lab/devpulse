@@ -8,18 +8,12 @@ import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { checkAndReserveStorageQuota } from "@/lib/storage/quota";
 import { putR2Object } from "@/lib/storage/r2";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
+import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
 
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    },
-  });
+  return corsPreflightResponse("GET, POST, OPTIONS");
 }
 
 export async function GET(req: NextRequest) {
@@ -86,7 +80,7 @@ export async function POST(req: NextRequest) {
       if (verified) targetProject = { id: verified.id, userId: verified.userId };
     } else if (body.projectId) {
       const user = await getCurrentUser();
-      if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      if (!user) return corsJsonResponse({ error: "Unauthorized" }, 401);
       const access = await resolveProjectAccess(String(body.projectId), user);
       if (access && access.canWrite) {
         targetProject = { id: access.project.id, userId: access.project.userId };
@@ -94,31 +88,31 @@ export async function POST(req: NextRequest) {
     }
 
     if (!targetProject) {
-      return NextResponse.json({ error: "Invalid telemetry apiKey or permissions" }, { status: 403 });
+      return corsJsonResponse({ error: "Invalid telemetry apiKey or permissions" }, 403);
     }
 
     const version = String(body.version || body.release || "").trim().slice(0, 64);
     if (!version) {
-      return NextResponse.json({ error: "Missing release version" }, { status: 400 });
+      return corsJsonResponse({ error: "Missing release version" }, 400);
     }
 
     if (action === "upload_sourcemap") {
       const filePath = String(body.filePath || body.file || "bundle.js.map").slice(0, 255);
       const content = typeof body.content === "string" ? body.content : "";
       if (!content) {
-        return NextResponse.json({ error: "Missing source map content" }, { status: 400 });
+        return corsJsonResponse({ error: "Missing source map content" }, 400);
       }
 
       const sizeBytes = new TextEncoder().encode(content).byteLength;
       if (sizeBytes > 15 * 1024 * 1024) {
-        return NextResponse.json({ error: "Source map exceeds 15 MB limit" }, { status: 400 });
+        return corsJsonResponse({ error: "Source map exceeds 15 MB limit" }, 400);
       }
 
       const quota = await checkAndReserveStorageQuota(targetProject.userId, sizeBytes);
       if (!quota.allowed || !quota.context.credentials) {
-        return NextResponse.json(
+        return corsJsonResponse(
           { error: quota.reason || "Storage quota exceeded" },
-          { status: 402 }
+          402
         );
       }
 
@@ -132,7 +126,7 @@ export async function POST(req: NextRequest) {
       );
 
       if (!putRes.ok) {
-        return NextResponse.json({ error: "Failed to upload source map to R2" }, { status: 500 });
+        return corsJsonResponse({ error: "Failed to upload source map to R2" }, 500);
       }
 
       const mapId = `map_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -145,9 +139,9 @@ export async function POST(req: NextRequest) {
         sizeBytes,
       });
 
-      return NextResponse.json(
+      return corsJsonResponse(
         { success: true, mapId, r2ObjectKey: objectKey, version, filePath, sizeBytes },
-        { status: 201, headers: { "Access-Control-Allow-Origin": "*" } }
+        201
       );
     }
 
@@ -186,12 +180,9 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json(
-      { success: true, version, sessionInc },
-      { status: 201, headers: { "Access-Control-Allow-Origin": "*" } }
-    );
+    return corsJsonResponse({ success: true, version, sessionInc }, 201);
   } catch (err: any) {
     console.error("POST /api/v1/releases error:", err);
-    return NextResponse.json({ error: "Release ingest failed" }, { status: 500 });
+    return corsJsonResponse({ error: "Release ingest failed" }, 500);
   }
 }

@@ -1,14 +1,19 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/db";
 import { errorEvents, workspaces } from "@/db/schema";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { verifyTelemetryApiKey, hashApiKey } from "@/lib/security/api-keys";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { getMaxEventBytes, readBoundedRequestText, reserveAtomicEventQuotaSlot } from "@/lib/validation/event-ingest";
 import { extractSentryKeyFromHeaders, parseSentryEnvelope } from "@/lib/telemetry/sentry-envelope";
 import { computeSemanticGroupKey } from "@/lib/crashes/impact";
 
 export const dynamic = "force-dynamic";
+
+export async function OPTIONS() {
+  return corsPreflightResponse("POST, OPTIONS");
+}
 
 export async function POST(
   req: NextRequest,
@@ -19,7 +24,7 @@ export async function POST(
   const sentryKey = extractSentryKeyFromHeaders(req.headers, req.nextUrl.searchParams.get("sentry_key"));
 
   if (!sentryKey) {
-    return NextResponse.json({ error: "Missing sentry_key or Authorization header" }, { status: 401 });
+    return corsJsonResponse({ error: "Missing sentry_key or Authorization header" }, 401);
   }
 
   const keyHashPrefix = (await hashApiKey(sentryKey)).slice(0, 16);
@@ -29,22 +34,22 @@ export async function POST(
     windowSeconds: 60,
   });
   if (!rl.allowed) {
-    return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
+    return corsJsonResponse({ error: "Rate limit exceeded" }, 429);
   }
 
   const bounded = await readBoundedRequestText(req, maxBytes);
   if (!bounded.ok) {
-    return NextResponse.json({ error: bounded.error }, { status: bounded.status });
+    return corsJsonResponse({ error: bounded.error }, bounded.status);
   }
 
   const project = await verifyTelemetryApiKey(sentryKey);
   if (!project || (projectId && project.id !== projectId && project.slug !== projectId)) {
-    return NextResponse.json({ error: "Invalid telemetry key for target project" }, { status: 403 });
+    return corsJsonResponse({ error: "Invalid telemetry key for target project" }, 403);
   }
 
   const parsed = parseSentryEnvelope(bounded.text);
   if (!parsed.ok) {
-    return NextResponse.json({ error: parsed.error }, { status: 400 });
+    return corsJsonResponse({ error: parsed.error }, 400);
   }
 
   if (project.workspaceId) {
@@ -58,7 +63,7 @@ export async function POST(
       return Boolean(row);
     });
     if (!slot.allowed) {
-      return NextResponse.json({ error: "Workspace monthly event limit exceeded" }, { status: 429 });
+      return corsJsonResponse({ error: "Workspace monthly event limit exceeded" }, 429);
     }
   }
 
@@ -83,5 +88,5 @@ export async function POST(
     }
   }
 
-  return NextResponse.json({ id: parsed.events[0]?.eventId || "accepted", ingested }, { status: 200 });
+  return corsJsonResponse({ id: parsed.events[0]?.eventId || "accepted", ingested }, 200);
 }

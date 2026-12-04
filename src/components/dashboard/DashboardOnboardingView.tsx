@@ -19,6 +19,8 @@ import { useRouter } from "next/navigation";
 import { AuthButton } from "@/components/auth/AuthButton";
 import { createClient } from "@/lib/supabase/client";
 import { STACK_PRESETS, type StackPresetId } from "@/lib/dashboard/presets";
+import { ActionableEmptyState } from "./ui/DashboardStates";
+import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 
 interface GitHubRepoChoice {
   id: number;
@@ -68,6 +70,14 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
   const [scanStep, setScanStep] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string[] | null>(null);
+  const [provisionedProject, setProvisionedProject] = useState<{
+    id: string;
+    name: string;
+    slug: string;
+    summary?: string[];
+  } | null>(null);
+  const [beaconVerified, setBeaconVerified] = useState<string | null>(null);
+  const [verifyingBeacon, setVerifyingBeacon] = useState(false);
 
   useEffect(() => {
     fetch("/api/v1/github/repos")
@@ -80,6 +90,29 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
       .catch(() => {})
       .finally(() => setLoadingRepos(false));
   }, []);
+
+  useEffect(() => {
+    if (!provisionedProject || beaconVerified) return;
+    let active = true;
+    const iv = setInterval(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/event?project=${encodeURIComponent(provisionedProject.id)}&limit=1`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && Array.isArray(data.events) && data.events.length > 0) {
+          setBeaconVerified(`1st live telemetry beacon received (${data.events[0].id})!`);
+        }
+      } catch {
+        // ignore poll failures
+      }
+    }, 3000);
+    return () => {
+      active = false;
+      clearInterval(iv);
+    };
+  }, [provisionedProject, beaconVerified]);
 
   const syncGitHubOrgs = async () => {
     const supabase = createClient();
@@ -111,13 +144,16 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
         throw new Error(data.error || "Failed to scan and import repository.");
       }
 
-      setScanStep("Command Center provisioned! Redirecting...");
+      setScanStep("Command Center provisioned! Ready for live beacon verification.");
       setSummary(data.summary || []);
-
-      setTimeout(() => {
-        router.push(`/dashboard?project=${data.project.slug}`);
-        router.refresh();
-      }, 900);
+      setIsScanning(false);
+      setScanningRepo(null);
+      setProvisionedProject({
+        id: data.project.id,
+        name: data.project.name,
+        slug: data.project.slug,
+        summary: data.summary || [],
+      });
     } catch (err: any) {
       setError(err.message || "An error occurred while importing repository.");
       setIsScanning(false);
@@ -144,11 +180,35 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create workspace.");
-      router.push(`/dashboard?project=${data.project.slug}`);
-      router.refresh();
+      setIsScanning(false);
+      setProvisionedProject({
+        id: data.project.id,
+        name: data.project.name,
+        slug: data.project.slug,
+      });
     } catch (err: any) {
       setError(err.message || "Failed to create workspace.");
       setIsScanning(false);
+    }
+  };
+
+  const handleVerifyLiveBeacon = async () => {
+    if (!provisionedProject) return;
+    setVerifyingBeacon(true);
+    try {
+      const res = await fetch("/api/v1/crashes/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: provisionedProject.id }),
+      });
+      const data = await res.json();
+      if (res.ok && data.eventId) {
+        setBeaconVerified(`1st telemetry beacon verified live (Event ${data.eventId})!`);
+      } else {
+        setError(data.error || "Verification request failed");
+      }
+    } finally {
+      setVerifyingBeacon(false);
     }
   };
 
@@ -244,19 +304,44 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
 
         {/* 3-Step Visual Onboarding Progress Stepper */}
         <div className="grid grid-cols-3 gap-2 text-xs font-mono">
-          <div className="px-3 py-2 rounded-xl bg-indigo-600/15 border border-indigo-500/40 text-indigo-200 flex items-center gap-2">
+          <div className={`px-3 py-2 rounded-xl border flex items-center gap-2 ${provisionedProject ? "bg-emerald-600/15 border-emerald-500/40 text-emerald-200" : "bg-indigo-600/15 border-indigo-500/40 text-indigo-200"}`}>
             <span className="font-bold">1.</span>
-            <span className="truncate">Stack Preset</span>
+            <span className="truncate">Auto-Scan Repo</span>
           </div>
-          <div className={`px-3 py-2 rounded-xl border flex items-center gap-2 ${!isScanning && !summary ? "bg-cyan-600/15 border-cyan-500/40 text-cyan-200" : "bg-zinc-900 border-zinc-800 text-zinc-400"}`}>
+          <div className={`px-3 py-2 rounded-xl border flex items-center gap-2 ${provisionedProject ? "bg-emerald-600/15 border-emerald-500/40 text-emerald-200" : "bg-cyan-600/15 border-cyan-500/40 text-cyan-200"}`}>
             <span className="font-bold">2.</span>
-            <span className="truncate">Auto-Scan Manifests</span>
+            <span className="truncate">Pick Preset ({STACK_PRESETS[selectedPreset].name})</span>
           </div>
-          <div className={`px-3 py-2 rounded-xl border flex items-center gap-2 ${isScanning || summary ? "bg-emerald-600/15 border-emerald-500/40 text-emerald-200" : "bg-zinc-900 border-zinc-800 text-zinc-400"}`}>
+          <div className={`px-3 py-2 rounded-xl border flex items-center gap-2 ${beaconVerified ? "bg-emerald-600/20 border-emerald-500 text-emerald-200" : provisionedProject ? "bg-amber-500/15 border-amber-500/50 text-amber-200" : "bg-zinc-900 border-zinc-800 text-zinc-400"}`}>
             <span className="font-bold">3.</span>
-            <span className="truncate">Copy SDK &amp; First Ping</span>
+            <span className="truncate">{beaconVerified ? "Beacon Verified!" : "Verify 1st Beacon"}</span>
           </div>
         </div>
+
+        {provisionedProject ? (
+          <div className="space-y-4">
+            <ActionableEmptyState
+              icon={<CheckCircle2 className="w-6 h-6 text-emerald-400" />}
+              title={`Workspace Ready: ${provisionedProject.name}`}
+              description={
+                provisionedProject.summary?.length
+                  ? `Detected: ${provisionedProject.summary.join(" • ")}. Copy your SDK snippet or send a test crash below to verify live ingest.`
+                  : "Copy your SDK snippet or send a test crash below to verify live telemetry ingestion before opening Mission Control."
+              }
+              sdkSnippet={`npm install @ritualdev/pulse\n# POST ${PUBLIC_APP_URL}/api/v1/event with Authorization: Bearer <your-key-in-settings>`}
+              primaryLabel={beaconVerified ? "Send Another Test Crash" : "Send Test Crash & Verify"}
+              primaryBusy={verifyingBeacon}
+              onPrimaryAction={handleVerifyLiveBeacon}
+              secondaryLabel="Enter Mission Control →"
+              onSecondaryAction={() => {
+                router.push(`/dashboard?project=${encodeURIComponent(provisionedProject.slug)}`);
+                router.refresh();
+              }}
+              statusBanner={beaconVerified}
+            />
+          </div>
+        ) : (
+        <>
 
         {/* Role-Aware Preset Picker */}
         <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-2.5">
@@ -490,6 +575,8 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
             </button>
           </div>
         </form>
+        </>
+        )}
       </main>
 
       <footer className="border-t border-zinc-900 bg-zinc-950 py-6 text-center text-xs text-zinc-600">

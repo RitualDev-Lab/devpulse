@@ -25,6 +25,7 @@ import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { maskApiKey } from "@/lib/security/mask-key";
 import { extractJsonFieldsFromLog, type LogSpikeAnalysis } from "@/lib/logs/spike-detector";
 import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
+import { ActionableEmptyState, WidgetSkeleton } from "../ui/DashboardStates";
 
 interface StructuredLogRow {
   id: string;
@@ -502,10 +503,33 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
             </div>
           )}
           {loading && logs.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-500">Searching structured logs...</div>
+            <div className="p-4">
+              <WidgetSkeleton variant="list" rows={5} />
+            </div>
           ) : logs.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-400">
-              No structured logs matched. Push logs via Loki Push API or click &ldquo;Emit Sample Logs&rdquo;.
+            <div className="p-4">
+              <ActionableEmptyState
+                icon={<ScrollText className="w-5 h-5 text-emerald-400" />}
+                title="No structured logs matched"
+                description="Stream logs via Promtail, Vector, or the Grafana Loki Push endpoint, or emit a sample batch to verify."
+                sdkSnippet={lokiSnippet}
+                primaryLabel="Emit Sample Logs"
+                primaryBusy={emitting}
+                onPrimaryAction={
+                  !isDemo
+                    ? async () => {
+                        setEmitting(true);
+                        await fetch("/api/v1/logs", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ projectId: project.id, action: "emit_sample" }),
+                        });
+                        await loadLogs();
+                        setEmitting(false);
+                      }
+                    : undefined
+                }
+              />
             </div>
           ) : (
             <div className="divide-y divide-zinc-800/70 font-mono text-xs">

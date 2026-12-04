@@ -21,6 +21,7 @@ import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { maskApiKey } from "@/lib/security/mask-key";
+import { ActionableEmptyState, WidgetSkeleton } from "../ui/DashboardStates";
 
 interface TraceRow {
   id: string;
@@ -309,6 +310,28 @@ export function TracesFullView({ workspace }: { workspace: LoadedWorkspaceReady 
     });
   }, [traces, statusFilter, httpBucket, searchQ]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "j" || e.key === "k") {
+        if (filteredTraces.length === 0) return;
+        const idx = filteredTraces.findIndex((t) => t.traceId === selectedTraceId);
+        const nextIdx =
+          idx === -1
+            ? 0
+            : e.key === "j"
+            ? (idx + 1) % filteredTraces.length
+            : (idx - 1 + filteredTraces.length) % filteredTraces.length;
+        setSelectedTraceId(filteredTraces[nextIdx].traceId);
+      } else if (e.key === "Escape") {
+        setInspectedSpan(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filteredTraces, selectedTraceId]);
+
   const waterfallMeta = useMemo(() => {
     if (selectedSpans.length === 0) {
       return { minStart: 0, totalDuration: 1, depthMap: new Map<string, number>(), serviceColorMap: new Map<string, string>() };
@@ -453,14 +476,17 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${maskApiKey(project.tel
 
             <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
               {loadingList && traces.length === 0 ? (
-                <div className="text-xs text-zinc-500 py-8 text-center">Loading traces...</div>
+                <WidgetSkeleton variant="list" rows={4} />
               ) : filteredTraces.length === 0 ? (
-                <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-400 space-y-2">
-                  <div>No OpenTelemetry traces recorded yet.</div>
-                  <div className="text-[11px] text-zinc-500">
-                    Point any OTEL SDK to <code className="text-cyan-300">/api/v1/ingest/otlp/traces</code> or click &ldquo;Emit Sample Multi-Service Trace&rdquo; above.
-                  </div>
-                </div>
+                <ActionableEmptyState
+                  icon={<Workflow className="w-5 h-5 text-cyan-400" />}
+                  title="No OpenTelemetry traces recorded"
+                  description="Send OTLP HTTP/JSON spans directly or emit a multi-service sample trace to inspect flame graphs."
+                  sdkSnippet={otlpSnippet}
+                  primaryLabel="Emit Sample Multi-Service Trace"
+                  primaryBusy={sendingSample}
+                  onPrimaryAction={!isDemo ? handleSendSampleTrace : undefined}
+                />
               ) : (
                 filteredTraces.map((tr) => {
                   const active = tr.traceId === selectedTraceId;
