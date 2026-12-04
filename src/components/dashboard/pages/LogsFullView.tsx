@@ -451,6 +451,7 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
             />
           </div>
           <select
+            aria-label="Filter logs by severity level"
             value={level}
             onChange={(e) => setLevel(e.target.value)}
             className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"
@@ -463,6 +464,7 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
             <option value="debug">DEBUG</option>
           </select>
           <select
+            aria-label="Filter logs by service"
             value={service}
             onChange={(e) => setService(e.target.value)}
             className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"

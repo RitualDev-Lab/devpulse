@@ -67,25 +67,29 @@ export function VirtualizedLogList<T>({
     >
       <div
         role="table"
+        aria-label={ariaLabel}
         aria-rowcount={items.length}
         data-virtualized-window={`${windowRange.startIndex}:${windowRange.endIndex}:${items.length}`}
       >
-        {windowRange.offsetTop > 0 && (
-          <div style={{ height: `${windowRange.offsetTop}px` }} aria-hidden="true" />
-        )}
-        <div role="rowgroup" className="divide-y divide-zinc-800/70">
+        <div
+          role="rowgroup"
+          className="divide-y divide-zinc-800/70"
+          style={{
+            paddingTop: windowRange.offsetTop > 0 ? `${windowRange.offsetTop}px` : undefined,
+            paddingBottom: windowRange.offsetBottom > 0 ? `${windowRange.offsetBottom}px` : undefined,
+          }}
+        >
           {visibleSlice.map((item, idx) => {
             const actualIndex = windowRange.startIndex + idx;
             return (
               <div key={getKey(item, actualIndex)} role="row" aria-rowindex={actualIndex + 1}>
-                {renderRow(item, actualIndex)}
+                <div role="cell" className="min-w-0">
+                  {renderRow(item, actualIndex)}
+                </div>
               </div>
             );
           })}
         </div>
-        {windowRange.offsetBottom > 0 && (
-          <div style={{ height: `${windowRange.offsetBottom}px` }} aria-hidden="true" />
-        )}
       </div>
     </div>
   );
