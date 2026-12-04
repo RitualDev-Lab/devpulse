@@ -2,9 +2,14 @@ import { createClient } from "@libsql/client/web";
 import { drizzle } from "drizzle-orm/libsql/web";
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
-import { db as sharedDb } from "@/db";
+import type { db as SharedDbType } from "@/db";
 import { tenantDatabases } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
+
+async function getSharedDb(): Promise<typeof SharedDbType> {
+  const mod = await import("@/db");
+  return mod.db;
+}
 
 export type TenantIsolationMode = "shared" | "dedicated_turso" | "postgres_rls";
 
@@ -19,7 +24,7 @@ export interface TenantDatabaseDescriptor {
 
 const tenantDbCache = new Map<
   string,
-  { db: typeof sharedDb; mode: TenantIsolationMode; expiresAt: number }
+  { db: typeof SharedDbType; mode: TenantIsolationMode; expiresAt: number }
 >();
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -32,6 +37,7 @@ export function clearTenantDatabaseCache(organizationId?: string): void {
 export async function getTenantDatabaseDescriptor(
   organizationId: string
 ): Promise<TenantDatabaseDescriptor> {
+  const sharedDb = await getSharedDb();
   const [row] = await sharedDb
     .select()
     .from(tenantDatabases)
@@ -65,7 +71,8 @@ export async function getTenantDatabaseDescriptor(
  */
 export async function getDbForOrganization(
   organizationId?: string | null
-): Promise<{ db: typeof sharedDb; isolationMode: TenantIsolationMode }> {
+): Promise<{ db: typeof SharedDbType; isolationMode: TenantIsolationMode }> {
+  const sharedDb = await getSharedDb();
   if (!organizationId) {
     return { db: sharedDb, isolationMode: "shared" };
   }
@@ -96,7 +103,7 @@ export async function getDbForOrganization(
     url: row.tursoDatabaseUrl,
     authToken: token,
   });
-  const isolatedDb = drizzle(isolatedClient, { schema }) as unknown as typeof sharedDb;
+  const isolatedDb = drizzle(isolatedClient, { schema }) as unknown as typeof SharedDbType;
 
   tenantDbCache.set(organizationId, {
     db: isolatedDb,
@@ -187,6 +194,7 @@ export async function provisionTenantDatabase(params: {
   const nowIso = new Date().toISOString();
   const id = `tdb_${params.organizationId}`;
 
+  const sharedDb = await getSharedDb();
   await sharedDb
     .insert(tenantDatabases)
     .values({

@@ -17,8 +17,10 @@ import {
   fetchGroupedRegistryStats,
   isGroupedEcosystem,
 } from "../src/lib/integrations/grouped-registries";
-import { evaluateMultiWindowSloBurn } from "../src/lib/slo/burn-rate";
-import { evaluateReleaseGatePolicy } from "../src/app/api/v1/releases/gate/route";
+import {
+  evaluateMultiWindowSloBurn,
+  evaluateReleaseGatePolicy,
+} from "../src/lib/slo/policy";
 import {
   extractTraceIdFromHeadersOrBody,
   formatTraceparent,

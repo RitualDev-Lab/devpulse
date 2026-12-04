@@ -6,62 +6,9 @@ import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { computeProjectSloReport } from "@/lib/slo/burn-rate";
+import { evaluateReleaseGatePolicy } from "@/lib/slo/policy";
 
 export const dynamic = "force-dynamic";
-
-export interface ReleaseGateEvaluation {
-  passed: boolean;
-  projectId: string;
-  version: string;
-  crashFreeRate: number;
-  minCrashFreePercent: number;
-  totalSessions: number;
-  crashCount: number;
-  burnRate1h: number;
-  maxBurnRate: number;
-  reasons: string[];
-}
-
-export function evaluateReleaseGatePolicy(params: {
-  projectId: string;
-  version: string;
-  totalSessions: number;
-  crashCount: number;
-  minCrashFreePercent: number;
-  burnRate1h: number;
-  maxBurnRate: number;
-}): ReleaseGateEvaluation {
-  const sessions = Math.max(params.totalSessions, params.crashCount);
-  const crashFreeRate =
-    sessions > 0
-      ? Number(Math.max(0, ((sessions - params.crashCount) / sessions) * 100).toFixed(3))
-      : 100;
-
-  const reasons: string[] = [];
-  if (crashFreeRate < params.minCrashFreePercent) {
-    reasons.push(
-      `Crash-free rate ${crashFreeRate}% is below threshold ${params.minCrashFreePercent}%`
-    );
-  }
-  if (params.burnRate1h > params.maxBurnRate) {
-    reasons.push(
-      `1h SLO error-budget burn rate ${params.burnRate1h}x exceeds limit ${params.maxBurnRate}x`
-    );
-  }
-
-  return {
-    passed: reasons.length === 0,
-    projectId: params.projectId,
-    version: params.version,
-    crashFreeRate,
-    minCrashFreePercent: params.minCrashFreePercent,
-    totalSessions: sessions,
-    crashCount: params.crashCount,
-    burnRate1h: params.burnRate1h,
-    maxBurnRate: params.maxBurnRate,
-    reasons,
-  };
-}
 
 async function handleGateCheck(req: NextRequest, body?: Record<string, unknown>) {
   const authHeader = req.headers.get("authorization");
