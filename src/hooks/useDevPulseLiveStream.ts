@@ -24,27 +24,33 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
   isDemo = false,
   onMessage,
 }: UseDevPulseLiveStreamOptions<T>): LiveStreamTransport {
-  const [transport, setTransport] = useState<LiveStreamTransport>("idle");
+  const [wsState, setWsState] = useState<{
+    key: string;
+    mode: "connecting" | "websocket" | "polling";
+  }>({ key: "", mode: "connecting" });
   const onMessageRef = useRef(onMessage);
-  onMessageRef.current = onMessage;
 
   useEffect(() => {
-    if (!enabled || !projectId) {
-      setTransport("idle");
-      return;
-    }
+    onMessageRef.current = onMessage;
+  }, [onMessage]);
 
-    if (isDemo || typeof window === "undefined" || typeof WebSocket === "undefined") {
-      setTransport("polling");
-      return;
-    }
+  const canUseWs =
+    enabled &&
+    Boolean(projectId) &&
+    !isDemo &&
+    typeof window !== "undefined" &&
+    typeof WebSocket !== "undefined";
+
+  const streamKey = `${projectId}:${channel}`;
+
+  useEffect(() => {
+    if (!canUseWs) return;
 
     let closedByEffect = false;
     let ws: WebSocket | null = null;
     let pingTimer: ReturnType<typeof setInterval> | null = null;
     let openedOnce = false;
 
-    setTransport("connecting");
     const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${wsProto}//${window.location.host}/api/v1/stream?projectId=${encodeURIComponent(
       projectId
@@ -53,7 +59,9 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
     try {
       ws = new WebSocket(wsUrl);
     } catch {
-      setTransport("polling");
+      queueMicrotask(() => {
+        if (!closedByEffect) setWsState({ key: streamKey, mode: "polling" });
+      });
       return;
     }
 
@@ -63,7 +71,7 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
         return;
       }
       openedOnce = true;
-      setTransport("websocket");
+      setWsState({ key: streamKey, mode: "websocket" });
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send("ping");
@@ -87,7 +95,7 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
 
     ws.onerror = () => {
       if (!openedOnce && !closedByEffect) {
-        setTransport("polling");
+        setWsState({ key: streamKey, mode: "polling" });
       }
     };
 
@@ -97,7 +105,7 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
         pingTimer = null;
       }
       if (!closedByEffect) {
-        setTransport("polling");
+        setWsState({ key: streamKey, mode: "polling" });
       }
     };
 
@@ -108,7 +116,9 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
         ws.close(1000, "Live tail paused");
       }
     };
-  }, [enabled, projectId, channel, isDemo]);
+  }, [canUseWs, projectId, channel, streamKey]);
 
-  return transport;
+  if (!enabled || !projectId) return "idle";
+  if (!canUseWs) return "polling";
+  return wsState.key === streamKey ? wsState.mode : "connecting";
 }

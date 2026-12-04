@@ -100,6 +100,29 @@ jobs:
             await browser.close();
           '
 
+  cloudflare-workers-build:
+    name: Cloudflare Workers & Wrangler Dry-Run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build OpenNext Workers Bundle
+        env:
+          TURSO_DATABASE_URL: http://127.0.0.1:8080
+          TURSO_AUTH_TOKEN: ci-local-sqlite-token
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-local-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-local-anon-key-placeholder
+        run: npm run build:cf
+      - name: Validate Wrangler Worker Bundle (Dry-Run)
+        run: npx wrangler deploy --dry-run --outdir /tmp/wrangler-dist --env production
+
   security:
     name: Supply-Chain & Secret Scan
     runs-on: ubuntu-latest
