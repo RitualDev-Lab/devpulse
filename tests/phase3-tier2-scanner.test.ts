@@ -44,10 +44,10 @@ test("Tier-2 registry clients extract metadata, versions, and platforms", async 
     if (host === "raw.githubusercontent.com" && url.includes("conan-center-index")) {
       return textRes("versions:\n  \"11.0.2\":\n    folder: all\n  \"10.2.1\":\n    folder: all\n");
     }
-    if (host === "swiftpackageindex.com" && parsedUrl.pathname.includes("swift-versions")) {
+    if (host === "swiftpackageindex.com" && parsedUrl.searchParams.get("type") === "swift-versions") {
       return jsonRes({ message: "6.0 | 5.10" });
     }
-    if (host === "swiftpackageindex.com" && parsedUrl.pathname.includes("platforms")) {
+    if (host === "swiftpackageindex.com" && parsedUrl.searchParams.get("type") === "platforms") {
       return jsonRes({ message: "iOS | macOS | Linux" });
     }
     if (url.includes("hackage.haskell.org/package/aeson/preferred")) {
