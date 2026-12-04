@@ -23,7 +23,32 @@ export type RegistryProviderId =
   | "hackage"
   | "metacpan"
   | "luarocks"
-  | "julia";
+  | "julia"
+  | "cocoapods"
+  | "carthage"
+  | "clojars"
+  | "opam"
+  | "bazel"
+  | "gradle"
+  | "ghcr"
+  | "ecr"
+  | "gar"
+  | "quay"
+  | "apt"
+  | "rpm"
+  | "aur"
+  | "apk"
+  | "winget"
+  | "nix"
+  | "huggingface"
+  | "bioconductor";
+
+export type RegistryGroup =
+  | "Language & Runtime"
+  | "Mobile & Build Systems"
+  | "OCI Containers"
+  | "OS Package Managers"
+  | "ML, AI & Science";
 
 export type PrimaryProjectPackageField =
   | "npmPackage"
@@ -38,6 +63,7 @@ export interface RegistryAdapterMeta {
   id: RegistryProviderId;
   label: string;
   ecosystemLabel: string;
+  group?: RegistryGroup;
   projectField: PrimaryProjectPackageField | null;
   depsDevSystem: DepsDevSystem | null;
   countsTowardDownloadBadge: boolean;
@@ -270,10 +296,191 @@ export const REGISTRY_ADAPTERS: Record<RegistryProviderId, RegistryAdapterMeta> 
     id: "julia",
     label: "Julia Registry",
     ecosystemLabel: "Julia (Pkg.jl)",
+    group: "ML, AI & Science",
     projectField: null,
     depsDevSystem: null,
     countsTowardDownloadBadge: false,
     buildUrl: (id) => `https://juliahub.com/ui/Packages/General/${encodeURIComponent(id.replace(/\.jl$/i, ""))}`,
+  },
+  cocoapods: {
+    id: "cocoapods",
+    label: "CocoaPods",
+    ecosystemLabel: "iOS / macOS Pods",
+    group: "Mobile & Build Systems",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://cocoapods.org/pods/${encodeURIComponent(id)}`,
+  },
+  carthage: {
+    id: "carthage",
+    label: "Carthage",
+    ecosystemLabel: "Apple Frameworks",
+    group: "Mobile & Build Systems",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://github.com/${id.replace(/^https?:\/\/github\.com\//i, "")}/releases`,
+  },
+  clojars: {
+    id: "clojars",
+    label: "Clojars",
+    ecosystemLabel: "Clojure / JVM",
+    group: "Language & Runtime",
+    projectField: null,
+    depsDevSystem: "MAVEN",
+    countsTowardDownloadBadge: true,
+    buildUrl: (id) => `https://clojars.org/${id}`,
+  },
+  opam: {
+    id: "opam",
+    label: "OPAM",
+    ecosystemLabel: "OCaml",
+    group: "Language & Runtime",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://opam.ocaml.org/packages/${encodeURIComponent(id)}/`,
+  },
+  bazel: {
+    id: "bazel",
+    label: "Bazel Central",
+    ecosystemLabel: "Bazel Bzlmod",
+    group: "Mobile & Build Systems",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://registry.bazel.build/modules/${encodeURIComponent(id)}`,
+  },
+  gradle: {
+    id: "gradle",
+    label: "Gradle Plugins",
+    ecosystemLabel: "Gradle / JVM",
+    group: "Mobile & Build Systems",
+    projectField: null,
+    depsDevSystem: "MAVEN",
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://plugins.gradle.org/search?term=${encodeURIComponent(id)}`,
+  },
+  ghcr: {
+    id: "ghcr",
+    label: "GitHub GHCR",
+    ecosystemLabel: "OCI Containers",
+    group: "OCI Containers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://ghcr.io/${id.replace(/^ghcr\.io\//i, "")}`,
+  },
+  ecr: {
+    id: "ecr",
+    label: "AWS ECR Public",
+    ecosystemLabel: "OCI Containers",
+    group: "OCI Containers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://gallery.ecr.aws/${id.replace(/^public\.ecr\.aws\//i, "")}`,
+  },
+  gar: {
+    id: "gar",
+    label: "Google GAR",
+    ecosystemLabel: "OCI Containers",
+    group: "OCI Containers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://${id.replace(/^https?:\/\//i, "")}`,
+  },
+  quay: {
+    id: "quay",
+    label: "Quay.io",
+    ecosystemLabel: "OCI Containers",
+    group: "OCI Containers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://quay.io/repository/${id.replace(/^quay\.io\//i, "")}`,
+  },
+  apt: {
+    id: "apt",
+    label: "APT / Debian",
+    ecosystemLabel: "OS Packages",
+    group: "OS Package Managers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://tracker.debian.org/pkg/${encodeURIComponent(id)}`,
+  },
+  rpm: {
+    id: "rpm",
+    label: "RPM / Fedora",
+    ecosystemLabel: "OS Packages",
+    group: "OS Package Managers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://repology.org/project/${encodeURIComponent(id.toLowerCase())}/versions`,
+  },
+  aur: {
+    id: "aur",
+    label: "Arch AUR",
+    ecosystemLabel: "OS Packages",
+    group: "OS Package Managers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://aur.archlinux.org/packages/${encodeURIComponent(id)}`,
+  },
+  apk: {
+    id: "apk",
+    label: "Alpine APK",
+    ecosystemLabel: "OS Packages",
+    group: "OS Package Managers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://pkgs.alpinelinux.org/packages?name=${encodeURIComponent(id)}`,
+  },
+  winget: {
+    id: "winget",
+    label: "Windows Winget",
+    ecosystemLabel: "OS Packages",
+    group: "OS Package Managers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://winstall.app/apps/${encodeURIComponent(id)}`,
+  },
+  nix: {
+    id: "nix",
+    label: "Nixpkgs",
+    ecosystemLabel: "OS Packages",
+    group: "OS Package Managers",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://search.nixos.org/packages?query=${encodeURIComponent(id)}`,
+  },
+  huggingface: {
+    id: "huggingface",
+    label: "Hugging Face",
+    ecosystemLabel: "AI Models & Datasets",
+    group: "ML, AI & Science",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: true,
+    buildUrl: (id) => `https://huggingface.co/${id}`,
+  },
+  bioconductor: {
+    id: "bioconductor",
+    label: "Bioconductor",
+    ecosystemLabel: "Bioinformatics / R",
+    group: "ML, AI & Science",
+    projectField: null,
+    depsDevSystem: null,
+    countsTowardDownloadBadge: false,
+    buildUrl: (id) => `https://bioconductor.org/packages/${encodeURIComponent(id)}/`,
   },
 };
 
@@ -333,13 +540,47 @@ const PROVIDER_ALIASES: Record<string, RegistryProviderId> = {
   homebrew: "homebrew",
   brew: "homebrew",
   maven: "maven",
-  gradle: "maven",
+  gradle: "gradle",
   sbt: "maven",
   ivy: "maven",
   java: "maven",
   kotlin: "maven",
   scala: "maven",
   jvm: "maven",
+  clojars: "clojars",
+  clojure: "clojars",
+  opam: "opam",
+  ocaml: "opam",
+  bazel: "bazel",
+  bcr: "bazel",
+  cocoapods: "cocoapods",
+  pods: "cocoapods",
+  carthage: "carthage",
+  ghcr: "ghcr",
+  "ghcr.io": "ghcr",
+  ecr: "ecr",
+  "public.ecr.aws": "ecr",
+  gar: "gar",
+  "pkg.dev": "gar",
+  quay: "quay",
+  "quay.io": "quay",
+  apt: "apt",
+  debian: "apt",
+  ubuntu: "apt",
+  rpm: "rpm",
+  fedora: "rpm",
+  dnf: "rpm",
+  aur: "aur",
+  arch: "aur",
+  apk: "apk",
+  alpine: "apk",
+  winget: "winget",
+  nix: "nix",
+  nixpkgs: "nix",
+  huggingface: "huggingface",
+  hf: "huggingface",
+  bioconductor: "bioconductor",
+  bioc: "bioconductor",
   cpp: "cpp",
   "c++": "cpp",
   conan: "cpp",
@@ -348,7 +589,6 @@ const PROVIDER_ALIASES: Record<string, RegistryProviderId> = {
   wrapdb: "cpp",
   swift: "swift",
   spm: "swift",
-  cocoapods: "swift",
   hackage: "hackage",
   haskell: "hackage",
   cabal: "hackage",

@@ -15,6 +15,7 @@ import { sendTransactionalEmail } from "./email";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { computeIncidentSlaDeadlines, evaluateIncidentSlaStatus } from "@/lib/incidents/engine";
+import { computeProjectSloReport } from "@/lib/slo/burn-rate";
 
 export interface AnomalyDetectionResult {
   currentValue: number;
@@ -258,6 +259,17 @@ export async function evaluateProjectAlertRules(projectId: string) {
         fired = true;
         triggerValue = `P95 ${Math.max(...slowMons.map((m) => m.p95LatencyMs))}ms`;
         details = `Latency exceeded ${rule.thresholdPercent}ms on ${slowMons.map((m) => m.name).join(", ")}`;
+      }
+    } else if (rule.ruleType === "slo_burn_rate") {
+      const targetPct = Math.min(99.99, Math.max(90, rule.thresholdPercent || 99.9));
+      const sloEval = await computeProjectSloReport(projectId, targetPct, nowMs);
+      const firingAlerts = sloEval.alerts.filter((a) => a.firing);
+      if (firingAlerts.length > 0) {
+        const primaryAlert = firingAlerts[0];
+        fired = true;
+        triggerValue = `1h=${sloEval.windows["1h"].burnRate}x / 6h=${sloEval.windows["6h"].burnRate}x`;
+        anomalyScoreStr = `${sloEval.errorBudgetRemainingPercent}% budget left`;
+        details = `${primaryAlert.title} (source=${sloEval.source}).`;
       }
     }
 

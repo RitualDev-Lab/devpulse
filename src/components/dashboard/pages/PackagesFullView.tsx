@@ -529,14 +529,33 @@ export function PackagesFullView({ workspace }: { workspace: LoadedWorkspaceRead
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <select
+              aria-label="Package or container registry provider"
               value={pkgProvider}
               onChange={(e) => setPkgProvider(e.target.value)}
               className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white"
             >
               <option value="docker">Docker Hub PAT</option>
+              <option value="ghcr">GitHub Container Registry (GHCR)</option>
+              <option value="ecr">AWS ECR Public</option>
+              <option value="gar">Google Artifact Registry (GAR)</option>
+              <option value="quay">Quay.io OCI</option>
               <option value="npm">npm Token / Org</option>
               <option value="pypi">PyPI Probe</option>
               <option value="crates">Crates.io Probe</option>
+              <option value="huggingface">Hugging Face Hub</option>
+              <option value="bioconductor">Bioconductor (R)</option>
+              <option value="apt">APT / Debian</option>
+              <option value="rpm">RPM / Fedora</option>
+              <option value="aur">Arch AUR</option>
+              <option value="apk">Alpine APK</option>
+              <option value="nix">Nixpkgs</option>
+              <option value="winget">Windows Winget</option>
+              <option value="cocoapods">CocoaPods</option>
+              <option value="carthage">Carthage</option>
+              <option value="clojars">Clojars</option>
+              <option value="opam">OCaml OPAM</option>
+              <option value="bazel">Bazel Central</option>
+              <option value="gradle">Gradle Plugins</option>
               <option value="custom">Custom Registry URL Probe</option>
             </select>
             <input

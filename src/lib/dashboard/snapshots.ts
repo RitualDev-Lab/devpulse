@@ -32,6 +32,10 @@ import { fetchHackageStats } from "@/lib/integrations/hackage";
 import { fetchMetaCpanStats } from "@/lib/integrations/metacpan";
 import { fetchLuaRocksStats } from "@/lib/integrations/luarocks";
 import { fetchJuliaStats } from "@/lib/integrations/julia";
+import {
+  fetchGroupedRegistryStats,
+  isGroupedEcosystem,
+} from "@/lib/integrations/grouped-registries";
 import { fetchDepsDevSummary, type DepsDevAdvisorySummary, type DepsDevSystem } from "@/lib/integrations/deps-dev";
 import {
   REGISTRY_ADAPTERS,
@@ -677,6 +681,24 @@ export async function refreshProjectSnapshots(
                   metricValue: s?.versionCount ?? null,
                   url,
                 };
+              }
+              default: {
+                if (isGroupedEcosystem(provider)) {
+                  const s = await cap(fetchGroupedRegistryStats(provider, identifier, url));
+                  return {
+                    connectorId: row.id,
+                    provider,
+                    label: row.label,
+                    identifier,
+                    latestVersion: s?.latestVersion || null,
+                    metricLabel: s?.metricLabel || "releases",
+                    metricValue: s?.metricValue ?? null,
+                    secondaryLabel: s?.secondaryLabel || null,
+                    secondaryValue: s?.secondaryValue || null,
+                    url: s?.url || url,
+                  };
+                }
+                return null;
               }
             }
           }

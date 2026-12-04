@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { projects, pageviews, dailyMetrics, metricsHourly } from "@/db/schema";
 import { eq, or, sql } from "drizzle-orm";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
 import { buildVisitorId } from "@/lib/analytics/visitor";
-import { client } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { buildFunnelResults, parseFunnelSteps } from "@/lib/analytics/engagement";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
+import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 
 export const dynamic = "force-dynamic";
 
@@ -265,6 +266,8 @@ export async function POST(req: NextRequest) {
     const todayStr = nowIso.slice(0, 10);
     const hourBucket = nowIso.slice(0, 13); // YYYY-MM-DDTHH
     const hourlyId = `mh_${project.id}_${hourBucket}_${sourceType}`;
+    const traceId = extractTraceIdFromHeadersOrBody(req.headers, body);
+    await ensurePhase4Schema();
 
     await db.batch([
       db.insert(pageviews).values({
@@ -281,6 +284,7 @@ export async function POST(req: NextRequest) {
         appVersion,
         visitorId,
         sessionId,
+        traceId,
         createdAt: nowIso.replace("T", " ").slice(0, 19),
       }),
       db

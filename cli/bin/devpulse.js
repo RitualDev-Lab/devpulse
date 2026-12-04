@@ -261,6 +261,54 @@ async function handleUploadSourcemaps(rawArgs) {
   console.log(`\n✨ Done: ${uploaded}/${artifacts.length} artifacts uploaded to Cloudflare R2.\n`);
 }
 
+async function handleReleaseGate(rawArgs) {
+  const sub = rawArgs[0] === "gate" ? rawArgs.slice(1) : rawArgs;
+  const flags = parseFlags(sub);
+  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN;
+  const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
+  const minCrashFree = Number(flags["min-crash-free"] || "99.5");
+  const maxBurnRate = Number(flags["max-burn-rate"] || "14.4");
+  const jsonMode = flags.json === "true" || flags.json === true;
+
+  if (!apiKey) {
+    console.error("❌ Authentication required: pass --key <telemetryApiKey> or set DEVPULSE_API_KEY.");
+    process.exit(1);
+  }
+
+  const res = await fetch(`${endpoint}/api/v1/releases/gate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      release: flags.release || undefined,
+      minCrashFree,
+      maxBurnRate,
+    }),
+  });
+
+  if (!res.ok) {
+    console.error(`❌ Release gate check failed (${res.status}): ${await res.text()}`);
+    process.exit(1);
+  }
+
+  const verdict = await res.json();
+  if (jsonMode) {
+    console.log(JSON.stringify(verdict));
+  } else {
+    printHeader();
+    console.log(
+      verdict.passed
+        ? `✅ Release Gate PASSED for ${verdict.version} (crash-free=${verdict.crashFreeRate}%, burn1h=${verdict.burnRate1h}x)`
+        : `❌ Release Gate BLOCKED for ${verdict.version}: ${(verdict.reasons || []).join("; ")}`
+    );
+  }
+  if (!verdict.passed) {
+    process.exit(1);
+  }
+}
+
 function handleSymcacheCommand(rawArgs) {
   printHeader();
   const positional = rawArgs.filter((a, i) => !a.startsWith("--") && !(i > 0 && rawArgs[i - 1].startsWith("--")));
@@ -317,6 +365,7 @@ function handleHelp() {
   console.log("  \x1b[36mcrashes\x1b[0m           [slug]  Stream live crashes (--key, --project, --tail, --json)");
   console.log("  \x1b[36mupload-sourcemaps\x1b[0m [flags] Upload .map & pre-compiled SymCache (.dSYM/.dwarf) files");
   console.log("  \x1b[36msymcache\x1b[0m          <path>  Pre-compile native DWARF/Mach-O/.dSYM binary into devpulse-symcache-v1");
+  console.log("  \x1b[36mrelease gate\x1b[0m      [flags] Enforce --min-crash-free <pct> & --max-burn-rate <x> in CI");
   console.log("      --key <apiKey>          Project telemetry API key (or DEVPULSE_API_KEY)");
   console.log("      --release <version>     Release version tag (e.g. v1.4.2)");
   console.log("      --dir <distDir>         Build output directory (default: ./dist)");
@@ -349,6 +398,9 @@ switch (command) {
     break;
   case "symcache":
     handleSymcacheCommand(args.slice(1));
+    break;
+  case "release":
+    handleReleaseGate(args.slice(1));
     break;
   case "sourcemaps":
     handleUploadSourcemaps(args[1] === "upload" ? args.slice(2) : args.slice(1));

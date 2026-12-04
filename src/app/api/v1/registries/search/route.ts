@@ -19,6 +19,11 @@ import { searchHackagePackages } from "@/lib/integrations/hackage";
 import { searchMetaCpanPackages } from "@/lib/integrations/metacpan";
 import { searchLuaRocksPackages } from "@/lib/integrations/luarocks";
 import { searchJuliaPackages } from "@/lib/integrations/julia";
+import {
+  isGroupedEcosystem,
+  searchGroupedRegistries,
+  type GroupedEcosystemId,
+} from "@/lib/integrations/grouped-registries";
 
 export type SearchableEcosystem =
   | "npm"
@@ -43,7 +48,8 @@ export type SearchableEcosystem =
   | "hackage"
   | "metacpan"
   | "luarocks"
-  | "julia";
+  | "julia"
+  | GroupedEcosystemId;
 
 export interface RegistrySearchResult {
   id: string;
@@ -79,6 +85,24 @@ const VALID_ECOSYSTEMS = new Set<SearchableEcosystem>([
   "metacpan",
   "luarocks",
   "julia",
+  "cocoapods",
+  "carthage",
+  "clojars",
+  "opam",
+  "bazel",
+  "gradle",
+  "ghcr",
+  "ecr",
+  "gar",
+  "quay",
+  "apt",
+  "rpm",
+  "aur",
+  "apk",
+  "winget",
+  "nix",
+  "huggingface",
+  "bioconductor",
 ]);
 
 async function fetchJsonSafe<T>(url: string, headers: Record<string, string> = {}): Promise<T | null> {
@@ -485,6 +509,19 @@ export async function GET(req: NextRequest) {
         description: "Julia General Registry package",
         statsLabel: item.latestVersion ? `v${item.latestVersion}` : "Julia",
         url: `https://juliahub.com/ui/Packages/General/${encodeURIComponent(item.name)}`,
+      });
+    }
+  } else if (isGroupedEcosystem(ecosystem)) {
+    const items = await searchGroupedRegistries(ecosystem, q);
+    for (const item of items) {
+      results.push({
+        id: item.id,
+        ecosystem,
+        name: item.name,
+        version: item.version || null,
+        description: item.description || null,
+        statsLabel: item.statsLabel || null,
+        url: item.url,
       });
     }
   }

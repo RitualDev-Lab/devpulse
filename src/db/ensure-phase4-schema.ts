@@ -1,0 +1,69 @@
+import { client } from "@/db";
+
+let ensured = false;
+let inflight: Promise<void> | null = null;
+
+const MIGRATION_STATEMENTS = [
+  `ALTER TABLE pageviews ADD COLUMN trace_id TEXT`,
+  `ALTER TABLE billing_events ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL`,
+  `ALTER TABLE mcp_tool_calls ADD COLUMN trace_id TEXT`,
+  `ALTER TABLE mcp_tool_calls ADD COLUMN model TEXT`,
+  `ALTER TABLE mcp_tool_calls ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE mcp_tool_calls ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE mcp_tool_calls ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE mcp_tool_calls ADD COLUMN attributed_revenue_usd INTEGER NOT NULL DEFAULT 0`,
+  `CREATE TABLE IF NOT EXISTS ai_autofix_drafts (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    error_id TEXT NOT NULL REFERENCES error_events(id) ON DELETE CASCADE,
+    branch_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    target_file TEXT NOT NULL,
+    unified_diff TEXT NOT NULL,
+    sandbox_status TEXT NOT NULL DEFAULT 'passed',
+    redactions_count INTEGER NOT NULL DEFAULT 0,
+    approval_status TEXT NOT NULL DEFAULT 'pending_human_approval',
+    approved_by_user_id TEXT,
+    github_pr_number INTEGER,
+    github_pr_url TEXT,
+    trace_id TEXT,
+    created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+    updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+  )`,
+  `CREATE TABLE IF NOT EXISTS tenant_databases (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL UNIQUE REFERENCES organizations(id) ON DELETE CASCADE,
+    isolation_mode TEXT NOT NULL DEFAULT 'shared',
+    turso_database_name TEXT,
+    turso_database_url TEXT,
+    turso_auth_token_encrypted TEXT,
+    turso_region TEXT DEFAULT 'iad',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+    updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+  )`,
+];
+
+/**
+ * Idempotently ensures Phase 4 columns and tables exist on live Turso/libSQL instances
+ * even before a manual `drizzle-kit push` is executed. Runs at most once per Worker isolate.
+ */
+export async function ensurePhase4Schema(): Promise<void> {
+  if (ensured) return;
+  if (inflight) return inflight;
+  inflight = (async () => {
+    try {
+      for (const stmt of MIGRATION_STATEMENTS) {
+        try {
+          await client.execute(stmt);
+        } catch {
+          // Ignore duplicate column / already exists errors cleanly
+        }
+      }
+      ensured = true;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
+}

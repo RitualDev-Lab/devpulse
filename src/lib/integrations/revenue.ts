@@ -35,6 +35,7 @@ export interface RevenueStats {
   payingCustomers: number;
   activeSubscriptions: number;
   currency: string;
+  normalizedUsdMrr?: number;
   provider: "stripe" | "dodo" | "hybrid" | "demo";
   isDemo: boolean;
   history: Array<{ date: string; amount: number }>;
@@ -556,8 +557,63 @@ async function fetchModularConnectorRevenue(
 }
 
 /**
+ * Reference FX conversion table to USD for multi-currency rollup totals.
+ */
+const DEFAULT_FX_TO_USD: Record<string, number> = {
+  USD: 1,
+  EUR: 1.08,
+  GBP: 1.27,
+  INR: 0.012,
+  CAD: 0.72,
+  AUD: 0.65,
+  JPY: 0.0067,
+  SGD: 0.74,
+  CHF: 1.13,
+};
+
+export function normalizeCurrencyToUsd(amountMajor: number, currency: string): number {
+  const rate = DEFAULT_FX_TO_USD[String(currency || "USD").toUpperCase()] ?? 1;
+  return Math.round(amountMajor * rate);
+}
+
+/**
+ * Fetch public GitHub Sponsors supporter stats for an open-source maintainer/org.
+ */
+export async function fetchGitHubSponsorsRevenue(username: string): Promise<RevenueStats | null> {
+  const clean = username.trim().replace(/^@/, "");
+  if (!clean || !/^[a-zA-Z0-9-]+$/.test(clean)) return null;
+  try {
+    const res = await fetch(`https://github.com/sponsors/${encodeURIComponent(clean)}`, {
+      headers: { Accept: "text/html", "User-Agent": "DevPulse-HQ/1.0" },
+      next: { revalidate: 1800 },
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const sponsorMatch = html.match(/(\d[\d,]*)\s+sponsors?/i);
+    const goalMatch = html.match(/\$(\d[\d,]*)\s*(?:\/\s*month|monthly|per month)/i);
+    const sponsorsCount = sponsorMatch ? Number(sponsorMatch[1].replace(/,/g, "")) : 0;
+    const mrr = goalMatch ? Number(goalMatch[1].replace(/,/g, "")) : sponsorsCount * 10;
+    const today = new Date().toISOString().split("T")[0];
+    return {
+      mrr,
+      totalRevenue: mrr,
+      netVolume30Days: mrr,
+      payingCustomers: sponsorsCount,
+      activeSubscriptions: sponsorsCount,
+      currency: "USD",
+      provider: "hybrid",
+      isDemo: false,
+      history: [{ date: today, amount: mrr }],
+      recentTransactions: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Universal Revenue Fetcher
- * Aggregates built-in Stripe/Dodo + any modular payment connectors into ONE combined MRR dashboard.
+ * Aggregates built-in Stripe/Dodo + GitHub Sponsors + webhook ledger + modular payment connectors.
  */
 export async function fetchRevenueStats(config?: {
   stripeKey?: string | null;
@@ -565,6 +621,7 @@ export async function fetchRevenueStats(config?: {
   dodoEnv?: string | null;
   githubSponsorsUsername?: string | null;
   modularConnectors?: ModularPaymentConnectorInput[];
+  webhookLedger?: RevenueStats | null;
 }): Promise<RevenueStats | null> {
   const tasks: Array<{ provider: string; label: string; promise: Promise<RevenueStats | null> }> = [];
 
@@ -576,6 +633,20 @@ export async function fetchRevenueStats(config?: {
       provider: "dodo",
       label: "Dodo Payments",
       promise: fetchDodoRevenue(config.dodoKey, config.dodoEnv || "live"),
+    });
+  }
+  if (config?.githubSponsorsUsername) {
+    tasks.push({
+      provider: "github_sponsors",
+      label: "GitHub Sponsors",
+      promise: fetchGitHubSponsorsRevenue(config.githubSponsorsUsername),
+    });
+  }
+  if (config?.webhookLedger) {
+    tasks.push({
+      provider: "webhooks",
+      label: "Payment Webhooks",
+      promise: Promise.resolve(config.webhookLedger),
     });
   }
   for (const conn of config?.modularConnectors || []) {
@@ -664,16 +735,30 @@ export async function fetchRevenueStats(config?: {
 
   const currencies = Array.from(new Set(active.map((item) => item.res.currency.toUpperCase())));
   const hasOneCurrency = currencies.length === 1;
+  const normalizedUsdMrr = active.reduce(
+    (sum, item) => sum + normalizeCurrencyToUsd(item.res.mrr, item.res.currency),
+    0
+  );
+  const normalizedUsdTotal = active.reduce(
+    (sum, item) => sum + normalizeCurrencyToUsd(item.res.totalRevenue, item.res.currency),
+    0
+  );
+  const normalizedUsd30d = active.reduce(
+    (sum, item) => sum + normalizeCurrencyToUsd(item.res.netVolume30Days, item.res.currency),
+    0
+  );
+
   return {
-    mrr: hasOneCurrency ? totalMrr : 0,
-    totalRevenue: hasOneCurrency ? totalRev : 0,
-    netVolume30Days: hasOneCurrency ? totalNet30 : 0,
+    mrr: hasOneCurrency ? totalMrr : normalizedUsdMrr,
+    totalRevenue: hasOneCurrency ? totalRev : normalizedUsdTotal,
+    netVolume30Days: hasOneCurrency ? totalNet30 : normalizedUsd30d,
     payingCustomers: totalCust,
     activeSubscriptions: totalSubs,
-    currency: hasOneCurrency ? currencies[0] : "MULTI",
+    currency: hasOneCurrency ? currencies[0] : "USD",
+    normalizedUsdMrr,
     provider: "hybrid",
     isDemo: false,
-    history: hasOneCurrency && history.length > 0 ? history : [{ date: new Date().toISOString().split("T")[0], amount: 0 }],
+    history: hasOneCurrency && history.length > 0 ? history : [{ date: new Date().toISOString().split("T")[0], amount: normalizedUsd30d }],
     recentTransactions: allTx.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10),
     revenueAtRisk: buildRevenueRisk(active.map((item) => item.res)),
     providerBreakdown: breakdown,

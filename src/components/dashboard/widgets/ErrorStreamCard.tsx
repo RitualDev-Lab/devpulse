@@ -570,10 +570,76 @@ export function ErrorStreamCard({
     }
   };
 
+  const [sandboxDraft, setSandboxDraft] = useState<{
+    id: string;
+    branchName: string;
+    title: string;
+    unifiedDiff: string;
+    sandboxStatus: string;
+    redactionsCount: number;
+    approvalStatus: string;
+    githubPrUrl?: string | null;
+  } | null>(null);
+
+  const generateAgentShieldDraft = async (errorItem: ErrorEventItem) => {
+    setGhBusy(true);
+    setGhStatusMsg(null);
+    try {
+      const res = await fetch("/api/v1/ai/autofix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "generate_draft",
+          projectId,
+          errorId: errorItem.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setGhStatusMsg(data.error || "AgentShield draft failed");
+        return;
+      }
+      setSandboxDraft(data.draft || null);
+      setGhStatusMsg("AgentShield zero-egress draft ready — human approval required before pushing PR.");
+    } finally {
+      setGhBusy(false);
+    }
+  };
+
+  const approveAndPushSandboxDraft = async () => {
+    if (!sandboxDraft) return;
+    setGhBusy(true);
+    setGhStatusMsg(null);
+    try {
+      const res = await fetch("/api/v1/ai/autofix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "approve_and_push",
+          projectId,
+          draftId: sandboxDraft.id,
+          approvedByHuman: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setGhStatusMsg(data.error || "Failed to push approved PR");
+        return;
+      }
+      setSandboxDraft((prev) =>
+        prev ? { ...prev, approvalStatus: "pushed", githubPrUrl: data.githubPrUrl } : prev
+      );
+      setGhStatusMsg(`Approved & opened PR #${data.githubPrNumber}`);
+    } finally {
+      setGhBusy(false);
+    }
+  };
+
   useEffect(() => {
     const activeErr = selectedEvent || selectedGroup?.latest || null;
     setSymbolicatedResult(null);
     setGhStatusMsg(null);
+    setSandboxDraft(null);
     setPreCrashLogs([]);
     setLinkedTraceSpans([]);
     if (!activeErr) {
@@ -1634,15 +1700,26 @@ export function ErrorStreamCard({
                       </button>
                     )}
                     {!inspectedEvent.githubPrNumber && (
-                      <button
-                        type="button"
-                        disabled={ghBusy}
-                        onClick={() => triggerGitHubAction(inspectedEvent, "create_fix_pr")}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/40 text-purple-200 text-[11px] font-semibold disabled:opacity-50"
-                      >
-                        <GitPullRequest className="w-3 h-3" />
-                        <span>Open Fix PR</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={ghBusy}
+                          onClick={() => triggerGitHubAction(inspectedEvent, "create_fix_pr")}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/40 text-purple-200 text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          <GitPullRequest className="w-3 h-3" />
+                          <span>Open Fix PR</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={ghBusy}
+                          onClick={() => generateAgentShieldDraft(inspectedEvent)}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>AgentShield Sandbox Diff</span>
+                        </button>
+                      </>
                     )}
                     <div className="flex items-center gap-1">
                       <input
@@ -1677,6 +1754,43 @@ export function ErrorStreamCard({
                 </div>
                 {ghStatusMsg && (
                   <p className="text-[11px] text-cyan-300 font-mono">{ghStatusMsg}</p>
+                )}
+                {sandboxDraft && (
+                  <div className="p-3 rounded-xl bg-zinc-900 border border-emerald-500/30 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono text-emerald-300 font-semibold">
+                        Sandbox: {sandboxDraft.sandboxStatus} ({sandboxDraft.redactionsCount} redactions) &bull;{" "}
+                        {sandboxDraft.branchName}
+                      </span>
+                      {sandboxDraft.approvalStatus === "pending_human_approval" && (
+                        <button
+                          type="button"
+                          disabled={ghBusy || sandboxDraft.sandboxStatus === "blocked"}
+                          onClick={approveAndPushSandboxDraft}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold disabled:opacity-50"
+                        >
+                          Approve &amp; Push PR
+                        </button>
+                      )}
+                      {sandboxDraft.githubPrUrl && (
+                        <a
+                          href={sandboxDraft.githubPrUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-cyan-300 hover:underline font-mono"
+                        >
+                          View Pushed PR &rarr;
+                        </a>
+                      )}
+                    </div>
+                    <pre
+                      tabIndex={0}
+                      aria-label="AgentShield unified diff preview"
+                      className="text-[11px] font-mono text-zinc-200 bg-zinc-950 p-2.5 rounded-lg overflow-x-auto max-h-40"
+                    >
+                      {sandboxDraft.unifiedDiff}
+                    </pre>
+                  </div>
                 )}
               </div>
 

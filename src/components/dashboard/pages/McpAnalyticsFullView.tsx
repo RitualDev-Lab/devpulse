@@ -19,6 +19,8 @@ interface McpAnalyticsPayload {
   p95DurationMs: number;
   totalTokens: number;
   estimatedCostUsd: number;
+  attributedRevenueUsd?: number;
+  linkedTraceIds?: string[];
   policy: { mode: "all_allowed" | "allowlist"; allowedTools: string[] };
   tools: AggregatedMcpToolMetric[];
   daily: Record<string, { calls: number; errors: number; costUsd: number }>;
@@ -34,13 +36,15 @@ const DEMO_MCP_ANALYTICS: McpAnalyticsPayload = {
   p95DurationMs: 420,
   totalTokens: 1_284_600,
   estimatedCostUsd: 1.6058,
+  attributedRevenueUsd: 2450,
+  linkedTraceIds: ["4bf92f3577b34da6a3ce929d0e0e4736"],
   policy: { mode: "all_allowed", allowedTools: [...DEVPULSE_MCP_TOOLS] },
   tools: [
-    { toolName: "list_projects", calls: 420, denied: 0, errors: 1, errorRatePercent: 0.2, avgDurationMs: 92, p50DurationMs: 85, p95DurationMs: 180, estimatedTokens: 210_000, estimatedCostUsd: 0.2625 },
-    { toolName: "inspect_crashes", calls: 390, denied: 2, errors: 6, errorRatePercent: 2.1, avgDurationMs: 188, p50DurationMs: 162, p95DurationMs: 440, estimatedTokens: 485_000, estimatedCostUsd: 0.6063 },
-    { toolName: "query_logs", calls: 345, denied: 4, errors: 5, errorRatePercent: 2.6, avgDurationMs: 164, p50DurationMs: 150, p95DurationMs: 390, estimatedTokens: 325_000, estimatedCostUsd: 0.4063 },
-    { toolName: "get_analytics", calls: 215, denied: 0, errors: 2, errorRatePercent: 0.9, avgDurationMs: 121, p50DurationMs: 110, p95DurationMs: 255, estimatedTokens: 174_600, estimatedCostUsd: 0.2183 },
-    { toolName: "trigger_sync", calls: 112, denied: 5, errors: 4, errorRatePercent: 8.0, avgDurationMs: 310, p50DurationMs: 280, p95DurationMs: 620, estimatedTokens: 90_000, estimatedCostUsd: 0.1125 },
+    { toolName: "list_projects", calls: 420, denied: 0, errors: 1, errorRatePercent: 0.2, avgDurationMs: 92, p50DurationMs: 85, p95DurationMs: 180, estimatedTokens: 210_000, estimatedCostUsd: 0.2625, attributedRevenueUsd: 420 },
+    { toolName: "inspect_crashes", calls: 390, denied: 2, errors: 6, errorRatePercent: 2.1, avgDurationMs: 188, p50DurationMs: 162, p95DurationMs: 440, estimatedTokens: 485_000, estimatedCostUsd: 0.6063, attributedRevenueUsd: 1180 },
+    { toolName: "query_logs", calls: 345, denied: 4, errors: 5, errorRatePercent: 2.6, avgDurationMs: 164, p50DurationMs: 150, p95DurationMs: 390, estimatedTokens: 325_000, estimatedCostUsd: 0.4063, attributedRevenueUsd: 510 },
+    { toolName: "get_analytics", calls: 215, denied: 0, errors: 2, errorRatePercent: 0.9, avgDurationMs: 121, p50DurationMs: 110, p95DurationMs: 255, estimatedTokens: 174_600, estimatedCostUsd: 0.2183, attributedRevenueUsd: 240 },
+    { toolName: "trigger_sync", calls: 112, denied: 5, errors: 4, errorRatePercent: 8.0, avgDurationMs: 310, p50DurationMs: 280, p95DurationMs: 620, estimatedTokens: 90_000, estimatedCostUsd: 0.1125, attributedRevenueUsd: 100 },
   ],
   daily: {
     "2026-11-20": { calls: 180, errors: 3, costUsd: 0.19 },
@@ -165,11 +169,16 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
           </div>
           <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800">
             <div className="text-[11px] text-zinc-400 flex items-center gap-1">
-              <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Est. Token Spend
+              <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Cost &rarr; Attributed Revenue
             </div>
             <div className="text-2xl font-bold text-emerald-300 mt-1">
               ${data.estimatedCostUsd.toFixed(2)}{" "}
-              <span className="text-xs font-normal text-zinc-400">({Math.round(data.totalTokens / 1000)}k tok)</span>
+              <span className="text-xs font-normal text-cyan-300">
+                / ${(data.attributedRevenueUsd ?? 0).toLocaleString()} rev
+              </span>
+            </div>
+            <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
+              {Math.round(data.totalTokens / 1000)}k tok &bull; {(data.linkedTraceIds || []).length} correlated trace(s)
             </div>
           </div>
         </div>
@@ -325,6 +334,7 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
                   <th className="px-4 py-2.5">p50 / p95</th>
                   <th className="px-4 py-2.5">Error / Denied</th>
                   <th className="px-4 py-2.5">Est. Cost</th>
+                  <th className="px-4 py-2.5">Attributed Rev</th>
                   <th className="px-4 py-2.5">Policy</th>
                 </tr>
               </thead>
@@ -344,6 +354,9 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
                       </td>
                       <td className="px-4 py-2.5 font-mono text-emerald-300">
                         ${row ? row.estimatedCostUsd.toFixed(4) : "0.0000"}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-cyan-300">
+                        ${row ? (row.attributedRevenueUsd ?? 0).toLocaleString() : "0"}
                       </td>
                       <td className="px-4 py-2.5">
                         <button

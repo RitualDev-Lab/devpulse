@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
+import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
 import { processOtlpTraces } from "@/lib/ingest/processors";
 import { readBoundedRequestText } from "@/lib/validation/event-ingest";
@@ -82,7 +83,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const traces = parseOtlpTracePayload(body);
+    const rawTraces = parseOtlpTracePayload(body);
+    const headerTraceId = extractTraceIdFromHeadersOrBody(req.headers, null);
+    const traces = headerTraceId
+      ? rawTraces.map((tr) => ({
+          ...tr,
+          traceId: tr.traceId || headerTraceId,
+          spans: tr.spans.map((sp) => ({ ...sp, traceId: sp.traceId || headerTraceId })),
+        }))
+      : rawTraces;
     if (traces.length === 0) {
       return NextResponse.json(
         { partialSuccess: { rejectedSpans: 0 } },

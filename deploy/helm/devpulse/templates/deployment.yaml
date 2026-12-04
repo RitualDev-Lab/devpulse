@@ -28,12 +28,22 @@ spec:
               containerPort: 3000
               protocol: TCP
           env:
+            - name: DEVPULSE_RUNTIME
+              value: {{ .Values.architecture.runtime | default "kubernetes" | quote }}
             - name: DEVPULSE_STORAGE_MODE
               value: {{ .Values.architecture.mode | quote }}
             - name: DEVPULSE_ENFORCE_PG_RLS
               value: {{ .Values.database.postgres.enforceRls | quote }}
             - name: DEVPULSE_AIRGAPPED
               value: {{ .Values.global.airgapped | quote }}
+            - name: DEVPULSE_S3_ENDPOINT
+              value: {{ .Values.architecture.s3Endpoint | quote }}
+            - name: REDIS_URL
+              value: {{ .Values.architecture.redisUrl | quote }}
+            {{- if .Values.database.clickhouse.enabled }}
+            - name: CLICKHOUSE_URL
+              value: {{ .Values.architecture.clickhouseUrl | quote }}
+            {{- end }}
             - name: DEVPULSE_AUTH_MODE
               value: {{ .Values.auth.mode | quote }}
             - name: OIDC_ISSUER_URL

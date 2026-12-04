@@ -1,29 +1,40 @@
 -- DevPulse Enterprise PostgreSQL Multi-Tenant Isolation Migration
 -- Compatible with PgBouncer transaction pooling (SET LOCAL / set_config(..., true))
--- Enforces FORCE ROW LEVEL SECURITY and creates tenant indexes across all multi-tenant tables.
+-- Direct org_id RLS on `projects`/`audit_logs` and relational project->organization RLS on child telemetry tables.
 
 DO $$
 DECLARE
-  tbl text;
+  direct_tbl text;
+  child_tbl text;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY[
-    'projects',
+  FOREACH direct_tbl IN ARRAY ARRAY['projects', 'audit_logs']
+  LOOP
+    EXECUTE format('ALTER TABLE IF EXISTS %I ENABLE ROW LEVEL SECURITY;', direct_tbl);
+    EXECUTE format('ALTER TABLE IF EXISTS %I FORCE ROW LEVEL SECURITY;', direct_tbl);
+    EXECUTE format('DROP POLICY IF EXISTS devpulse_tenant_isolation ON %I;', direct_tbl);
+    EXECUTE format(
+      'CREATE POLICY devpulse_tenant_isolation ON %I USING (organization_id = current_setting(''app.current_org_id'', true)) WITH CHECK (organization_id = current_setting(''app.current_org_id'', true));',
+      direct_tbl
+    );
+    EXECUTE format('CREATE INDEX IF NOT EXISTS idx_%I_org_id ON %I (organization_id);', direct_tbl, direct_tbl);
+  END LOOP;
+
+  FOREACH child_tbl IN ARRAY ARRAY[
     'daily_metrics',
     'error_events',
     'pageviews',
-    'audit_logs',
     'deployments',
     'structured_logs',
     'mcp_tool_calls'
   ]
   LOOP
-    EXECUTE format('ALTER TABLE IF EXISTS %I ENABLE ROW LEVEL SECURITY;', tbl);
-    EXECUTE format('ALTER TABLE IF EXISTS %I FORCE ROW LEVEL SECURITY;', tbl);
-    EXECUTE format('DROP POLICY IF EXISTS devpulse_tenant_isolation ON %I;', tbl);
+    EXECUTE format('ALTER TABLE IF EXISTS %I ENABLE ROW LEVEL SECURITY;', child_tbl);
+    EXECUTE format('ALTER TABLE IF EXISTS %I FORCE ROW LEVEL SECURITY;', child_tbl);
+    EXECUTE format('DROP POLICY IF EXISTS devpulse_tenant_isolation ON %I;', child_tbl);
     EXECUTE format(
-      'CREATE POLICY devpulse_tenant_isolation ON %I USING (organization_id = current_setting(''app.current_org_id'', true)) WITH CHECK (organization_id = current_setting(''app.current_org_id'', true));',
-      tbl
+      'CREATE POLICY devpulse_tenant_isolation ON %I USING (EXISTS (SELECT 1 FROM projects p WHERE p.id = project_id AND p.organization_id = current_setting(''app.current_org_id'', true))) WITH CHECK (EXISTS (SELECT 1 FROM projects p WHERE p.id = project_id AND p.organization_id = current_setting(''app.current_org_id'', true)));',
+      child_tbl
     );
-    EXECUTE format('CREATE INDEX IF NOT EXISTS idx_%I_org_id ON %I (organization_id);', tbl, tbl);
+    EXECUTE format('CREATE INDEX IF NOT EXISTS idx_%I_project_id ON %I (project_id);', child_tbl, child_tbl);
   END LOOP;
 END $$;

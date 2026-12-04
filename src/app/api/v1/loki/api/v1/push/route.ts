@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
+import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
 import { processLokiLogsBatch } from "@/lib/ingest/processors";
 import { readBoundedRequestBytes, readBoundedRequestText } from "@/lib/validation/event-ingest";
@@ -117,7 +118,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const entries = parseLokiOrStructuredLogs(body).slice(0, 200);
+    const headerTraceId = extractTraceIdFromHeadersOrBody(req.headers, null);
+    const entries = parseLokiOrStructuredLogs(body)
+      .slice(0, 200)
+      .map((entry) => ({
+        ...entry,
+        traceId: entry.traceId || headerTraceId || null,
+      }));
     if (entries.length === 0) {
       return new NextResponse(null, { status: 204, headers: { ...CORS_HEADERS, ...rlHeaders } });
     }

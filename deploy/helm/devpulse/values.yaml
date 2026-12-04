@@ -18,8 +18,13 @@ service:
   port: 3000
 
 architecture:
+  # "kubernetes" (VPC self-hosted) | "cloudflare" (Workers edge)
+  runtime: kubernetes
   # "lean" = PostgreSQL 16 + TimescaleDB | "scale" = PostgreSQL 16 + ClickHouse
   mode: lean
+  s3Endpoint: "http://minio.storage.svc.cluster.local:9000"
+  redisUrl: "redis://redis.cache.svc.cluster.local:6379"
+  clickhouseUrl: "http://clickhouse.analytics.svc.cluster.local:8123"
 
 database:
   postgres:

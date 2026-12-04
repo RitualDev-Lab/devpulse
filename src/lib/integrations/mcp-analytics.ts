@@ -3,9 +3,12 @@ export interface RawMcpCallRow {
   outcome: string;
   durationMs: number;
   createdAt: string;
+  traceId?: string | null;
   inputTokens?: number | null;
   outputTokens?: number | null;
   costUsd?: number | null;
+  costMicroUsd?: number | null;
+  attributedRevenueUsd?: number | null;
   model?: string | null;
 }
 
@@ -20,6 +23,7 @@ export interface AggregatedMcpToolMetric {
   p95DurationMs: number;
   estimatedTokens: number;
   estimatedCostUsd: number;
+  attributedRevenueUsd: number;
 }
 
 export function computePercentile(sortedAsc: number[], pct: number): number {
@@ -62,6 +66,8 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
   p95DurationMs: number;
   totalTokens: number;
   estimatedCostUsd: number;
+  attributedRevenueUsd: number;
+  linkedTraceIds: string[];
   daily: Record<string, { calls: number; errors: number; costUsd: number }>;
 } {
   const allDurations: number[] = [];
@@ -69,6 +75,8 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
   let errorCount = 0;
   let totalTokens = 0;
   let estimatedCostUsd = 0;
+  let attributedRevenueUsd = 0;
+  const linkedTraceSet = new Set<string>();
 
   const grouped = new Map<
     string,
@@ -79,6 +87,7 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
       durations: number[];
       tokens: number;
       costUsd: number;
+      revenueUsd: number;
     }
   >();
 
@@ -90,16 +99,26 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
 
     if (call.outcome === "denied") deniedCount++;
     if (call.outcome === "error") errorCount++;
+    if (call.traceId) linkedTraceSet.add(call.traceId);
+
+    const explicitCostUsd =
+      typeof call.costUsd === "number"
+        ? call.costUsd
+        : typeof call.costMicroUsd === "number" && call.costMicroUsd > 0
+        ? call.costMicroUsd / 1_000_000
+        : null;
 
     const usage = estimateMcpCallUsage({
       toolName: call.toolName,
       durationMs: dur,
       inputTokens: call.inputTokens,
       outputTokens: call.outputTokens,
-      costUsd: call.costUsd,
+      costUsd: explicitCostUsd,
     });
+    const revUsd = Math.max(0, Number(call.attributedRevenueUsd || 0));
     totalTokens += usage.tokens;
     estimatedCostUsd += usage.costUsd;
+    attributedRevenueUsd += revUsd;
 
     const existing = grouped.get(call.toolName) || {
       calls: 0,
@@ -108,6 +127,7 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
       durations: [],
       tokens: 0,
       costUsd: 0,
+      revenueUsd: 0,
     };
     existing.calls++;
     if (call.outcome === "denied") existing.denied++;
@@ -115,6 +135,7 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
     existing.durations.push(dur);
     existing.tokens += usage.tokens;
     existing.costUsd += usage.costUsd;
+    existing.revenueUsd += revUsd;
     grouped.set(call.toolName, existing);
 
     const day = (call.createdAt || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
@@ -141,6 +162,7 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
         p95DurationMs: computePercentile(sorted, 95),
         estimatedTokens: stat.tokens,
         estimatedCostUsd: Number(stat.costUsd.toFixed(4)),
+        attributedRevenueUsd: Number(stat.revenueUsd.toFixed(2)),
       };
     })
     .sort((a, b) => b.calls - a.calls);
@@ -157,6 +179,8 @@ export function aggregateMcpMetrics(calls: RawMcpCallRow[]): {
     p95DurationMs: computePercentile(allDurations, 95),
     totalTokens,
     estimatedCostUsd: Number(estimatedCostUsd.toFixed(4)),
+    attributedRevenueUsd: Number(attributedRevenueUsd.toFixed(2)),
+    linkedTraceIds: Array.from(linkedTraceSet).slice(0, 20),
     daily,
   };
 }

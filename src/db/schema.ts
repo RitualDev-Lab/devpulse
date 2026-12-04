@@ -248,6 +248,8 @@ export const pageviews = sqliteTable("pageviews", {
   visitorId: text("visitor_id"),
   /** Optional opaque session identifier, scoped by project and rotated by the client. */
   sessionId: text("session_id"),
+  /** W3C traceparent 32-hex trace identifier linking RUM -> OTLP -> Loki. */
+  traceId: text("trace_id"),
   createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
 
@@ -273,7 +275,8 @@ export const userCustomDomains = sqliteTable("user_custom_domains", {
 export const billingEvents = sqliteTable("billing_events", {
   id: text("id").primaryKey(),
   userId: text("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-  provider: text("provider", { enum: ["dodo", "stripe"] }).default("dodo").notNull(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+  provider: text("provider").default("dodo").notNull(), // 'dodo' | 'stripe' | 'paddle' | 'lemonsqueezy' | 'polar' | 'gumroad' | 'razorpay'
   externalEventId: text("external_event_id").notNull().unique(),
   eventType: text("event_type").notNull(),
   paymentId: text("payment_id"),
@@ -859,7 +862,55 @@ export const mcpToolCalls = sqliteTable("mcp_tool_calls", {
   toolName: text("tool_name").notNull(),
   outcome: text("outcome").notNull(), // 'allowed' | 'denied' | 'error'
   durationMs: integer("duration_ms").default(0).notNull(),
+  traceId: text("trace_id"),
+  model: text("model"),
+  inputTokens: integer("input_tokens").default(0).notNull(),
+  outputTokens: integer("output_tokens").default(0).notNull(),
+  costMicroUsd: integer("cost_micro_usd").default(0).notNull(),
+  attributedRevenueUsd: integer("attributed_revenue_usd").default(0).notNull(),
   createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+/**
+ * AgentShield-Sandboxed Auto-PR Fix Drafts (Human Approval Gate before Push/PR)
+ */
+export const aiAutofixDrafts = sqliteTable("ai_autofix_drafts", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  errorId: text("error_id").references(() => errorEvents.id, { onDelete: "cascade" }).notNull(),
+  branchName: text("branch_name").notNull(),
+  title: text("title").notNull(),
+  targetFile: text("target_file").notNull(),
+  unifiedDiff: text("unified_diff").notNull(),
+  sandboxStatus: text("sandbox_status", { enum: ["passed", "redacted", "blocked"] }).default("passed").notNull(),
+  redactionsCount: integer("redactions_count").default(0).notNull(),
+  approvalStatus: text("approval_status", { enum: ["pending_human_approval", "approved", "pushed", "rejected"] })
+    .default("pending_human_approval")
+    .notNull(),
+  approvedByUserId: text("approved_by_user_id"),
+  githubPrNumber: integer("github_pr_number"),
+  githubPrUrl: text("github_pr_url"),
+  traceId: text("trace_id"),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+  updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+/**
+ * B2B DB-per-Tenant Provisioning & Isolation Mapping
+ */
+export const tenantDatabases = sqliteTable("tenant_databases", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull().unique(),
+  isolationMode: text("isolation_mode", { enum: ["shared", "dedicated_turso", "postgres_rls"] })
+    .default("shared")
+    .notNull(),
+  tursoDatabaseName: text("turso_database_name"),
+  tursoDatabaseUrl: text("turso_database_url"),
+  tursoAuthTokenEncrypted: text("turso_auth_token_encrypted"),
+  tursoRegion: text("turso_region").default("iad"),
+  status: text("status", { enum: ["active", "provisioning", "disabled"] }).default("active").notNull(),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+  updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
 
 export const metricsHourly = sqliteTable("metrics_hourly", {

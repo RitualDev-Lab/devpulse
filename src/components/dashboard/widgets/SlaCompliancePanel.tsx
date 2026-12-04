@@ -66,6 +66,13 @@ export function SlaCompliancePanel({
     monitors: SlaMonitorRow[];
   } | null>(null);
   const [incidents, setIncidents] = useState<IncidentItem[]>([]);
+  const [sloData, setSloData] = useState<{
+    overallStatus: string;
+    errorBudgetRemainingPercent: number;
+    source: string;
+    windows: Record<string, { burnRate: number; errorRate: number; totalRequests: number; failedRequests: number }>;
+    alerts: Array<{ id: string; title: string; firing: boolean; severity: string; budgetConsumedPercent: number }>;
+  } | null>(null);
 
   // New incident form
   const [showForm, setShowForm] = useState(false);
@@ -87,13 +94,18 @@ export function SlaCompliancePanel({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(
-        `/api/v1/sla?projectId=${encodeURIComponent(projectId)}&month=${encodeURIComponent(month)}`
-      );
+      const [res, sloRes] = await Promise.all([
+        fetch(`/api/v1/sla?projectId=${encodeURIComponent(projectId)}&month=${encodeURIComponent(month)}`),
+        fetch(`/api/v1/slo?projectId=${encodeURIComponent(projectId)}&target=99.9`),
+      ]);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load SLA report");
       setReport(data.report || null);
       setIncidents(data.allIncidents || []);
+      if (sloRes.ok) {
+        const sj = await sloRes.json();
+        setSloData(sj.slo || null);
+      }
     } catch (e: any) {
       setErrorMsg(e.message || "Failed to load SLA data");
     } finally {
@@ -286,7 +298,7 @@ export function SlaCompliancePanel({
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-[11px] text-zinc-500">SLA Status</div>
+                <div className="text-[11px] text-zinc-400">SLA Status</div>
                 <div className="mt-1">
                   {report.overallCompliant === null ? (
                     <span className="inline-flex items-center text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-500/15 text-zinc-300 border border-zinc-500/30">
@@ -306,6 +318,38 @@ export function SlaCompliancePanel({
                 </div>
               </div>
             </div>
+
+            {sloData && (
+              <div className="p-3.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-white">
+                    SRE Multi-Window Burn Rate (99.9% SLO &bull; Budget Left: {sloData.errorBudgetRemainingPercent}% &bull; {sloData.source})
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      sloData.overallStatus === "burning"
+                        ? "bg-red-500/20 text-red-300 border border-red-500/40"
+                        : sloData.overallStatus === "warning"
+                        ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                        : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                    }`}
+                  >
+                    {sloData.overallStatus}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] font-mono">
+                  {(["5m", "30m", "1h", "6h", "3d"] as const).map((win) => {
+                    const w = sloData.windows[win];
+                    return (
+                      <div key={win} className="p-2 rounded-lg bg-zinc-900 border border-zinc-800">
+                        <div className="text-zinc-400">{win} burn</div>
+                        <div className="text-white font-bold">{w?.burnRate ?? 0}x</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Per-monitor SLA Table */}
             {report.monitors.length > 0 && (

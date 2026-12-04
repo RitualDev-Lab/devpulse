@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { mcpToolCalls, projects } from "@/db/schema";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { getCurrentUser } from "@/lib/auth";
@@ -9,6 +10,7 @@ import { recordAuditEvent } from "@/lib/security/audit";
 import { DEVPULSE_MCP_TOOLS, parseMcpToolAllowlist } from "@/lib/integrations/mcp-policy";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { aggregateMcpMetrics } from "@/lib/integrations/mcp-analytics";
+import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
@@ -42,8 +44,20 @@ export async function GET(req: NextRequest) {
     if (!authorizedProjectId) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
     const cutoff = new Date(Date.now() - 30 * 86400_000).toISOString().replace("T", " ").slice(0, 19);
+    await ensurePhase4Schema();
     const [calls, project] = await Promise.all([
-      db.select({ toolName: mcpToolCalls.toolName, outcome: mcpToolCalls.outcome, durationMs: mcpToolCalls.durationMs, createdAt: mcpToolCalls.createdAt })
+      db.select({
+        toolName: mcpToolCalls.toolName,
+        outcome: mcpToolCalls.outcome,
+        durationMs: mcpToolCalls.durationMs,
+        traceId: mcpToolCalls.traceId,
+        inputTokens: mcpToolCalls.inputTokens,
+        outputTokens: mcpToolCalls.outputTokens,
+        costMicroUsd: mcpToolCalls.costMicroUsd,
+        attributedRevenueUsd: mcpToolCalls.attributedRevenueUsd,
+        model: mcpToolCalls.model,
+        createdAt: mcpToolCalls.createdAt,
+      })
         .from(mcpToolCalls)
         .where(and(eq(mcpToolCalls.projectId, authorizedProjectId), gte(mcpToolCalls.createdAt, cutoff)))
         .orderBy(desc(mcpToolCalls.createdAt))
@@ -62,6 +76,8 @@ export async function GET(req: NextRequest) {
       p95DurationMs: agg.p95DurationMs,
       totalTokens: agg.totalTokens,
       estimatedCostUsd: agg.estimatedCostUsd,
+      attributedRevenueUsd: agg.attributedRevenueUsd,
+      linkedTraceIds: agg.linkedTraceIds,
       truncated: calls.length === 5000,
       policy: { mode: allowlist === null ? "all_allowed" : "allowlist", allowedTools: allowlist ?? [...DEVPULSE_MCP_TOOLS] },
       tools: agg.tools,
@@ -134,10 +150,29 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "complete") {
+      await ensurePhase4Schema();
       const outcome = body.outcome === "error" ? "error" : "allowed";
       const durationMs = Math.max(0, Math.min(120_000, Math.floor(Number(body.durationMs) || 0)));
+      const traceId = extractTraceIdFromHeadersOrBody(req.headers, body);
+      const inputTokens = Math.max(0, Math.floor(Number(body.inputTokens) || 0));
+      const outputTokens = Math.max(0, Math.floor(Number(body.outputTokens) || 0));
+      const costMicroUsd = Math.max(0, Math.floor(Number(body.costMicroUsd) || 0));
+      const attributedRevenueUsd = Math.max(0, Math.floor(Number(body.attributedRevenueUsd) || 0));
+      const model = typeof body.model === "string" ? body.model.slice(0, 64) : null;
       const id = `mcp_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`;
-      await db.insert(mcpToolCalls).values({ id, projectId: verified.id, toolName, outcome, durationMs });
+      await db.insert(mcpToolCalls).values({
+        id,
+        projectId: verified.id,
+        toolName,
+        outcome,
+        durationMs,
+        traceId,
+        model,
+        inputTokens,
+        outputTokens,
+        costMicroUsd,
+        attributedRevenueUsd,
+      });
       await recordAuditEvent({
         userId: project.userId,
         actorUsername: "devpulse-mcp-client",

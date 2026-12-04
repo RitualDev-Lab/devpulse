@@ -209,6 +209,24 @@ export const REGISTRY_ECOSYSTEMS: Array<{
     placeholder: "Enter Julia package (e.g. DataFrames, Plots, Flux)...",
     buildUrl: (n) => `https://juliahub.com/ui/Packages/General/${encodeURIComponent(n)}`,
   },
+  { id: "cocoapods", label: "CocoaPods", field: null, placeholder: "CocoaPod name (e.g. Alamofire)...", buildUrl: (n) => `https://cocoapods.org/pods/${encodeURIComponent(n)}` },
+  { id: "carthage", label: "Carthage", field: null, placeholder: "GitHub owner/repo (e.g. Carthage/Carthage)...", buildUrl: (n) => `https://github.com/${n}/releases` },
+  { id: "clojars", label: "Clojars", field: null, placeholder: "Search Clojars (e.g. ring/ring-core)...", buildUrl: (n) => `https://clojars.org/${n}` },
+  { id: "opam", label: "OPAM", field: null, placeholder: "OCaml package (e.g. lwt, dune)...", buildUrl: (n) => `https://opam.ocaml.org/packages/${encodeURIComponent(n)}/` },
+  { id: "bazel", label: "Bazel Central", field: null, placeholder: "Bazel module (e.g. rules_go, abseil-cpp)...", buildUrl: (n) => `https://registry.bazel.build/modules/${encodeURIComponent(n)}` },
+  { id: "gradle", label: "Gradle", field: null, placeholder: "Artifact group:name or plugin...", buildUrl: (n) => `https://plugins.gradle.org/search?term=${encodeURIComponent(n)}` },
+  { id: "ghcr", label: "GHCR", field: null, placeholder: "ghcr.io owner/image (e.g. ritualdev-lab/devpulse)...", buildUrl: (n) => `https://ghcr.io/${n}` },
+  { id: "ecr", label: "AWS ECR", field: null, placeholder: "Public ECR repo (e.g. docker/library/nginx)...", buildUrl: (n) => `https://gallery.ecr.aws/${n}` },
+  { id: "gar", label: "Google GAR", field: null, placeholder: "us-docker.pkg.dev/project/repo/img...", buildUrl: (n) => `https://${n}` },
+  { id: "quay", label: "Quay.io", field: null, placeholder: "Quay namespace/repo (e.g. prometheus/prometheus)...", buildUrl: (n) => `https://quay.io/repository/${n}` },
+  { id: "apt", label: "APT (Debian)", field: null, placeholder: "Debian package (e.g. curl, nginx)...", buildUrl: (n) => `https://tracker.debian.org/pkg/${encodeURIComponent(n)}` },
+  { id: "rpm", label: "RPM (Fedora)", field: null, placeholder: "Fedora SRPM (e.g. systemd, podman)...", buildUrl: (n) => `https://repology.org/project/${encodeURIComponent(n.toLowerCase())}/versions` },
+  { id: "aur", label: "Arch AUR", field: null, placeholder: "Search Arch AUR (e.g. yay, paru)...", buildUrl: (n) => `https://aur.archlinux.org/packages/${encodeURIComponent(n)}` },
+  { id: "apk", label: "Alpine APK", field: null, placeholder: "Alpine package (e.g. musl, caddy)...", buildUrl: (n) => `https://pkgs.alpinelinux.org/packages?name=${encodeURIComponent(n)}` },
+  { id: "winget", label: "Winget", field: null, placeholder: "WinGet package id (e.g. git)...", buildUrl: (n) => `https://winstall.app/apps/${encodeURIComponent(n)}` },
+  { id: "nix", label: "Nixpkgs", field: null, placeholder: "Nix attribute (e.g. ripgrep, neovim)...", buildUrl: (n) => `https://search.nixos.org/packages?query=${encodeURIComponent(n)}` },
+  { id: "huggingface", label: "Hugging Face", field: null, placeholder: "Search Hugging Face models (e.g. meta-llama, whisper)...", buildUrl: (n) => `https://huggingface.co/${n}` },
+  { id: "bioconductor", label: "Bioconductor", field: null, placeholder: "Bioc R package (e.g. DESeq2, GenomicRanges)...", buildUrl: (n) => `https://bioconductor.org/packages/${encodeURIComponent(n)}/` },
 ];
 
 interface PackageSearchPickerProps {
@@ -224,13 +242,15 @@ interface PackageSearchPickerProps {
   onlyPrimaryFields?: boolean;
 }
 
-type EcosystemCategory = "all" | "popular" | "backend" | "mobile" | "data";
+type EcosystemCategory = "all" | "popular" | "backend" | "mobile" | "containers" | "os" | "data";
 
 const CATEGORY_MAP: Record<Exclude<EcosystemCategory, "all">, SearchableEcosystem[]> = {
   popular: ["npm", "pypi", "crates", "docker", "vscode", "mcp", "go"],
-  backend: ["nuget", "rubygems", "packagist", "jsr", "hex", "maven", "cpp"],
-  mobile: ["pubdev", "swift", "homebrew"],
-  data: ["anaconda", "cran", "hackage", "metacpan", "luarocks", "julia"],
+  backend: ["nuget", "rubygems", "packagist", "jsr", "hex", "maven", "cpp", "clojars", "opam"],
+  mobile: ["pubdev", "swift", "cocoapods", "carthage", "bazel", "gradle"],
+  containers: ["docker", "ghcr", "ecr", "gar", "quay"],
+  os: ["homebrew", "apt", "rpm", "aur", "apk", "winget", "nix"],
+  data: ["anaconda", "cran", "huggingface", "bioconductor", "hackage", "metacpan", "luarocks", "julia"],
 };
 
 export function PackageSearchPicker({
@@ -313,11 +333,13 @@ export function PackageSearchPicker({
         <div className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-zinc-800/80">
           {(
             [
-              ["all", "All (23)"],
+              ["all", "All (41)"],
               ["popular", "Popular"],
-              ["backend", "Backend & Systems"],
-              ["mobile", "Mobile & CLI"],
-              ["data", "Data & Specialty"],
+              ["backend", "Backend & Languages"],
+              ["mobile", "Mobile & Build"],
+              ["containers", "OCI Containers"],
+              ["os", "OS Packages"],
+              ["data", "ML, AI & Science"],
             ] as const
           ).map(([catId, label]) => (
             <button
