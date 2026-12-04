@@ -59,6 +59,8 @@ export function proxy(request: NextRequest) {
     pathname.startsWith("/portal") ||
     pathname.startsWith("/report") ||
     pathname.startsWith("/embed") ||
+    pathname.startsWith("/trust") ||
+    pathname.startsWith("/privacy") ||
     pathname === "/favicon.ico" ||
     /\.(svg|png|jpe?g|gif|webp|ico|css|js|map|txt|xml)$/i.test(pathname)
   ) {

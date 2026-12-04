@@ -90,6 +90,9 @@ export async function resolveProjectAccess(
 
   const normalizedHandle = user.githubUsername.toLowerCase();
   const normalizedEmail = user.email ? user.email.toLowerCase() : null;
+  // Never match organization invites against unverified/client-mutable handles or unconfirmed emails.
+  const canMatchPendingHandle = Boolean(user.hasVerifiedGitHubIdentity);
+  const canMatchPendingEmail = Boolean(normalizedEmail && user.hasVerifiedEmail !== false);
   const [membership] = await db
     .select()
     .from(organizationMembers)
@@ -100,8 +103,18 @@ export async function resolveProjectAccess(
           ? eq(organizationMembers.userId, user.id)
           : or(
               eq(organizationMembers.userId, user.id),
-              eq(organizationMembers.githubUsername, normalizedHandle),
-              normalizedEmail ? sql`lower(${organizationMembers.email}) = ${normalizedEmail}` : sql`0`
+              canMatchPendingHandle
+                ? and(
+                    eq(organizationMembers.status, "pending"),
+                    eq(organizationMembers.githubUsername, normalizedHandle)
+                  )
+                : sql`0`,
+              canMatchPendingEmail
+                ? and(
+                    eq(organizationMembers.status, "pending"),
+                    sql`lower(${organizationMembers.email}) = ${normalizedEmail}`
+                  )
+                : sql`0`
             )
       )
     )
@@ -198,6 +211,8 @@ export const listAccessibleProjects = cache(async function listAccessibleProject
 
   const normalizedHandle = user.githubUsername.toLowerCase();
   const normalizedEmail = user.email ? user.email.toLowerCase() : null;
+  const canMatchPendingHandle = Boolean(user.hasVerifiedGitHubIdentity);
+  const canMatchPendingEmail = Boolean(normalizedEmail && user.hasVerifiedEmail !== false);
 
   const [memberships, ownedOrgs] = await Promise.all([
     db
@@ -210,8 +225,18 @@ export const listAccessibleProjects = cache(async function listAccessibleProject
       .where(
         or(
           eq(organizationMembers.userId, user.id),
-          eq(organizationMembers.githubUsername, normalizedHandle),
-          normalizedEmail ? sql`lower(${organizationMembers.email}) = ${normalizedEmail}` : sql`0`
+          canMatchPendingHandle
+            ? and(
+                eq(organizationMembers.status, "pending"),
+                eq(organizationMembers.githubUsername, normalizedHandle)
+              )
+            : sql`0`,
+          canMatchPendingEmail
+            ? and(
+                eq(organizationMembers.status, "pending"),
+                sql`lower(${organizationMembers.email}) = ${normalizedEmail}`
+              )
+            : sql`0`
         )
       ),
     db

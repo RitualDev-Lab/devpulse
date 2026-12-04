@@ -162,16 +162,29 @@ async function upsertSnapshot(projectId: string, key: SnapshotKey, payload: unkn
     .catch(() => {});
 }
 
+export interface EphemeralConnectorSecrets {
+  githubToken?: string | null;
+  npmToken?: string | null;
+  dockerToken?: string | null;
+  stripeKey?: string | null;
+  dodoKey?: string | null;
+}
+
 /**
  * Fetches upstream provider stats in parallel and persists them into `project_snapshots`.
  * Used by `/api/cron/sync` and background client refresh (`/api/v1/projects/snapshots`).
  */
 export async function refreshProjectSnapshots(
   projectRow: typeof projects.$inferSelect,
-  options?: { userIdForOAuth?: string | null; keys?: SnapshotKey[] }
+  options?: {
+    userIdForOAuth?: string | null;
+    keys?: SnapshotKey[];
+    ephemeralSecrets?: EphemeralConnectorSecrets;
+  }
 ): Promise<ProjectSnapshotBundle> {
   const only = options?.keys ? new Set(options.keys) : null;
   const want = (k: SnapshotKey) => !only || only.has(k);
+  const eph = options?.ephemeralSecrets;
 
   const [
     userGhToken,
@@ -181,13 +194,29 @@ export async function refreshProjectSnapshots(
     decryptedDodoKey,
     rawConnectors,
   ] = await Promise.all([
-    want("github") && (options?.userIdForOAuth || projectRow.userId)
+    want("github") && !eph?.githubToken && (options?.userIdForOAuth || projectRow.userId)
       ? getUserGitHubAccessToken(options?.userIdForOAuth || projectRow.userId).catch(() => null)
       : Promise.resolve(null),
-    want("github") ? decryptSecret(projectRow.githubTokenEncrypted).catch(() => null) : Promise.resolve(null),
-    want("npm") ? decryptSecret(projectRow.npmTokenEncrypted).catch(() => null) : Promise.resolve(null),
-    want("revenue") ? decryptSecret(projectRow.stripeApiKey).catch(() => null) : Promise.resolve(null),
-    want("revenue") ? decryptSecret(projectRow.dodoPaymentsApiKey).catch(() => null) : Promise.resolve(null),
+    want("github")
+      ? eph?.githubToken?.trim()
+        ? Promise.resolve(eph.githubToken.trim())
+        : decryptSecret(projectRow.githubTokenEncrypted).catch(() => null)
+      : Promise.resolve(null),
+    want("npm")
+      ? eph?.npmToken?.trim()
+        ? Promise.resolve(eph.npmToken.trim())
+        : decryptSecret(projectRow.npmTokenEncrypted).catch(() => null)
+      : Promise.resolve(null),
+    want("revenue")
+      ? eph?.stripeKey?.trim()
+        ? Promise.resolve(eph.stripeKey.trim())
+        : decryptSecret(projectRow.stripeApiKey).catch(() => null)
+      : Promise.resolve(null),
+    want("revenue")
+      ? eph?.dodoKey?.trim()
+        ? Promise.resolve(eph.dodoKey.trim())
+        : decryptSecret(projectRow.dodoPaymentsApiKey).catch(() => null)
+      : Promise.resolve(null),
     want("revenue") || want("docker") || want("package_connectors") || want("github")
       ? db
           .select()
@@ -217,6 +246,7 @@ export async function refreshProjectSnapshots(
       : Promise.resolve([]),
     (() => {
       if (!want("docker")) return Promise.resolve(null);
+      if (eph?.dockerToken?.trim()) return Promise.resolve(eph.dockerToken.trim());
       const dConn = rawConnectors.find(
         (c) => c.category === "package" && c.provider === "docker" && c.credentialsEncrypted
       );
@@ -226,6 +256,7 @@ export async function refreshProjectSnapshots(
     })(),
     (() => {
       if (!want("github")) return Promise.resolve(null);
+      if (eph?.githubToken?.trim()) return Promise.resolve(eph.githubToken.trim());
       const gitConn = rawConnectors.find((c) => c.category === "git" && c.credentialsEncrypted);
       return gitConn
         ? decryptSecret(gitConn.credentialsEncrypted).catch(() => null)
@@ -724,6 +755,7 @@ export async function syncEcosystemWidgetsAndSnapshots(params: {
   userIdForOAuth?: string | null;
   changedFields?: Array<(typeof ECOSYSTEM_WIDGET_DEFS)[number]["field"]>;
   skipWidgetCreation?: boolean;
+  ephemeralSecrets?: EphemeralConnectorSecrets;
 }): Promise<void> {
   const [updatedProject] = await db
     .select()
@@ -794,6 +826,7 @@ export async function syncEcosystemWidgetsAndSnapshots(params: {
     await refreshProjectSnapshots(updatedProject, {
       userIdForOAuth: params.userIdForOAuth || updatedProject.userId,
       keys: keysToRefresh,
+      ephemeralSecrets: params.ephemeralSecrets,
     }).catch(() => {});
   }
 }

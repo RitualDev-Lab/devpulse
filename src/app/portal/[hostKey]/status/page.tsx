@@ -137,6 +137,9 @@ export default async function PortalStatusHistoryPage(props: {
         <StatusSubscribeWidget
           projectId={project?.id}
           projectSlug={project?.slug}
+          turnstileSiteKey={
+            process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "0x4AAAAAAGRcrYre1ndzSEjF"
+          }
           rssHref={`/portal/${encodeURIComponent(hostKey)}/status/rss.xml${
             project ? `?project=${encodeURIComponent(project.slug)}` : ""
           }`}

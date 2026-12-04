@@ -3,10 +3,11 @@ import { db } from "@/db";
 import { errorEvents, structuredLogs } from "@/db/schema";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { recordAuditEvent } from "@/lib/security/audit";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { scrubTelemetryValue } from "@/lib/security/ingest-scrub";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { devpulseMetrics, extractOrCreateRequestId } from "@/lib/telemetry/otel";
+import { readBoundedRequestText } from "@/lib/validation/event-ingest";
 
 export const dynamic = "force-dynamic";
 
@@ -46,11 +47,23 @@ export async function POST(req: NextRequest) {
     limit: 300,
     windowSeconds: 60,
   });
+  const rlHeaders = buildRateLimitHeaders(rl);
   if (!rl.allowed) {
     return corsJsonResponse(
       { error: "Rate limit exceeded" },
       429,
-      { "X-Request-Id": requestId }
+      { "X-Request-Id": requestId, ...rlHeaders }
+    );
+  }
+
+  const bounded = await readBoundedRequestText(req, 1024 * 1024, {
+    maxCompressedBytes: 512 * 1024,
+  });
+  if (!bounded.ok) {
+    return corsJsonResponse(
+      { error: bounded.error },
+      bounded.status,
+      { "X-Request-Id": requestId, ...rlHeaders }
     );
   }
 
@@ -59,14 +72,20 @@ export async function POST(req: NextRequest) {
     return corsJsonResponse(
       { error: "Invalid telemetry key" },
       403,
-      { "X-Request-Id": requestId }
+      { "X-Request-Id": requestId, ...rlHeaders }
     );
   }
 
-  const body = (await req.json().catch(() => null)) as
-    | { events?: UnifiedSecurityEventInput[] }
-    | UnifiedSecurityEventInput
-    | null;
+  let body: { events?: UnifiedSecurityEventInput[] } | UnifiedSecurityEventInput | null = null;
+  try {
+    body = bounded.text ? JSON.parse(bounded.text) : null;
+  } catch {
+    return corsJsonResponse(
+      { error: "Invalid JSON payload" },
+      400,
+      { "X-Request-Id": requestId, ...rlHeaders }
+    );
+  }
   const rawEvents = Array.isArray((body as { events?: UnifiedSecurityEventInput[] })?.events)
     ? (body as { events: UnifiedSecurityEventInput[] }).events
     : body && "source" in body
@@ -144,6 +163,6 @@ export async function POST(req: NextRequest) {
   return corsJsonResponse(
     { accepted, projectId: project.id, requestId },
     202,
-    { "X-Request-Id": requestId }
+    { "X-Request-Id": requestId, ...rlHeaders }
   );
 }

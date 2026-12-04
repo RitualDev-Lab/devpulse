@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
 import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
 import { processOtlpTraces } from "@/lib/ingest/processors";
+import { readBoundedRequestText } from "@/lib/validation/event-ingest";
 import type { OtlpTracesQueueMessage } from "@/lib/ingest/types";
 
 export const dynamic = "force-dynamic";
@@ -45,10 +46,21 @@ export async function POST(req: NextRequest) {
       limit: 600,
       windowSeconds: 60,
     });
+    const rlHeaders = buildRateLimitHeaders(rl);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "OTLP trace rate limit exceeded", retryAfterSeconds: rl.retryAfterSeconds },
-        { status: 429, headers: CORS_HEADERS }
+        { status: 429, headers: { ...CORS_HEADERS, ...rlHeaders } }
+      );
+    }
+
+    const bounded = await readBoundedRequestText(req, 2 * 1024 * 1024, {
+      maxCompressedBytes: 512 * 1024,
+    });
+    if (!bounded.ok) {
+      return NextResponse.json(
+        { error: bounded.error },
+        { status: bounded.status, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 
@@ -56,17 +68,17 @@ export async function POST(req: NextRequest) {
     if (!project) {
       return NextResponse.json(
         { error: "Invalid or revoked telemetry API key" },
-        { status: 403, headers: CORS_HEADERS }
+        { status: 403, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 
     let body: unknown;
     try {
-      body = await req.json();
+      body = bounded.text ? JSON.parse(bounded.text) : {};
     } catch {
       return NextResponse.json(
         { error: "Invalid OTLP JSON payload" },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 
@@ -74,7 +86,7 @@ export async function POST(req: NextRequest) {
     if (traces.length === 0) {
       return NextResponse.json(
         { partialSuccess: { rejectedSpans: 0 } },
-        { status: 200, headers: CORS_HEADERS }
+        { status: 200, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 
@@ -106,7 +118,7 @@ export async function POST(req: NextRequest) {
       await cfEnv.DEVPULSE_INGEST_QUEUE.send(queueMsg, { contentType: "json" });
       return NextResponse.json(
         { partialSuccess: { rejectedSpans: 0 }, queued: true, queuedTraces: queueMsg.traces.length },
-        { status: 202, headers: CORS_HEADERS }
+        { status: 202, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 
@@ -117,7 +129,7 @@ export async function POST(req: NextRequest) {
         ingestedTraces: res.tracesCount,
         ingestedSpans: res.spansStored,
       },
-      { status: 200, headers: CORS_HEADERS }
+      { status: 200, headers: { ...CORS_HEADERS, ...rlHeaders } }
     );
   } catch (err) {
     console.error("POST /api/v1/ingest/otlp/traces error:", err);

@@ -1,0 +1,76 @@
+import type { Metadata } from "next";
+import { SUBPROCESSORS, TrustShell } from "@/components/legal/TrustShell";
+
+export const metadata: Metadata = {
+  title: "Trust Center & Subprocessor DPA Addendum | DevPulse",
+  description:
+    "DevPulse Cloud Trust Portal, Data Processing Addendum (DPA), tenant isolation controls, and legal separation from RitualDev local-only SIG-01 CLI tools.",
+};
+
+export default function TrustPage() {
+  return (
+    <TrustShell
+      activeTab="trust"
+      title="DevPulse Cloud Trust Center & DPA Addendum"
+      subtitle="Clear architectural and legal separation between DevPulse Cloud (managed observability & telemetry SaaS) and RitualDev Lab's local-only SIG-01 developer security CLIs."
+    >
+      <section className="p-5 rounded-2xl bg-amber-950/20 border border-amber-700/40 space-y-2">
+        <h2 className="text-sm font-bold text-amber-200">
+          1. Scope Separation: DevPulse Cloud vs. Local-Only SIG-01 CLI Tools
+        </h2>
+        <p className="text-xs text-zinc-300 leading-relaxed">
+          RitualDev&apos;s local CLI packages (e.g., local static analyzers that operate strictly inside your workstation or
+          CI runner without uploading repository contents) follow our <strong>SIG-01 Zero-Data-Ingestion</strong> posture.{" "}
+          <strong>DevPulse Cloud</strong> is an explicit opt-in hosted telemetry platform that processes crash traces,
+          OTLP spans, structured logs, anonymized RUM analytics, public GitHub/package metadata, and billing events solely
+          for projects you configure on Cloudflare, Turso, Supabase Auth, and Dodo Payments.
+        </p>
+      </section>
+
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+          <h3 className="text-sm font-bold text-white">Tenant &amp; Secret Isolation</h3>
+          <ul className="text-xs text-zinc-400 space-y-1.5 list-disc pl-4">
+            <li>Mandatory application-layer `withTenant` scope guards on shared Turso queries and mutations.</li>
+            <li>Optional Zero-Storage / Ephemeral BYOK mode: supply npm/GitHub/payment keys per sync in memory without persisting to Turso.</li>
+            <li>AES-256-GCM envelope encryption (`SECRET_ENCRYPTION_KEY`) for stored credentials and project secrets.</li>
+            <li>Customer-owned S3/R2 bucket support (BYOS) for enterprise artifact retention control.</li>
+          </ul>
+        </div>
+        <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+          <h3 className="text-sm font-bold text-white">Edge, Network &amp; Identity Controls</h3>
+          <ul className="text-xs text-zinc-400 space-y-1.5 list-disc pl-4">
+            <li>Bounded decompression &amp; chunked payload caps across crash, OTLP, Sentry, and Loki ingestion routes.</li>
+            <li>DNS-pinning SSRF egress filter blocking RFC 1918, loopback, and cloud metadata IPs on webhooks &amp; monitors.</li>
+            <li>OAuth identity extraction from verified provider identities (`app_metadata` / `identities`), never client-writable `user_metadata`.</li>
+            <li>Enforced nonce-based CSP, tamper-evident HMAC audit chains, and SCIM v2 + SAML 2.0 session scoping.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-sm font-bold text-white">2. Authorized Subprocessors (Summary)</h2>
+        <div className="overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-900/70">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-zinc-900 text-zinc-400 border-b border-zinc-800">
+              <tr>
+                <th className="py-3 px-4 font-semibold">Subprocessor</th>
+                <th className="py-3 px-4 font-semibold">Processing Role</th>
+                <th className="py-3 px-4 font-semibold">Region</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/80 text-zinc-300">
+              {SUBPROCESSORS.map((s) => (
+                <tr key={s.name}>
+                  <td className="py-3 px-4 font-semibold text-white">{s.name}</td>
+                  <td className="py-3 px-4">{s.role}</td>
+                  <td className="py-3 px-4 text-zinc-400">{s.region}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </TrustShell>
+  );
+}

@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import { desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { errorEvents } from "@/db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
-import { resolveProjectAccess } from "@/lib/security/rbac";
 import { analyzeCrashWithGemini } from "@/lib/ai/crash-analyzer";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { resolveUserStorageContext } from "@/lib/storage/quota";
 import { getR2ObjectText } from "@/lib/storage/r2";
 import { isValidProjectR2ObjectKey } from "@/lib/security/ssrf";
+import {
+  resolveTenantContext,
+  tenantErrorResponse,
+  withTenant,
+} from "@/lib/security/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -27,30 +31,28 @@ export async function POST(req: NextRequest) {
     const errorId = body.errorId ? String(body.errorId) : null;
     const geminiApiKey = body.geminiApiKey ? String(body.geminiApiKey).trim() : null;
 
-    if (!projectId) {
-      return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
-    }
+    const resolved = await resolveTenantContext(req, {
+      explicitProjectId: projectId,
+      requireWrite: true,
+      allowDemo: false,
+    });
+    if (!resolved.ok) return resolved.response;
 
-    const access = await resolveProjectAccess(projectId, user);
-    if (!access || !access.canWrite) {
-      return NextResponse.json(
-        { error: "Forbidden: Developer, Admin, or Owner permissions required." },
-        { status: 403 }
-      );
-    }
+    return await withTenant(resolved.tenant, async ({ tenant: access, projectWhere, assertOwned }) => {
+      const targets = errorId
+        ? await db
+            .select()
+            .from(errorEvents)
+            .where(projectWhere(errorEvents.projectId, eq(errorEvents.id, errorId)))
+            .limit(1)
+        : await db
+            .select()
+            .from(errorEvents)
+            .where(projectWhere(errorEvents.projectId, isNull(errorEvents.aiRootCause)))
+            .orderBy(desc(errorEvents.createdAt))
+            .limit(8);
 
-    const targets = errorId
-      ? await db
-          .select()
-          .from(errorEvents)
-          .where(and(eq(errorEvents.id, errorId), eq(errorEvents.projectId, projectId)))
-          .limit(1)
-      : await db
-          .select()
-          .from(errorEvents)
-          .where(and(eq(errorEvents.projectId, projectId), isNull(errorEvents.aiRootCause)))
-          .orderBy(desc(errorEvents.createdAt))
-          .limit(8);
+      for (const t of targets) assertOwned(t);
 
     if (targets.length === 0) {
       return NextResponse.json({ success: true, analyzed: 0, results: [] });
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest) {
         errorName: errorEvents.errorName,
       })
       .from(errorEvents)
-      .where(and(eq(errorEvents.projectId, projectId), eq(errorEvents.status, "resolved")))
+      .where(projectWhere(errorEvents.projectId, eq(errorEvents.status, "resolved")))
       .limit(200);
 
     const resolvedGroupKeys = new Set(
@@ -121,7 +123,7 @@ export async function POST(req: NextRequest) {
           aiCodeSnippet: analysis.aiCodeSnippet,
           isRegression,
         })
-        .where(eq(errorEvents.id, err.id));
+        .where(projectWhere(errorEvents.projectId, eq(errorEvents.id, err.id)));
 
       results.push({ errorId: err.id, analysis, isRegression, r2Hydrated });
     }
@@ -147,7 +149,10 @@ export async function POST(req: NextRequest) {
       analyzed: results.length,
       results,
     });
+    });
   } catch (err) {
+    const tErr = tenantErrorResponse(err);
+    if (tErr) return tErr;
     console.error("POST /api/v1/crashes/analyze error:", err);
     return NextResponse.json({ error: "AI crash analysis failed" }, { status: 500 });
   }

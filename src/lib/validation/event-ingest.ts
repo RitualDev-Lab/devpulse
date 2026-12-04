@@ -140,39 +140,19 @@ export function validateEventIngestPayload(
   };
 }
 
-/**
- * Streams a Request body up to `maxBytes` and cancels reading immediately when exceeded,
- * preventing unbounded memory buffering on chunked requests without Content-Length.
- */
-export async function readBoundedRequestText(
-  req: Pick<Request, "headers" | "body" | "text">,
-  maxBytes: number
-): Promise<{ ok: true; text: string } | { ok: false; status: 413; error: string }> {
-  const clHeader = req.headers.get("content-length");
-  if (clHeader) {
-    const declared = Number(clHeader);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      return {
-        ok: false,
-        status: 413,
-        error: `Payload exceeds maximum allowed size (${maxBytes} bytes). Upload oversized logs via /api/v1/storage/presign.`,
-      };
-    }
+class PayloadSizeLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PayloadSizeLimitError";
   }
+}
 
-  if (!req.body) {
-    const text = await req.text();
-    if (new TextEncoder().encode(text).byteLength > maxBytes) {
-      return {
-        ok: false,
-        status: 413,
-        error: `Payload exceeds maximum allowed size (${maxBytes} bytes).`,
-      };
-    }
-    return { ok: true, text };
-  }
-
-  const reader = req.body.getReader();
+async function readBoundedStreamBytes(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  label: string
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
 
@@ -184,11 +164,9 @@ export async function readBoundedRequestText(
         total += value.byteLength;
         if (total > maxBytes) {
           await reader.cancel().catch(() => {});
-          return {
-            ok: false,
-            status: 413,
-            error: `Payload exceeds maximum allowed size (${maxBytes} bytes).`,
-          };
+          throw new PayloadSizeLimitError(
+            `${label} exceeds maximum allowed size (${maxBytes} bytes). Upload oversized payloads via /api/v1/storage/presign.`
+          );
         }
         chunks.push(value);
       }
@@ -203,8 +181,106 @@ export async function readBoundedRequestText(
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return merged;
+}
 
-  return { ok: true, text: new TextDecoder().decode(merged) };
+/**
+ * Streams a Request body up to `maxBytes` (with bounded gzip/deflate decompression)
+ * and cancels reading immediately when either compressed or uncompressed bytes exceed limits,
+ * preventing OOM decompression bombs and unbounded chunked request buffering.
+ */
+export async function readBoundedRequestText(
+  req: Pick<Request, "headers" | "body" | "text">,
+  maxBytes: number,
+  options?: { maxCompressedBytes?: number }
+): Promise<{ ok: true; text: string } | { ok: false; status: 400 | 413 | 415; error: string }> {
+  const maxCompressedBytes = Math.min(options?.maxCompressedBytes ?? maxBytes, maxBytes);
+  const clHeader = req.headers.get("content-length");
+  if (clHeader) {
+    const declared = Number(clHeader);
+    if (Number.isFinite(declared) && declared > maxCompressedBytes) {
+      return {
+        ok: false,
+        status: 413,
+        error: `Payload exceeds maximum allowed size (${maxCompressedBytes} bytes). Upload oversized logs via /api/v1/storage/presign.`,
+      };
+    }
+  }
+
+  const encoding = (req.headers.get("content-encoding") || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+
+  if (encoding && encoding !== "identity" && encoding !== "gzip" && encoding !== "deflate") {
+    return {
+      ok: false,
+      status: 415,
+      error: `Unsupported Content-Encoding '${encoding}'. Supported encodings: identity, gzip, deflate.`,
+    };
+  }
+
+  if (!req.body) {
+    const text = await req.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      return {
+        ok: false,
+        status: 413,
+        error: `Payload exceeds maximum allowed size (${maxBytes} bytes).`,
+      };
+    }
+    return { ok: true, text };
+  }
+
+  try {
+    let rawStream: ReadableStream<Uint8Array> = req.body;
+
+    // 1. Enforce wire-byte cap before feeding decompression streams
+    let wireRead = 0;
+    const wireLimited = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        wireRead += chunk.byteLength;
+        if (wireRead > maxCompressedBytes) {
+          controller.error(
+            new PayloadSizeLimitError(
+              `Compressed payload exceeds maximum allowed size (${maxCompressedBytes} bytes).`
+            )
+          );
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    });
+    rawStream = rawStream.pipeThrough(wireLimited);
+
+    // 2. Decompress safely if gzip/deflate, still enforcing `maxBytes` after decompression
+    if (encoding === "gzip" || encoding === "deflate") {
+      if (typeof DecompressionStream !== "function") {
+        return {
+          ok: false,
+          status: 415,
+          error: "Compressed request decoding is unavailable in this runtime.",
+        };
+      }
+      rawStream = rawStream.pipeThrough(new DecompressionStream(encoding));
+    }
+
+    const bytes = await readBoundedStreamBytes(
+      rawStream,
+      maxBytes,
+      encoding ? "Decompressed payload" : "Payload"
+    );
+    return { ok: true, text: new TextDecoder().decode(bytes) };
+  } catch (err) {
+    if (err instanceof PayloadSizeLimitError) {
+      return { ok: false, status: 413, error: err.message };
+    }
+    return {
+      ok: false,
+      status: 400,
+      error: "Malformed compressed or chunked request body.",
+    };
+  }
 }
 
 /**

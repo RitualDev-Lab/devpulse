@@ -99,6 +99,13 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const projectId = String(body.projectId || "");
     const action = String(body.action || "quick_connect");
+    const ephemeralMode = Boolean(body.ephemeralKeys === true || body.storeKeys === false);
+    const extractProvidedSecret = (val: unknown): string | null => {
+      if (typeof val !== "string") return null;
+      const trimmed = val.trim();
+      if (!trimmed || trimmed.startsWith("••")) return null;
+      return trimmed;
+    };
 
     if (!projectId) {
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
@@ -111,14 +118,15 @@ export async function POST(req: NextRequest) {
 
     if (action === "discover_github") {
       const repoInput = String(body.repo || "").trim();
-      const ownership = await verifyGitHubRepoOwnership(user, repoInput);
+      const oneShotGhToken = extractProvidedSecret(body.githubToken);
+      const ownership = await verifyGitHubRepoOwnership(user, repoInput, oneShotGhToken || undefined);
       if (!ownership.allowed) {
         return NextResponse.json(
           { error: ownership.reason || "You can only auto-discover GitHub repos you own or maintain." },
           { status: 403 }
         );
       }
-      const projToken = await decryptSecret(access.project.githubTokenEncrypted).catch(() => null);
+      const projToken = oneShotGhToken || (await decryptSecret(access.project.githubTokenEncrypted).catch(() => null));
       const token = projToken || ownership.token || (await getUserGitHubAccessToken(user.id).catch(() => null));
       const scanned = await scanGitHubRepository(ownership.githubRepo, token || undefined);
       return NextResponse.json({
@@ -127,6 +135,7 @@ export async function POST(req: NextRequest) {
         detectedEcosystems: scanned.detectedEcosystems,
         detectedConnectors: scanned.detectedConnectors || [],
         summary: scanned.summary,
+        ephemeralMode: Boolean(oneShotGhToken),
       });
     }
 
@@ -289,22 +298,34 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const rawNpmToken = extractProvidedSecret(body.npmToken);
+      const rawGithubToken = extractProvidedSecret(body.githubToken);
+      const rawDockerToken = extractProvidedSecret(body.dockerToken);
+      const ephemeralSecrets = {
+        ...(rawNpmToken ? { npmToken: rawNpmToken } : {}),
+        ...(rawGithubToken ? { githubToken: rawGithubToken } : {}),
+        ...(rawDockerToken ? { dockerToken: rawDockerToken } : {}),
+      };
+
       if (typeof body.npmToken === "string") {
         const t = body.npmToken.trim();
         if (!t) updateFields.npmTokenEncrypted = null;
-        else if (!t.startsWith("••")) updateFields.npmTokenEncrypted = await encryptSecret(t);
+        else if (!t.startsWith("••") && !ephemeralMode) updateFields.npmTokenEncrypted = await encryptSecret(t);
+        else if (ephemeralMode && rawNpmToken) detectedSummary.push("npm Token (Ephemeral — not stored)");
       }
 
       if (typeof body.githubToken === "string") {
         const t = body.githubToken.trim();
         if (!t) updateFields.githubTokenEncrypted = null;
-        else if (!t.startsWith("••")) updateFields.githubTokenEncrypted = await encryptSecret(t);
+        else if (!t.startsWith("••") && !ephemeralMode) updateFields.githubTokenEncrypted = await encryptSecret(t);
+        else if (ephemeralMode && rawGithubToken) detectedSummary.push("GitHub Token (Ephemeral — not stored)");
       }
 
-      if (typeof body.dockerToken === "string") {
-        const t = body.dockerToken.trim();
-        if (t && !t.startsWith("••")) {
-          const encDocker = await encryptSecret(t);
+      if (rawDockerToken) {
+        if (ephemeralMode) {
+          detectedSummary.push("Docker Hub PAT (Ephemeral — not stored)");
+        } else {
+          const encDocker = await encryptSecret(rawDockerToken);
           await db.insert(projectConnectors).values({
             id: `con_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
             projectId,
@@ -319,10 +340,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (body.npmOrg) {
-        const orgPkgs = await fetchNpmOrgPackages(
-          String(body.npmOrg),
-          typeof body.npmToken === "string" && !body.npmToken.startsWith("••") ? body.npmToken : null
-        );
+        const orgPkgs = await fetchNpmOrgPackages(String(body.npmOrg), rawNpmToken);
         if (orgPkgs.length > 0 && !updateFields.npmPackage && !access.project.npmPackage) {
           updateFields.npmPackage = orgPkgs[0];
           detectedSummary.push(`npm org discovered ${orgPkgs.length} package(s)`);
@@ -360,10 +378,13 @@ export async function POST(req: NextRequest) {
       const changedFields = ECOSYSTEM_WIDGET_DEFS
         .map((d) => d.field)
         .filter((f) => Object.prototype.hasOwnProperty.call(updateFields, f));
-      if (updateFields.npmTokenEncrypted !== undefined && !changedFields.includes("npmPackage")) {
+      if ((updateFields.npmTokenEncrypted !== undefined || rawNpmToken) && !changedFields.includes("npmPackage")) {
         changedFields.push("npmPackage");
       }
-      if (typeof body.dockerToken === "string" && body.dockerToken.trim() && !changedFields.includes("dockerImage")) {
+      if ((updateFields.githubTokenEncrypted !== undefined || rawGithubToken) && !changedFields.includes("githubRepo")) {
+        changedFields.push("githubRepo");
+      }
+      if (rawDockerToken && !changedFields.includes("dockerImage")) {
         changedFields.push("dockerImage");
       }
       if (changedFields.length > 0) {
@@ -371,18 +392,19 @@ export async function POST(req: NextRequest) {
           projectId,
           userIdForOAuth: user.id,
           changedFields,
+          ephemeralSecrets,
         });
       }
       if (parsedItems.some((item) => !item.field && normalizeRegistryProvider(item.kind) !== null)) {
         await refreshProjectSnapshots(
           { ...access.project, ...updateFields },
-          { userIdForOAuth: user.id, keys: ["package_connectors", "security"] }
+          { userIdForOAuth: user.id, keys: ["package_connectors", "security"], ephemeralSecrets }
         ).catch(() => {});
       }
       if (parsedItems.some((item) => normalizeGitProvider(item.kind) !== null && item.kind !== "github")) {
         await refreshProjectSnapshots(
           { ...access.project, ...updateFields },
-          { userIdForOAuth: user.id, keys: ["github"] }
+          { userIdForOAuth: user.id, keys: ["github"], ephemeralSecrets }
         ).catch(() => {});
       }
 
@@ -395,13 +417,19 @@ export async function POST(req: NextRequest) {
         resourceType: "project",
         resourceId: projectId,
         headers: req.headers,
-        metadata: { detectedSummary, preset: updateFields.stackPreset || access.project.stackPreset },
+        metadata: {
+          detectedSummary,
+          preset: updateFields.stackPreset || access.project.stackPreset,
+          ephemeralMode,
+        },
       });
 
       return NextResponse.json({
         success: true,
         detectedSummary,
         parsedItems,
+        ephemeralMode,
+        storedCredentials: !ephemeralMode && Boolean(rawNpmToken || rawGithubToken || rawDockerToken),
       });
     }
 
@@ -422,9 +450,9 @@ export async function POST(req: NextRequest) {
         }
       }
       const identifier = body.identifier ? String(body.identifier).trim().slice(0, 160) : null;
-      const rawSecret = body.apiKey ? String(body.apiKey).trim() : "";
+      const rawSecret = extractProvidedSecret(body.apiKey) || "";
 
-      const encrypted = rawSecret ? await encryptSecret(rawSecret) : null;
+      const encrypted = rawSecret && !ephemeralMode ? await encryptSecret(rawSecret) : null;
       let metadata: Record<string, any> = {};
 
       if (category === "analytics") {
@@ -552,7 +580,16 @@ export async function POST(req: NextRequest) {
         metadata: { category, provider, label },
       });
 
-      return NextResponse.json({ success: true, connectorId: id, metadata }, { status: 201 });
+      return NextResponse.json(
+        {
+          success: true,
+          connectorId: id,
+          metadata,
+          ephemeralMode,
+          storedCredentials: Boolean(encrypted),
+        },
+        { status: 201 }
+      );
     }
 
     if (action === "connect_git_provider") {
@@ -595,7 +632,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `Could not reach ${repoSlug} on ${gitProviderLabel(providerId, baseUrl)} — check the repo path or add an access token.` }, { status: 404 });
       }
 
-      const encryptedToken = rawToken ? await encryptSecret(rawToken) : null;
+      const encryptedToken = rawToken && !ephemeralMode ? await encryptSecret(rawToken) : null;
       await db.delete(projectConnectors).where(and(eq(projectConnectors.projectId, projectId), eq(projectConnectors.category, "git")));
       const connId = `con_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
       await db.insert(projectConnectors).values({
@@ -758,8 +795,8 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const rawSecret = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-      const encrypted = rawSecret ? await encryptSecret(rawSecret) : null;
+      const rawSecret = extractProvidedSecret(body.apiKey) || "";
+      const encrypted = rawSecret && !ephemeralMode ? await encryptSecret(rawSecret) : null;
       const id = `con_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
       await db.insert(projectConnectors).values({
@@ -777,6 +814,12 @@ export async function POST(req: NextRequest) {
       await refreshProjectSnapshots(access.project, {
         userIdForOAuth: user.id,
         keys: ["package_connectors", "security"],
+        ephemeralSecrets:
+          ephemeralMode && rawSecret && meta.id === "docker"
+            ? { dockerToken: rawSecret }
+            : ephemeralMode && rawSecret && meta.id === "npm"
+              ? { npmToken: rawSecret }
+              : undefined,
       }).catch(() => {});
 
       await recordAuditEvent({
@@ -788,11 +831,19 @@ export async function POST(req: NextRequest) {
         resourceType: "project_connector",
         resourceId: id,
         headers: req.headers,
-        metadata: { category: "package", provider: meta.id, identifier },
+        metadata: { category: "package", provider: meta.id, identifier, ephemeralMode },
       });
 
       return NextResponse.json(
-        { success: true, mode: "connector", connectorId: id, provider: meta.id, identifier },
+        {
+          success: true,
+          mode: "connector",
+          connectorId: id,
+          provider: meta.id,
+          identifier,
+          ephemeralMode,
+          storedCredentials: Boolean(encrypted),
+        },
         { status: 201 }
       );
     }

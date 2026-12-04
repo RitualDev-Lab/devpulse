@@ -6,7 +6,6 @@ import { alertIncidents, webhookDeliveries } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
 import {
   buildAndSaveIncidentPostmortem,
   computeIncidentSlaDeadlines,
@@ -15,6 +14,11 @@ import {
   type IncidentLifecycleState,
 } from "@/lib/incidents/engine";
 import { replayWebhookDelivery } from "@/lib/alerts/webhook";
+import {
+  resolveTenantContext,
+  tenantErrorResponse,
+  withTenant,
+} from "@/lib/security/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -27,52 +31,50 @@ const VALID_LIFECYCLE_STATES = new Set<IncidentLifecycleState>([
 
 export async function GET(req: NextRequest) {
   try {
-    const projectId = req.nextUrl.searchParams.get("projectId");
-    if (!projectId) {
-      return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
-    }
+    const resolved = await resolveTenantContext(req, { allowDemo: true });
+    if (!resolved.ok) return resolved.response;
 
-    if (!isPublicDemoProject(projectId)) {
-      const user = await getCurrentUser();
-      if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      const access = await resolveProjectAccess(projectId, user);
-      if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    return await withTenant(resolved.tenant, async ({ projectWhere, assertOwned }) => {
+      const [rawIncidents, deliveries] = await Promise.all([
+        db
+          .select()
+          .from(alertIncidents)
+          .where(projectWhere(alertIncidents.projectId))
+          .orderBy(desc(alertIncidents.createdAt))
+          .limit(40),
+        db
+          .select({
+            id: webhookDeliveries.id,
+            projectId: webhookDeliveries.projectId,
+            incidentId: webhookDeliveries.incidentId,
+            channel: webhookDeliveries.channel,
+            targetMasked: webhookDeliveries.targetMasked,
+            httpStatus: webhookDeliveries.httpStatus,
+            ok: webhookDeliveries.ok,
+            errorMessage: webhookDeliveries.errorMessage,
+            replayedFromId: webhookDeliveries.replayedFromId,
+            createdAt: webhookDeliveries.createdAt,
+          })
+          .from(webhookDeliveries)
+          .where(projectWhere(webhookDeliveries.projectId))
+          .orderBy(desc(webhookDeliveries.createdAt))
+          .limit(30),
+      ]);
 
-    const [rawIncidents, deliveries] = await Promise.all([
-      db
-        .select()
-        .from(alertIncidents)
-        .where(eq(alertIncidents.projectId, projectId))
-        .orderBy(desc(alertIncidents.createdAt))
-        .limit(40),
-      db
-        .select({
-          id: webhookDeliveries.id,
-          projectId: webhookDeliveries.projectId,
-          incidentId: webhookDeliveries.incidentId,
-          channel: webhookDeliveries.channel,
-          targetMasked: webhookDeliveries.targetMasked,
-          httpStatus: webhookDeliveries.httpStatus,
-          ok: webhookDeliveries.ok,
-          errorMessage: webhookDeliveries.errorMessage,
-          replayedFromId: webhookDeliveries.replayedFromId,
-          createdAt: webhookDeliveries.createdAt,
-        })
-        .from(webhookDeliveries)
-        .where(eq(webhookDeliveries.projectId, projectId))
-        .orderBy(desc(webhookDeliveries.createdAt))
-        .limit(30),
-    ]);
+      for (const inc of rawIncidents) assertOwned(inc);
+      for (const del of deliveries) assertOwned(del);
 
-    const nowMs = Date.now();
-    const incidents = rawIncidents.map((inc) => ({
-      ...inc,
-      sla: evaluateIncidentSlaStatus(inc, nowMs),
-    }));
+      const nowMs = Date.now();
+      const incidents = rawIncidents.map((inc) => ({
+        ...inc,
+        sla: evaluateIncidentSlaStatus(inc, nowMs),
+      }));
 
-    return NextResponse.json({ incidents, deliveries });
+      return NextResponse.json({ incidents, deliveries });
+    });
   } catch (err) {
+    const tErr = tenantErrorResponse(err);
+    if (tErr) return tErr;
     console.error("GET /api/v1/incidents error:", err);
     return NextResponse.json({ error: "Failed to load incidents" }, { status: 500 });
   }

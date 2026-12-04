@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { errorEvents, workspaces } from "@/db/schema";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { verifyTelemetryApiKey, hashApiKey } from "@/lib/security/api-keys";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { getMaxEventBytes, readBoundedRequestText, reserveAtomicEventQuotaSlot } from "@/lib/validation/event-ingest";
 import { extractSentryKeyFromHeaders, parseSentryEnvelope } from "@/lib/telemetry/sentry-envelope";
@@ -33,13 +33,14 @@ export async function POST(
     limit: 500,
     windowSeconds: 60,
   });
+  const rlHeaders = buildRateLimitHeaders(rl);
   if (!rl.allowed) {
-    return corsJsonResponse({ error: "Rate limit exceeded" }, 429);
+    return corsJsonResponse({ error: "Rate limit exceeded" }, 429, rlHeaders);
   }
 
   const bounded = await readBoundedRequestText(req, maxBytes);
   if (!bounded.ok) {
-    return corsJsonResponse({ error: bounded.error }, bounded.status);
+    return corsJsonResponse({ error: bounded.error }, bounded.status, rlHeaders);
   }
 
   const project = await verifyTelemetryApiKey(sentryKey);

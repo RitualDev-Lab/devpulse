@@ -704,6 +704,8 @@ export default async function HomePage() {
             <Link href="/dashboard" className="hover:text-white transition">Dashboard</Link>
             <Link href="/ossinsight-alternative" className="hover:text-white transition">OSSInsight Alt</Link>
             <Link href="/report/ritual-core" className="hover:text-white transition">Bug Portal</Link>
+            <Link href="/trust" className="hover:text-white transition">Trust &amp; DPA</Link>
+            <Link href="/privacy" className="hover:text-white transition">Privacy</Link>
             <a href="/openapi.json" className="hover:text-white transition">OpenAPI</a>
             <a href="/llms.txt" className="hover:text-white transition">llms.txt</a>
             <a href="https://github.com/RitualDev-Lab/devpulse" target="_blank" rel="noreferrer" className="hover:text-white transition">

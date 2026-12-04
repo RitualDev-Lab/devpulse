@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
 import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
 import { processLokiLogsBatch } from "@/lib/ingest/processors";
+import { readBoundedRequestText } from "@/lib/validation/event-ingest";
 import type { LokiLogsQueueMessage } from "@/lib/ingest/types";
 
 export const dynamic = "force-dynamic";
@@ -39,10 +40,21 @@ export async function POST(req: NextRequest) {
 
     const prefix = (await hashApiKey(rawKey)).slice(0, 16);
     const rl = await checkRateLimit({ key: `loki:${prefix}`, limit: 1200, windowSeconds: 60 });
+    const rlHeaders = buildRateLimitHeaders(rl);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Log rate limit exceeded" },
-        { status: 429, headers: CORS_HEADERS }
+        { status: 429, headers: { ...CORS_HEADERS, ...rlHeaders } }
+      );
+    }
+
+    const bounded = await readBoundedRequestText(req, 2 * 1024 * 1024, {
+      maxCompressedBytes: 512 * 1024,
+    });
+    if (!bounded.ok) {
+      return NextResponse.json(
+        { error: bounded.error },
+        { status: bounded.status, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 
@@ -50,14 +62,22 @@ export async function POST(req: NextRequest) {
     if (!project) {
       return NextResponse.json(
         { error: "Invalid telemetry API key" },
-        { status: 403, headers: CORS_HEADERS }
+        { status: 403, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 
-    const body = await req.json();
+    let body: unknown;
+    try {
+      body = bounded.text ? JSON.parse(bounded.text) : {};
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid Loki JSON payload" },
+        { status: 400, headers: { ...CORS_HEADERS, ...rlHeaders } }
+      );
+    }
     const entries = parseLokiOrStructuredLogs(body).slice(0, 200);
     if (entries.length === 0) {
-      return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+      return new NextResponse(null, { status: 204, headers: { ...CORS_HEADERS, ...rlHeaders } });
     }
 
     const cfEnv = getCloudflareEnv();
@@ -84,11 +104,11 @@ export async function POST(req: NextRequest) {
     const forceSync = req.nextUrl.searchParams.get("sync") === "1";
     if (cfEnv?.DEVPULSE_INGEST_QUEUE && !forceSync) {
       await cfEnv.DEVPULSE_INGEST_QUEUE.send(queueMsg, { contentType: "json" });
-      return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+      return new NextResponse(null, { status: 204, headers: { ...CORS_HEADERS, ...rlHeaders } });
     }
 
     await processLokiLogsBatch([queueMsg], cfEnv);
-    return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+    return new NextResponse(null, { status: 204, headers: { ...CORS_HEADERS, ...rlHeaders } });
   } catch (err) {
     console.error("POST /api/v1/loki/api/v1/push error:", err);
     return NextResponse.json(

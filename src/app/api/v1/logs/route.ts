@@ -6,147 +6,146 @@ import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
 import { detectLogErrorSpike } from "@/lib/logs/spike-detector";
+import {
+  resolveTenantContext,
+  tenantErrorResponse,
+  withTenant,
+} from "@/lib/security/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    let projectId = req.nextUrl.searchParams.get("projectId");
     const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
     const level = (req.nextUrl.searchParams.get("level") || "").trim().toLowerCase();
     const service = (req.nextUrl.searchParams.get("service") || "").trim().toLowerCase();
     const sinceMsRaw = Number(req.nextUrl.searchParams.get("sinceMs") || 0);
     const aroundErrorId = req.nextUrl.searchParams.get("aroundErrorId");
 
-    const bearerKey = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
-    if (bearerKey) {
-      const verified = await verifyTelemetryApiKey(bearerKey);
-      if (!verified) return NextResponse.json({ error: "Invalid telemetry API key" }, { status: 401 });
-      projectId = verified.id;
-    } else {
-      if (!projectId) {
-        return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
-      }
-      if (!isPublicDemoProject(projectId)) {
-        const user = await getCurrentUser();
-        if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        const access = await resolveProjectAccess(projectId, user);
-        if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-    }
+    const resolved = await resolveTenantContext(req, { allowApiKey: true, allowDemo: true });
+    if (!resolved.ok) return resolved.response;
 
-    // Correlate log lines right before a crash (default +-2000ms window, highlighting <= 500ms prior)
-    if (aroundErrorId) {
-      const [errRow] = await db
-        .select()
-        .from(errorEvents)
-        .where(and(eq(errorEvents.id, aroundErrorId), eq(errorEvents.projectId, projectId)))
-        .limit(1);
+    return await withTenant(resolved.tenant, async ({ projectWhere, assertOwned }) => {
+      // Correlate log lines right before a crash (default +-2000ms window, highlighting <= 500ms prior)
+      if (aroundErrorId) {
+        const [errRow] = await db
+          .select()
+          .from(errorEvents)
+          .where(projectWhere(errorEvents.projectId, eq(errorEvents.id, aroundErrorId)))
+          .limit(1);
 
-      if (!errRow) {
-        return NextResponse.json({ logs: [], crashAtMs: null });
-      }
+        if (!errRow) {
+          return NextResponse.json({ logs: [], crashAtMs: null });
+        }
+        assertOwned(errRow);
 
-      const crashMs = Date.parse(errRow.createdAt);
-      const fromMs = crashMs - 2000;
-      const toMs = crashMs + 500;
+        const crashMs = Date.parse(errRow.createdAt);
+        const fromMs = crashMs - 2000;
+        const toMs = crashMs + 500;
 
-      const correlated = await db
-        .select()
-        .from(structuredLogs)
-        .where(
-          and(
-            eq(structuredLogs.projectId, projectId),
-            or(
-              and(gte(structuredLogs.timestampMs, fromMs), lte(structuredLogs.timestampMs, toMs)),
-              errRow.traceId ? eq(structuredLogs.traceId, errRow.traceId) : undefined
+        const correlated = await db
+          .select()
+          .from(structuredLogs)
+          .where(
+            projectWhere(
+              structuredLogs.projectId,
+              or(
+                and(gte(structuredLogs.timestampMs, fromMs), lte(structuredLogs.timestampMs, toMs)),
+                errRow.traceId ? eq(structuredLogs.traceId, errRow.traceId) : undefined
+              )
             )
           )
-        )
-        .orderBy(desc(structuredLogs.timestampMs))
-        .limit(50);
+          .orderBy(desc(structuredLogs.timestampMs))
+          .limit(50);
 
-      const annotated = correlated.reverse().map((l) => {
-        const deltaMs = crashMs - l.timestampMs;
+        for (const l of correlated) assertOwned(l);
+        const annotated = correlated.reverse().map((l) => {
+          const deltaMs = crashMs - l.timestampMs;
+          return {
+            ...l,
+            msBeforeCrash: deltaMs,
+            within500ms: deltaMs >= 0 && deltaMs <= 500,
+          };
+        });
+
+        return NextResponse.json({
+          crashAtMs: crashMs,
+          crashAtIso: errRow.createdAt,
+          logs: annotated,
+        });
+      }
+
+      const [rawLogs, savedQueryRows] = await Promise.all([
+        db
+          .select()
+          .from(structuredLogs)
+          .where(projectWhere(structuredLogs.projectId))
+          .orderBy(desc(structuredLogs.timestampMs))
+          .limit(250),
+        db
+          .select({
+            id: projectConnectors.id,
+            projectId: projectConnectors.projectId,
+            label: projectConnectors.label,
+            metadataJson: projectConnectors.metadataJson,
+          })
+          .from(projectConnectors)
+          .where(
+            projectWhere(
+              projectConnectors.projectId,
+              eq(projectConnectors.category, "telemetry"),
+              eq(projectConnectors.provider, "saved_log_query")
+            )
+          )
+          .limit(20),
+      ]);
+
+      for (const l of rawLogs) assertOwned(l);
+      for (const sq of savedQueryRows) assertOwned(sq);
+
+      const spikeAnalysis = detectLogErrorSpike(rawLogs);
+
+      const filtered = rawLogs.filter((l) => {
+        if (Number.isFinite(sinceMsRaw) && sinceMsRaw > 0 && l.timestampMs <= sinceMsRaw) return false;
+        if (level && level !== "all" && l.level.toLowerCase() !== level) return false;
+        if (service && service !== "all" && l.serviceName.toLowerCase() !== service) return false;
+        if (q) {
+          const hay = `${l.message} ${l.serviceName} ${l.labelsJson || ""} ${l.traceId || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const services = Array.from(new Set(rawLogs.map((l) => l.serviceName)));
+      const savedQueries = savedQueryRows.map((row) => {
+        let meta: { q?: string; level?: string; service?: string } = {};
+        try {
+          meta = row.metadataJson ? JSON.parse(row.metadataJson) : {};
+        } catch {
+          meta = {};
+        }
         return {
-          ...l,
-          msBeforeCrash: deltaMs,
-          within500ms: deltaMs >= 0 && deltaMs <= 500,
+          id: row.id,
+          name: row.label,
+          q: meta.q || "",
+          level: meta.level || "all",
+          service: meta.service || "all",
         };
       });
 
       return NextResponse.json({
-        crashAtMs: crashMs,
-        crashAtIso: errRow.createdAt,
-        logs: annotated,
+        logs: filtered.slice(0, 120),
+        services,
+        totalMatched: filtered.length,
+        spikeAnalysis,
+        savedQueries,
       });
-    }
-
-    const [rawLogs, savedQueryRows] = await Promise.all([
-      db
-        .select()
-        .from(structuredLogs)
-        .where(eq(structuredLogs.projectId, projectId))
-        .orderBy(desc(structuredLogs.timestampMs))
-        .limit(250),
-      db
-        .select({
-          id: projectConnectors.id,
-          label: projectConnectors.label,
-          metadataJson: projectConnectors.metadataJson,
-        })
-        .from(projectConnectors)
-        .where(
-          and(
-            eq(projectConnectors.projectId, projectId),
-            eq(projectConnectors.category, "telemetry"),
-            eq(projectConnectors.provider, "saved_log_query")
-          )
-        )
-        .limit(20),
-    ]);
-
-    const spikeAnalysis = detectLogErrorSpike(rawLogs);
-
-    const filtered = rawLogs.filter((l) => {
-      if (Number.isFinite(sinceMsRaw) && sinceMsRaw > 0 && l.timestampMs <= sinceMsRaw) return false;
-      if (level && level !== "all" && l.level.toLowerCase() !== level) return false;
-      if (service && service !== "all" && l.serviceName.toLowerCase() !== service) return false;
-      if (q) {
-        const hay = `${l.message} ${l.serviceName} ${l.labelsJson || ""} ${l.traceId || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    const services = Array.from(new Set(rawLogs.map((l) => l.serviceName)));
-    const savedQueries = savedQueryRows.map((row) => {
-      let meta: { q?: string; level?: string; service?: string } = {};
-      try {
-        meta = row.metadataJson ? JSON.parse(row.metadataJson) : {};
-      } catch {
-        meta = {};
-      }
-      return {
-        id: row.id,
-        name: row.label,
-        q: meta.q || "",
-        level: meta.level || "all",
-        service: meta.service || "all",
-      };
-    });
-
-    return NextResponse.json({
-      logs: filtered.slice(0, 120),
-      services,
-      totalMatched: filtered.length,
-      spikeAnalysis,
-      savedQueries,
     });
   } catch (err) {
+    const tErr = tenantErrorResponse(err);
+    if (tErr) return tErr;
     console.error("GET /api/v1/logs error:", err);
     return NextResponse.json({ error: "Failed to search logs" }, { status: 500 });
   }

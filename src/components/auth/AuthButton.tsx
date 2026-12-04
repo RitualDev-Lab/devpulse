@@ -102,8 +102,13 @@ export function AuthButton() {
   }
 
   if (user) {
-    const avatarUrl = user.user_metadata?.avatar_url;
-    const username = user.user_metadata?.user_name || user.email?.split("@")[0] || "Maintainer";
+    // Display-only UI labels: prefer OAuth identity claims; never use `user_metadata` for authorization.
+    const ghData = user.identities?.find((id) => id.provider === "github")?.identity_data as
+      | { avatar_url?: string; user_name?: string }
+      | undefined;
+    const avatarUrl = ghData?.avatar_url || user.user_metadata?.avatar_url;
+    const username =
+      ghData?.user_name || user.user_metadata?.user_name || user.email?.split("@")[0] || "Maintainer";
 
     return (
       <div className="flex items-center gap-2">

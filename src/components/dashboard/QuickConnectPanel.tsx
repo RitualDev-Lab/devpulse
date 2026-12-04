@@ -52,6 +52,7 @@ export function QuickConnectPanel({
   );
   const [applyPresetWidgets, setApplyPresetWidgets] = useState(false);
   const [showTokens, setShowTokens] = useState(Boolean(hasNpmToken || hasGithubToken));
+  const [ephemeralKeys, setEphemeralKeys] = useState(true);
   const [saving, setSaving] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [discoveredSummary, setDiscoveredSummary] = useState<string[]>([]);
@@ -76,6 +77,7 @@ export function QuickConnectPanel({
           action: "discover_github",
           projectId,
           repo: detectedGithubItem.value,
+          ...(githubToken && !githubToken.startsWith("••") ? { githubToken } : {}),
         }),
       });
       const data = await res.json();
@@ -127,6 +129,7 @@ export function QuickConnectPanel({
           npmToken,
           githubToken,
           dockerToken,
+          ephemeralKeys,
           stackPreset: preset,
           applyPresetWidgets,
         }),
@@ -142,6 +145,11 @@ export function QuickConnectPanel({
             ? `Connected ${summaryCount} source(s): ${data.detectedSummary.join(", ")}`
             : `Updated ${presetDef.name} preset & credentials.`,
       });
+      if (ephemeralKeys) {
+        if (npmToken && !npmToken.startsWith("••")) setNpmToken("");
+        if (githubToken && !githubToken.startsWith("••")) setGithubToken("");
+        setDockerToken("");
+      }
       setLinksText("");
       if (onSuccess) onSuccess();
     } catch (err: any) {
@@ -246,7 +254,24 @@ export function QuickConnectPanel({
         </button>
 
         {showTokens && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-zinc-950 border border-zinc-800">
+          <div className="space-y-3 p-3.5 rounded-xl bg-zinc-950 border border-zinc-800">
+            <label className="flex items-start sm:items-center justify-between gap-2 pb-2 border-b border-zinc-800/80 cursor-pointer">
+              <span className="flex items-center gap-2 text-xs font-medium text-emerald-300">
+                <input
+                  type="checkbox"
+                  checked={ephemeralKeys}
+                  onChange={(e) => setEphemeralKeys(e.target.checked)}
+                  className="rounded border-zinc-700 bg-zinc-900 text-emerald-500"
+                />
+                <span>Do Not Store Key (Ephemeral — memory only)</span>
+              </span>
+              <span className="text-[10px] text-zinc-400">
+                {ephemeralKeys
+                  ? "Used in-memory for this live sync and never written to Turso"
+                  : "Encrypted with AES-256-GCM in Turso for recurring background sync"}
+              </span>
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                 npm Read Token (Private @org/pkg)
@@ -292,6 +317,7 @@ export function QuickConnectPanel({
                 placeholder="dckr_pat_xxxxxxxxxxxx"
                 className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white placeholder-zinc-600"
               />
+            </div>
             </div>
           </div>
         )}

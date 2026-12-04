@@ -5,7 +5,7 @@ import { eq, and, desc, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { extractCountryCode } from "@/lib/crashes/impact";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { isValidProjectR2ObjectKey } from "@/lib/security/ssrf";
@@ -174,7 +174,7 @@ export async function POST(req: NextRequest) {
           },
           429,
           {
-            "Retry-After": String(headerRl.retryAfterSeconds),
+            ...buildRateLimitHeaders(headerRl, { includeRetryAfter: true }),
             "X-RateLimit-Limit": String(headerRl.limit),
             "X-RateLimit-Remaining": "0",
             "X-RateLimit-Reset": String(headerRl.resetAtEpoch),
@@ -226,7 +226,7 @@ export async function POST(req: NextRequest) {
           },
           429,
           {
-            "Retry-After": String(rl.retryAfterSeconds),
+            ...buildRateLimitHeaders(rl, { includeRetryAfter: true }),
             "X-RateLimit-Limit": String(rl.limit),
             "X-RateLimit-Remaining": "0",
             "X-RateLimit-Reset": String(rl.resetAtEpoch),
@@ -340,6 +340,7 @@ export async function POST(req: NextRequest) {
     };
 
     const rateHeaders = {
+      ...buildRateLimitHeaders(rl),
       "X-RateLimit-Limit": String(rl.limit),
       "X-RateLimit-Remaining": String(rl.remaining),
       "X-RateLimit-Reset": String(rl.resetAtEpoch),

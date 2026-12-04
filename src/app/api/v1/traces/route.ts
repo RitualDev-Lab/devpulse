@@ -1,82 +1,77 @@
 import { NextRequest, NextResponse } from "next/server";
+import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { errorEvents, otelSpans, otelTraces } from "@/db/schema";
-import { and, asc, desc, eq } from "drizzle-orm";
-import { getCurrentUser } from "@/lib/auth";
-import { resolveProjectAccess } from "@/lib/security/rbac";
 import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
-import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import {
+  resolveTenantContext,
+  tenantErrorResponse,
+  withTenant,
+} from "@/lib/security/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const apiKey = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-    let projectId = req.nextUrl.searchParams.get("projectId")?.trim() || "";
     const traceId = req.nextUrl.searchParams.get("traceId");
+    const resolved = await resolveTenantContext(req, { allowApiKey: true, allowDemo: true });
+    if (!resolved.ok) return resolved.response;
 
-    if (apiKey) {
-      const verified = await verifyTelemetryApiKey(apiKey);
-      if (!verified) return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
-      if (projectId && projectId !== verified.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      projectId = verified.id;
-    }
-    if (!projectId) {
-      return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
-    }
+    return await withTenant(resolved.tenant, async ({ tenant, projectWhere, assertOwned }) => {
+      if (traceId) {
+        const [[trace], spans, linkedErrors] = await Promise.all([
+          db
+            .select()
+            .from(otelTraces)
+            .where(projectWhere(otelTraces.projectId, eq(otelTraces.traceId, traceId)))
+            .limit(1),
+          db
+            .select()
+            .from(otelSpans)
+            .where(projectWhere(otelSpans.projectId, eq(otelSpans.traceId, traceId)))
+            .orderBy(asc(otelSpans.startTimeMs))
+            .limit(200),
+          db
+            .select({
+              id: errorEvents.id,
+              projectId: errorEvents.projectId,
+              errorName: errorEvents.errorName,
+              message: errorEvents.message,
+              runtime: errorEvents.runtime,
+              version: errorEvents.version,
+              routePath: errorEvents.routePath,
+              createdAt: errorEvents.createdAt,
+            })
+            .from(errorEvents)
+            .where(projectWhere(errorEvents.projectId, eq(errorEvents.traceId, traceId)))
+            .limit(10),
+        ]);
 
-    if (!apiKey && !isPublicDemoProject(projectId)) {
-      const user = await getCurrentUser();
-      if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      const access = await resolveProjectAccess(projectId, user);
-      if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+        assertOwned(trace, { allowNull: true });
+        for (const s of spans) assertOwned(s);
+        for (const e of linkedErrors) assertOwned(e);
 
-    if (traceId) {
-      const [[trace], spans, linkedErrors] = await Promise.all([
-        db
-          .select()
-          .from(otelTraces)
-          .where(and(eq(otelTraces.projectId, projectId), eq(otelTraces.traceId, traceId)))
-          .limit(1),
-        db
-          .select()
-          .from(otelSpans)
-          .where(and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, traceId)))
-          .orderBy(asc(otelSpans.startTimeMs))
-          .limit(200),
-        db
-          .select({
-            id: errorEvents.id,
-            errorName: errorEvents.errorName,
-            message: errorEvents.message,
-            runtime: errorEvents.runtime,
-            version: errorEvents.version,
-            routePath: errorEvents.routePath,
-            createdAt: errorEvents.createdAt,
-          })
-          .from(errorEvents)
-          .where(and(eq(errorEvents.projectId, projectId), eq(errorEvents.traceId, traceId)))
-          .limit(10),
-      ]);
+        return NextResponse.json({
+          trace: trace || null,
+          spans,
+          linkedErrors,
+        });
+      }
 
-      return NextResponse.json({
-        trace: trace || null,
-        spans,
-        linkedErrors,
-      });
-    }
+      const traces = await db
+        .select()
+        .from(otelTraces)
+        .where(projectWhere(otelTraces.projectId))
+        .orderBy(desc(otelTraces.startedAt))
+        .limit(40);
 
-    const traces = await db
-      .select()
-      .from(otelTraces)
-      .where(eq(otelTraces.projectId, projectId))
-      .orderBy(desc(otelTraces.startedAt))
-      .limit(40);
-
-    return NextResponse.json({ traces });
+      for (const t of traces) assertOwned(t);
+      void tenant;
+      return NextResponse.json({ traces });
+    });
   } catch (err) {
+    const tErr = tenantErrorResponse(err);
+    if (tErr) return tErr;
     console.error("GET /api/v1/traces error:", err);
     return NextResponse.json({ error: "Failed to load distributed traces" }, { status: 500 });
   }
@@ -89,17 +84,15 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
     const body = await req.json();
     const projectId = String(body.projectId || "");
-    if (!projectId) return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
-
-    const access = await resolveProjectAccess(projectId, user);
-    if (!access || !access.canWrite) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const resolved = await resolveTenantContext(req, {
+      explicitProjectId: projectId,
+      requireWrite: true,
+      allowDemo: false,
+    });
+    if (!resolved.ok) return resolved.response;
+    const access = resolved.tenant;
 
     const traceId = crypto.randomUUID().replace(/-/g, "");
     const t0 = Date.now() - 420;

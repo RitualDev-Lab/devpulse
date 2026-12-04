@@ -14,6 +14,13 @@ import {
   verifySignedSessionCacheToken,
 } from "@/lib/security/session-cache";
 
+import {
+  extractTrustedUserIdentity,
+  type SupabaseLikeUser,
+} from "@/lib/security/trusted-identity";
+
+export { extractTrustedUserIdentity };
+
 export interface AuthenticatedUser {
   id: string;
   githubUsername: string;
@@ -26,6 +33,9 @@ export interface AuthenticatedUser {
   customDomainVerified: boolean;
   authMethod?: "github" | "saml";
   ssoOrganizationId?: string | null;
+  /** True only when GitHub handle comes from OAuth `identities` / `app_metadata` (never client-mutable `user_metadata`). */
+  hasVerifiedGitHubIdentity?: boolean;
+  hasVerifiedEmail?: boolean;
 }
 
 /**
@@ -60,15 +70,14 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
       return await getSsoAuthenticatedUser();
     }
 
-    const metadata = user.user_metadata || {};
-    const githubUsername =
-      metadata.user_name ||
-      metadata.preferred_username ||
-      user.email?.split("@")[0] ||
-      `dev_${user.id.slice(0, 8)}`;
-    const name = metadata.full_name || metadata.name || githubUsername;
-    const email = user.email || null;
-    const avatarUrl = metadata.avatar_url || null;
+    const {
+      githubUsername,
+      name,
+      email,
+      avatarUrl,
+      hasVerifiedGitHubIdentity,
+      hasVerifiedEmail,
+    } = extractTrustedUserIdentity(user as unknown as SupabaseLikeUser);
 
     const defaultSubdomain = githubUsername
       .toLowerCase()
@@ -139,6 +148,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
             customDomain: refreshed.customDomain,
             customDomainVerified: refreshed.customDomainVerified,
             authMethod: "github",
+            hasVerifiedGitHubIdentity,
+            hasVerifiedEmail,
           }
         : {
             id: user.id,
@@ -151,6 +162,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
             customDomain: null,
             customDomainVerified: false,
             authMethod: "github",
+            hasVerifiedGitHubIdentity,
+            hasVerifiedEmail,
           };
     } else if (existingUser) {
       resolvedUser = {
@@ -164,6 +177,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         customDomain: existingUser.customDomain,
         customDomainVerified: existingUser.customDomainVerified,
         authMethod: "github",
+        hasVerifiedGitHubIdentity,
+        hasVerifiedEmail,
       };
     } else {
       resolvedUser = {
@@ -177,6 +192,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         customDomain: null,
         customDomainVerified: false,
         authMethod: "github",
+        hasVerifiedGitHubIdentity,
+        hasVerifiedEmail,
       };
     }
 

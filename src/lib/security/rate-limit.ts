@@ -1,13 +1,8 @@
 import { client } from "@/db";
 import { getCloudflareEnv } from "@/lib/cloudflare/env";
+import { buildRateLimitHeaders, type RateLimitResult } from "./rate-limit-headers";
 
-export interface RateLimitResult {
-  allowed: boolean;
-  limit: number;
-  remaining: number;
-  resetAtEpoch: number;
-  retryAfterSeconds: number;
-}
+export { buildRateLimitHeaders, type RateLimitResult };
 
 export async function pruneExpiredRateLimits(): Promise<number> {
   const nowSec = Math.floor(Date.now() / 1000);

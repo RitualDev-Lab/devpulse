@@ -52,6 +52,7 @@ export function RevenueFullView({ workspace }: { workspace: LoadedWorkspaceReady
   const [label, setLabel] = useState("");
   const [targetUrl, setTargetUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [ephemeralKeys, setEphemeralKeys] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -75,12 +76,21 @@ export function RevenueFullView({ workspace }: { workspace: LoadedWorkspaceReady
           label: label.trim() || PAYMENT_PROVIDERS.find((p) => p.id === provider)?.label || provider,
           targetUrl: targetUrl.trim() || undefined,
           apiKey: apiKey.trim() || undefined,
+          ephemeralKeys,
         }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Failed to add payment connector");
-      setFeedback({ ok: true, msg: "Payment connector encrypted & added!" });
-      showToast("Payment connector encrypted & saved", "success");
+      setFeedback({
+        ok: true,
+        msg: ephemeralKeys
+          ? "Live revenue probed without storing API key in database!"
+          : "Payment connector encrypted & added!",
+      });
+      showToast(
+        ephemeralKeys ? "Payment metrics loaded (key not stored)" : "Payment connector encrypted & saved",
+        "success"
+      );
       setLabel("");
       setTargetUrl("");
       setApiKey("");
@@ -240,14 +250,23 @@ export function RevenueFullView({ workspace }: { workspace: LoadedWorkspaceReady
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="flex items-center gap-2 text-xs text-emerald-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ephemeralKeys}
+                onChange={(e) => setEphemeralKeys(e.target.checked)}
+                className="rounded border-zinc-700 bg-zinc-950 text-emerald-500"
+              />
+              <span>Do Not Store Key (Ephemeral — probe metrics without saving key)</span>
+            </label>
             <button
               type="submit"
               disabled={saving}
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold disabled:opacity-50"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-              <span>Save Payment Connector</span>
+              <span>{ephemeralKeys ? "Probe & Add Without Key" : "Save Payment Connector"}</span>
             </button>
           </div>
         </form>
