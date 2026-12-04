@@ -9,6 +9,7 @@ import { processCrashEvent } from "@/lib/ingest/processors";
 import { getCloudflareEnv } from "@/lib/cloudflare/env";
 import { recordAuditEvent } from "@/lib/security/audit";
 import type { VerifiedProjectRecord } from "@/lib/security/api-keys";
+import { validateEventIngestPayload } from "@/lib/validation/event-ingest";
 
 export const dynamic = "force-dynamic";
 
@@ -78,27 +79,27 @@ export async function POST(req: NextRequest) {
       matchedKeyId: null,
     };
 
+    const sampleBody = {
+      errorName: "SessionVerificationError",
+      message: "Simulated telemetry beacon verified from DevPulse Dashboard",
+      stackTrace: sampleStack,
+      runtime: "node 22.x",
+      version: "v1.0.0",
+      environment: "production",
+    };
+
+    const validatedSchema = validateEventIngestPayload(sampleBody);
+    if (!validatedSchema.ok) {
+      return NextResponse.json({ error: validatedSchema.error }, { status: 400 });
+    }
+
     const processed = await processCrashEvent(
       {
         kind: "crash_event",
         eventId,
         project: projectRecord,
-        body: {
-          errorName: "SessionVerificationError",
-          message: "Simulated telemetry beacon verified from DevPulse Dashboard",
-          stackTrace: sampleStack,
-          runtime: "node 22.x",
-          version: "v1.0.0",
-          environment: "production",
-        },
-        validated: {
-          errorName: "SessionVerificationError",
-          message: "Simulated telemetry beacon verified from DevPulse Dashboard",
-          platform: "web",
-          errorCategory: "exception",
-          affectedUsersCount: 1,
-          estimatedLostRevenueCents: 0,
-        },
+        body: sampleBody,
+        validated: validatedSchema.value,
         countryCode: "US",
         attachmentUrl: null,
         receivedAt: new Date().toISOString(),
