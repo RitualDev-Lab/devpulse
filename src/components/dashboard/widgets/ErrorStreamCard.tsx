@@ -1251,7 +1251,7 @@ export function ErrorStreamCard({
                           "resolved"
                         )
                       }
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-500 text-white text-xs font-semibold transition"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Resolve</span>
@@ -1714,7 +1714,7 @@ export function ErrorStreamCard({
                       const maxEnd = Math.max(...linkedTraceSpans.map((s) => s.startTimeMs + Math.max(1, s.durationMs)));
                       const totalSpanMs = Math.max(1, maxEnd - minStart);
                       return (
-                        <div className="space-y-1.5 max-h-36 overflow-y-auto font-mono text-[10px]">
+                        <div tabIndex={0} aria-label="Linked trace spans" className="space-y-1.5 max-h-36 overflow-y-auto font-mono text-[10px]">
                           {linkedTraceSpans.slice(0, 12).map((sp) => {
                             const leftPct = ((sp.startTimeMs - minStart) / totalSpanMs) * 100;
                             const widthPct = Math.max(4, (Math.max(1, sp.durationMs) / totalSpanMs) * 100);
@@ -1766,7 +1766,7 @@ export function ErrorStreamCard({
                       No correlated structured logs ingested in the 2s window before this crash. Send logs via Loki Push API or SDK to inspect them here.
                     </p>
                   ) : (
-                    <div className="space-y-1 max-h-36 overflow-y-auto font-mono text-[11px]">
+                    <div tabIndex={0} aria-label="Pre-crash correlated logs" className="space-y-1 max-h-36 overflow-y-auto font-mono text-[11px]">
                       {preCrashLogs.map((l) => (
                         <div
                           key={l.id}

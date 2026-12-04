@@ -263,7 +263,7 @@ export function UptimeMonitorsCard({
               <button
                 type="submit"
                 disabled={busy || isDemo}
-                className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
               >
                 {busy ? "Adding..." : "Save"}
               </button>

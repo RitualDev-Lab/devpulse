@@ -172,7 +172,11 @@ export function ActionableEmptyState({
       </div>
 
       {sdkSnippet && (
-        <pre className="max-w-xl mx-auto text-left p-3 rounded-xl bg-zinc-950 border border-zinc-800/90 text-[11px] font-mono text-zinc-300 overflow-x-auto">
+        <pre
+          tabIndex={0}
+          aria-label="SDK installation snippet"
+          className="max-w-xl mx-auto text-left p-3 rounded-xl bg-zinc-950 border border-zinc-800/90 text-[11px] font-mono text-zinc-300 overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+        >
           {sdkSnippet}
         </pre>
       )}

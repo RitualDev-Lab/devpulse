@@ -185,7 +185,7 @@ export function DashboardClientView({
               </span>
               <button
                 onClick={() => setBillingSuccessBanner(false)}
-                className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition"
+                className="px-3 py-1 rounded-xl bg-emerald-700 hover:bg-emerald-500 text-white font-medium transition"
               >
                 Dismiss
               </button>

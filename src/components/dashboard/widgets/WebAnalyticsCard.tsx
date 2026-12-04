@@ -110,7 +110,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
                 type="button"
                 onClick={() => setTab(t.id)}
                 className={`px-2 py-0.5 rounded-lg font-semibold transition ${
-                  tab === t.id ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white"
+                  tab === t.id ? "bg-emerald-700 text-white" : "text-zinc-400 hover:text-white"
                 }`}
               >
                 {t.label}

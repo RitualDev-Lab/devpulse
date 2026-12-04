@@ -90,7 +90,7 @@ const pulse = new DevPulseClient({
           <div className="flex flex-wrap bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-[10px] gap-0.5">
             {(
               [
-                { id: "web", label: "Web", active: "bg-emerald-600 text-white" },
+                { id: "web", label: "Web", active: "bg-emerald-700 text-white" },
                 { id: "mobile", label: "Mobile", active: "bg-indigo-600 text-white" },
                 { id: "python", label: "Python", active: "bg-blue-600 text-white" },
                 { id: "node", label: "Node", active: "bg-red-600 text-white" },
@@ -161,7 +161,11 @@ const pulse = new DevPulseClient({
               <span>{copiedCode ? "Copied Code" : "Copy Code"}</span>
             </button>
           </div>
-          <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-36 leading-relaxed select-text">
+          <pre
+            tabIndex={0}
+            aria-label="Telemetry SDK snippet"
+            className="text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-36 leading-relaxed select-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+          >
             {currentDisplay.code}
           </pre>
         </div>

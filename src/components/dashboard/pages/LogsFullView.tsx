@@ -483,7 +483,7 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
                 onClick={() => setTimeWindow(win)}
                 className={`px-2 py-1 rounded-lg font-mono uppercase transition ${
                   timeWindow === win
-                    ? "bg-emerald-600 text-white"
+                    ? "bg-emerald-700 text-white"
                     : "text-zinc-400 hover:text-white"
                 }`}
               >
