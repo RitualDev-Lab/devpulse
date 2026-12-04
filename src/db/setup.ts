@@ -936,5 +936,35 @@ export async function initDb() {
       .catch(() => {});
   }
 
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN source TEXT DEFAULT 'alert_rule' NOT NULL;`).catch(() => {});
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN lifecycle_state TEXT DEFAULT 'open' NOT NULL;`).catch(() => {});
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN owner_username TEXT;`).catch(() => {});
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_ack_deadline_at TEXT;`).catch(() => {});
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_resolve_deadline_at TEXT;`).catch(() => {});
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_breached INTEGER DEFAULT 0 NOT NULL;`).catch(() => {});
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN mitigated_at TEXT;`).catch(() => {});
+  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN postmortem_markdown TEXT;`).catch(() => {});
+
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      incident_id TEXT,
+      channel TEXT NOT NULL,
+      target_masked TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      http_status INTEGER,
+      ok INTEGER DEFAULT 0 NOT NULL,
+      error_message TEXT,
+      replayed_from_id TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    );
+  `);
+
+  await client.execute(`
+    CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_proj_created
+    ON webhook_deliveries(project_id, created_at);
+  `).catch(() => {});
+
   console.log("DevPulse Database tables verified successfully.");
 }

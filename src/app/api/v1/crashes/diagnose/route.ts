@@ -14,9 +14,7 @@ import { resolveProjectAccess } from "@/lib/security/rbac";
 import { decryptSecret } from "@/lib/security/crypto";
 import { getUserGitHubAccessToken } from "@/lib/security/github-ownership";
 import { resolveProjectGitConfig } from "@/lib/integrations/git-provider";
-import { resolveUserStorageContext } from "@/lib/storage/quota";
-import { getR2ObjectText } from "@/lib/storage/r2";
-import { isValidProjectR2ObjectKey } from "@/lib/security/ssrf";
+import { resolveSymbolicatedStackForCrash } from "@/lib/deployments/correlation";
 import { analyzeCrashWithGemini } from "@/lib/ai/crash-analyzer";
 import { recordAuditEvent } from "@/lib/security/audit";
 
@@ -162,14 +160,14 @@ export async function POST(req: NextRequest) {
       null;
     const suspectedSha = err.commitSha || release?.commitSha || matchedDeploy?.commitSha || null;
 
-    let fullStack = err.stackTrace || "";
-    if (err.r2ObjectKey) {
-      const storageCtx = await resolveUserStorageContext(access.project.userId).catch(() => null);
-      if (storageCtx?.credentials && isValidProjectR2ObjectKey(err.r2ObjectKey, projectId, access.project.userId)) {
-        const txt = await getR2ObjectText(storageCtx.credentials, err.r2ObjectKey).catch(() => null);
-        if (txt) fullStack = txt.slice(0, 10_000);
-      }
-    }
+    const symResult = await resolveSymbolicatedStackForCrash({
+      projectId,
+      projectUserId: access.project.userId,
+      version: err.version,
+      stackTrace: err.stackTrace,
+      r2ObjectKey: err.r2ObjectKey,
+    });
+    const fullStack = symResult.decodedTrace.slice(0, 10_000);
 
     let diffSummary = { commitUrl: null as string | null, author: null as string | null, message: null as string | null, files: [] as Array<{ filename: string; status: string; patch?: string }> };
     if (suspectedSha) {
@@ -254,6 +252,17 @@ export async function POST(req: NextRequest) {
               status: flagRow[0]?.status || "unknown",
             }
           : null,
+        symbolication: {
+          symbolicatedCount: symResult.symbolicatedCount,
+          matchedMaps: symResult.matchedMaps,
+          topFrame: symResult.topFrame
+            ? {
+                file: symResult.topFrame.originalFile || symResult.topFrame.generatedFile || null,
+                line: symResult.topFrame.originalLine || symResult.topFrame.generatedLine || null,
+                functionName: symResult.topFrame.functionName || null,
+              }
+            : null,
+        },
         rootCause: ai.aiRootCause,
         fixSuggestion: ai.aiFixSuggestion,
         codeSnippet: ai.aiCodeSnippet,

@@ -425,7 +425,7 @@ export function ErrorStreamCard({
 
   const triggerGitHubAction = async (
     errorItem: ErrorEventItem,
-    action: "create_issue" | "link_pr" | "comment_stats"
+    action: "create_issue" | "link_pr" | "comment_stats" | "create_fix_pr"
   ) => {
     setGhBusy(true);
     setGhStatusMsg(null);
@@ -463,7 +463,7 @@ export function ErrorStreamCard({
           });
         }
         setGhStatusMsg(`Created Issue #${data.issueNumber}`);
-      } else if (action === "link_pr") {
+      } else if (action === "link_pr" || action === "create_fix_pr") {
         setErrors((prev) =>
           prev.map((ev) =>
             ev.id === errorItem.id ||
@@ -480,7 +480,11 @@ export function ErrorStreamCard({
           });
         }
         setPrNumberInput("");
-        setGhStatusMsg(`Linked PR #${data.prNumber} (auto-resolves on merge)`);
+        setGhStatusMsg(
+          action === "create_fix_pr"
+            ? `Opened Fix PR #${data.prNumber} on branch ${data.branchName}`
+            : `Linked PR #${data.prNumber} (auto-resolves on merge)`
+        );
       } else if (action === "comment_stats") {
         setGhStatusMsg("Posted crash telemetry comment to GitHub.");
       }
@@ -1385,6 +1389,17 @@ export function ErrorStreamCard({
                       >
                         <GitBranch className="w-3 h-3" />
                         <span>Create GitHub Issue</span>
+                      </button>
+                    )}
+                    {!inspectedEvent.githubPrNumber && (
+                      <button
+                        type="button"
+                        disabled={ghBusy}
+                        onClick={() => triggerGitHubAction(inspectedEvent, "create_fix_pr")}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/40 text-purple-200 text-[11px] font-semibold disabled:opacity-50"
+                      >
+                        <GitPullRequest className="w-3 h-3" />
+                        <span>Open Fix PR</span>
                       </button>
                     )}
                     <div className="flex items-center gap-1">

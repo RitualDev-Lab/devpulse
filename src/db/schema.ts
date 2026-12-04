@@ -586,16 +586,41 @@ export const alertIncidents = sqliteTable("alert_incidents", {
   projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
   ruleId: text("rule_id").references(() => alertRules.id, { onDelete: "set null" }),
   policyId: text("policy_id").references(() => escalationPolicies.id, { onDelete: "set null" }),
+  source: text("source").default("alert_rule").notNull(), // 'crash' | 'uptime' | 'alert_rule' | 'manual'
   title: text("title").notNull(),
   severity: text("severity", { enum: ["warning", "critical"] }).default("critical").notNull(),
   triggerValue: text("trigger_value").notNull(),
   anomalyScore: text("anomaly_score"),
   status: text("status", { enum: ["triggered", "acknowledged", "escalated", "resolved"] }).default("triggered").notNull(),
+  lifecycleState: text("lifecycle_state", { enum: ["open", "acknowledged", "mitigated", "resolved"] }).default("open").notNull(),
+  ownerUsername: text("owner_username"),
+  slaAckDeadlineAt: text("sla_ack_deadline_at"),
+  slaResolveDeadlineAt: text("sla_resolve_deadline_at"),
+  slaBreached: integer("sla_breached", { mode: "boolean" }).default(false).notNull(),
   currentStep: integer("current_step").default(1).notNull(),
   escalateAt: text("escalate_at"),
   acknowledgedBy: text("acknowledged_by"),
   acknowledgedAt: text("acknowledged_at"),
+  mitigatedAt: text("mitigated_at"),
   resolvedAt: text("resolved_at"),
+  postmortemMarkdown: text("postmortem_markdown"),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+/**
+ * Outbound Alert Webhook Delivery Logs (supports 1-click replay without persisting raw secret URLs)
+ */
+export const webhookDeliveries = sqliteTable("webhook_deliveries", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  incidentId: text("incident_id"),
+  channel: text("channel").notNull(), // 'discord' | 'slack' | 'telegram' | 'generic' | 'pagerduty' | 'opsgenie' | 'teams'
+  targetMasked: text("target_masked").notNull(),
+  payloadJson: text("payload_json").notNull(),
+  httpStatus: integer("http_status"),
+  ok: integer("ok", { mode: "boolean" }).default(false).notNull(),
+  errorMessage: text("error_message"),
+  replayedFromId: text("replayed_from_id"),
   createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
 

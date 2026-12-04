@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { deployments, projectConnectors, projectReleases, projects } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { recordAuditEvent } from "@/lib/security/audit";
+import { correlateDeployWithCrashesAndFlags } from "@/lib/deployments/correlation";
 
 export const dynamic = "force-dynamic";
 
@@ -98,17 +99,26 @@ export async function POST(req: NextRequest) {
           headers: req.headers,
           metadata: { repoSlug, commitSha },
         });
+        await correlateDeployWithCrashesAndFlags({
+          projectId,
+          version,
+          commitSha,
+          provider: "gitlab_release",
+          deployer: author,
+        }).catch(() => null);
       } else if (objectKind === "pipeline" && payload?.object_attributes?.status) {
         const rawStatus = String(payload.object_attributes.status).toLowerCase();
         const mappedStatus: "success" | "failure" | "pending" =
           rawStatus === "success" ? "success" : rawStatus === "failed" || rawStatus === "canceled" ? "failure" : "pending";
         const ref = String(payload.object_attributes.ref || "main").slice(0, 64);
         const sha = String(payload.object_attributes.sha || "").slice(0, 40) || null;
+        const depId = `dep_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+        const depVersion = sha ? sha.slice(0, 7) : `pipeline-${payload.object_attributes.id || "latest"}`;
         await db.insert(deployments).values({
-          id: `dep_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+          id: depId,
           projectId,
           provider: "gitlab_ci",
-          version: sha ? sha.slice(0, 7) : `pipeline-${payload.object_attributes.id || "latest"}`,
+          version: depVersion,
           commitSha: sha,
           branch: ref,
           environment: "production",
@@ -116,6 +126,14 @@ export async function POST(req: NextRequest) {
           deploymentUrl: payload?.project?.web_url || null,
           deployedAt: new Date().toISOString(),
         });
+        await correlateDeployWithCrashesAndFlags({
+          projectId,
+          deploymentId: depId,
+          version: depVersion,
+          commitSha: sha,
+          provider: "gitlab_ci",
+          deployer: payload?.user_username || null,
+        }).catch(() => null);
       } else if (objectKind === "push") {
         await recordAuditEvent({
           userId: proj.userId,

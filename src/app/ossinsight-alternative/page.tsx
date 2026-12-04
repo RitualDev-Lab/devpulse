@@ -1,6 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Activity, ArrowRight, CheckCircle2, ShieldCheck, Zap, GitBranch } from "lucide-react";
 import { OssInsightConverterClient } from "./OssInsightConverterClient";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
@@ -35,7 +36,8 @@ export const metadata: Metadata = {
   },
 };
 
-export default function OssInsightAlternativePage() {
+export default async function OssInsightAlternativePage() {
+  const nonce = (await headers()).get("x-nonce") || undefined;
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -63,6 +65,7 @@ export default function OssInsightAlternativePage() {
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col overflow-x-hidden">
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <header className="w-full border-b border-zinc-800/80 bg-zinc-950/80 backdrop-blur-xl sticky top-0 z-40">

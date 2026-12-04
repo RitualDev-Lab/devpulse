@@ -33,11 +33,18 @@ export interface AuditChainRow {
 
 export type AuditChainHashInput = Omit<AuditChainRow, "entryHash" | "chainVersion">;
 
+export interface AuditChainCheckpoint {
+  expectedPrev: string;
+  expectedSeq: number;
+  chainStarted: boolean;
+}
+
 export interface AuditChainVerification {
   valid: boolean;
   checked: number;
   brokenAtId?: string;
   reason?: string;
+  nextCheckpoint?: AuditChainCheckpoint;
 }
 
 /**
@@ -124,10 +131,13 @@ function broken(row: AuditChainRow, reason: string, checked: number): AuditChain
  * numbers, and nulled hashes after the chain starts. It cannot detect removal of the newest entries
  * without an externally published head hash.
  */
-export async function verifyAuditChain(rows: AuditChainRow[]): Promise<AuditChainVerification> {
-  let expectedPrev = "GENESIS";
-  let expectedSeq = 0;
-  let chainStarted = false;
+export async function verifyAuditChain(
+  rows: AuditChainRow[],
+  checkpoint?: Partial<AuditChainCheckpoint>
+): Promise<AuditChainVerification> {
+  let expectedPrev = checkpoint?.expectedPrev || "GENESIS";
+  let expectedSeq = checkpoint?.expectedSeq ?? 0;
+  let chainStarted = checkpoint?.chainStarted ?? false;
   let checked = 0;
 
   for (const row of rows) {
@@ -150,7 +160,11 @@ export async function verifyAuditChain(rows: AuditChainRow[]): Promise<AuditChai
     checked++;
   }
 
-  return { valid: true, checked };
+  return {
+    valid: true,
+    checked,
+    nextCheckpoint: { expectedPrev, expectedSeq, chainStarted },
+  };
 }
 
 /**

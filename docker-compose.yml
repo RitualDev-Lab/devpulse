@@ -1,4 +1,4 @@
-# Self-Hosted DevPulse OSS Stack (~512MB app footprint + PostgreSQL + Valkey cache)
+# Self-Hosted DevPulse OSS Stack (~512MB app footprint + libSQL Server + PostgreSQL + Valkey cache)
 services:
   devpulse:
     build:
@@ -10,19 +10,33 @@ services:
       NODE_ENV: production
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       DEVPULSE_PUBLIC_DEMO_PROJECT: "true"
-      DEVPULSE_STORAGE_MODE: lean
-      POSTGRES_DATABASE_URL: postgres://devpulse:devpulse@postgres:5432/devpulse
-      REDIS_URL: redis://valkey:6379
+      DEVPULSE_STORAGE_MODE: edge
       TURSO_DATABASE_URL: ${TURSO_DATABASE_URL:-http://libsql:8080}
       TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN:-dev-local-token}
+      POSTGRES_DATABASE_URL: postgres://devpulse:devpulse@postgres:5432/devpulse
+      REDIS_URL: redis://valkey:6379
     depends_on:
-      postgres:
+      libsql:
         condition: service_healthy
       valkey:
         condition: service_healthy
     mem_limit: 512m
     security_opt:
       - no-new-privileges:true
+
+  libsql:
+    image: ghcr.io/tursodatabase/libsql-server:latest
+    environment:
+      SQLD_NODE: primary
+    volumes:
+      - devpulse_libsql:/var/lib/sqld
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   postgres:
     image: postgres:16-alpine
@@ -48,4 +62,5 @@ services:
       retries: 5
 
 volumes:
+  devpulse_libsql:
   devpulse_pgdata:

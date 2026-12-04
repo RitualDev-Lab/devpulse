@@ -322,6 +322,7 @@ export async function processCrashEvent(
       resolveDecryptedWebhookConfig(project)
         .then((webhookConfig) =>
           dispatchCrashAlerts(webhookConfig, {
+            projectId: project.id,
             eventId,
             fingerprint: issueSummary.fingerprint,
             occurrenceCount: issueSummary.occurrenceCount,

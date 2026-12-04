@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { parseProviderDeployWebhook } from "@/lib/deployments/webhook-parser";
+import { correlateDeployWithCrashesAndFlags } from "@/lib/deployments/correlation";
 import { scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
 
 export const dynamic = "force-dynamic";
@@ -101,7 +102,16 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({ success: true, deploymentId: depId, parsed }, { status: 201 });
+    const correlation = await correlateDeployWithCrashesAndFlags({
+      projectId: project.id,
+      deploymentId: depId,
+      version: parsed.version,
+      commitSha: parsed.commitSha,
+      provider: parsed.provider,
+      deployer: parsed.deployer,
+    }).catch(() => null);
+
+    return NextResponse.json({ success: true, deploymentId: depId, parsed, correlation }, { status: 201 });
   } catch (err) {
     console.error("POST /api/v1/webhooks/deploy error:", err);
     return NextResponse.json({ error: "Failed to ingest deployment webhook" }, { status: 500 });

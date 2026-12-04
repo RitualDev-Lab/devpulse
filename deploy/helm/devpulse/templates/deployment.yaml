@@ -40,18 +40,30 @@ spec:
               value: {{ .Values.auth.oidcIssuerUrl | quote }}
             - name: OPENFGA_API_URL
               value: {{ .Values.auth.openfga.endpoint | quote }}
+            - name: TURSO_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "devpulse.fullname" . }}-secrets
+                  key: TURSO_DATABASE_URL
+                  optional: true
+            - name: TURSO_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "devpulse.fullname" . }}-secrets
+                  key: TURSO_AUTH_TOKEN
+                  optional: true
           volumeMounts:
             - name: tmp-runtime
               mountPath: /tmp
           livenessProbe:
             httpGet:
-              path: /
+              path: /api/healthz
               port: http
             initialDelaySeconds: 15
             periodSeconds: 20
           readinessProbe:
             httpGet:
-              path: /
+              path: /api/readyz
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10

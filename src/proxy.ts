@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PRIMARY_PORTAL_DOMAIN } from "@/lib/domains/cloudflare-saas";
-import { applySecurityHeaders } from "@/lib/security/headers";
+import { applySecurityHeaders, generateCspNonce } from "@/lib/security/headers";
 import { devpulseMetrics, extractOrCreateRequestId, parseTraceparent, formatTraceparent } from "@/lib/telemetry/otel";
 
 const MAIN_APP_HOSTS = new Set([
@@ -19,6 +19,9 @@ function stripPort(hostHeader: string): string {
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const requestId = extractOrCreateRequestId(request.headers);
+  const nonce = generateCspNonce();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
   const { traceId } = parseTraceparent(request.headers.get("traceparent"));
   const traceparent = formatTraceparent(
     traceId,
@@ -28,7 +31,7 @@ export function proxy(request: NextRequest) {
   const attachCorrelation = (res: NextResponse) => {
     res.headers.set("X-Request-Id", requestId);
     res.headers.set("traceparent", traceparent);
-    return applySecurityHeaders(res, pathname);
+    return applySecurityHeaders(res, pathname, nonce);
   };
   const rawHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
   const host = stripPort(rawHost);
@@ -59,7 +62,7 @@ export function proxy(request: NextRequest) {
     pathname === "/favicon.ico" ||
     /\.(svg|png|jpe?g|gif|webp|ico|css|js|map|txt|xml)$/i.test(pathname)
   ) {
-    return attachCorrelation(NextResponse.next());
+    return attachCorrelation(NextResponse.next({ request: { headers: requestHeaders } }));
   }
 
   if (!host || MAIN_APP_HOSTS.has(host) || host.endsWith(".pages.dev")) {
@@ -69,7 +72,7 @@ export function proxy(request: NextRequest) {
       callbackUrl.pathname = "/auth/callback";
       return NextResponse.redirect(callbackUrl);
     }
-    return attachCorrelation(NextResponse.next());
+    return attachCorrelation(NextResponse.next({ request: { headers: requestHeaders } }));
   }
 
   let hostKey: string | null = null;
@@ -92,7 +95,7 @@ export function proxy(request: NextRequest) {
   }
 
   if (!hostKey) {
-    return applySecurityHeaders(NextResponse.next(), pathname);
+    return attachCorrelation(NextResponse.next({ request: { headers: requestHeaders } }));
   }
 
   const rewriteUrl = request.nextUrl.clone();
@@ -107,14 +110,12 @@ export function proxy(request: NextRequest) {
     rewriteUrl.search = search;
   }
 
-  const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-devpulse-portal-host", host);
 
-  return applySecurityHeaders(
+  return attachCorrelation(
     NextResponse.rewrite(rewriteUrl, {
       request: { headers: requestHeaders },
-    }),
-    pathname
+    })
   );
 }
 

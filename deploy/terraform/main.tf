@@ -81,7 +81,7 @@ resource "aws_security_group" "private_data" {
     description = "ClickHouse HTTP internal"
     from_port   = 8123
     to_port     = 8123
-    protocol:   = "tcp"
+    protocol    = "tcp"
     cidr_blocks = [var.vpc_cidr]
   }
 

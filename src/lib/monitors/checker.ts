@@ -6,6 +6,7 @@ import { decryptSecret } from "@/lib/security/crypto";
 import { buildDowntimeEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
 import { validatePublicUrl, validateResolvedPublicUrl } from "@/lib/security/ssrf";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { createOrUpdateMonitorIncident } from "@/lib/incidents/engine";
 
 export function isValidPublicMonitorUrl(rawUrl: string): { valid: boolean; reason?: string; normalized?: string } {
   return validatePublicUrl(rawUrl, { allowHttp: true });
@@ -134,29 +135,44 @@ async function persistCheckResult(
     })
     .where(eq(uptimeMonitors.id, monitor.id));
 
-  // Dispatch alerts when endpoint fails health check (or newly goes down)
-  if (status === "down" && monitor.alertOnDown) {
-    const [project] = await db
-      .select()
-      .from(projects)
-      .where(eq(projects.id, monitor.projectId))
-      .limit(1);
+  const shouldSyncIncident = status === "down" || monitor.status === "down";
+  const [project] = shouldSyncIncident
+    ? await db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, monitor.projectId))
+        .limit(1)
+    : [];
 
-    if (project) {
-      const webhookConfig = await resolveDecryptedWebhookConfig(project);
-      await dispatchCrashAlerts(
-        webhookConfig,
-        {
-          eventId: checkId,
-          projectName: project.name,
-          projectSlug: project.slug,
-          errorName: `Uptime Monitor Down: ${monitor.name}`,
-          message: `${monitor.url}\n${errorMessage || `HTTP ${statusCode}`}`,
-          runtime: "uptime-edge",
-          environment: "production",
-          dashboardUrl: `${PUBLIC_APP_URL}`,
-        }
-      ).catch(() => {});
+  const incidentResult =
+    project
+      ? await createOrUpdateMonitorIncident({
+          project,
+          monitor,
+          status,
+          errorMessage,
+          checkId,
+        }).catch(() => ({ incidentId: null, created: false }))
+      : { incidentId: null, created: false };
+
+  // Dispatch alerts when endpoint fails health check (or newly goes down)
+  if (status === "down" && monitor.alertOnDown && project) {
+    const webhookConfig = await resolveDecryptedWebhookConfig(project);
+    await dispatchCrashAlerts(
+      webhookConfig,
+      {
+        projectId: project.id,
+        incidentId: incidentResult.incidentId ?? undefined,
+        eventId: checkId,
+        projectName: project.name,
+        projectSlug: project.slug,
+        errorName: `Uptime Monitor Down: ${monitor.name}`,
+        message: `${monitor.url}\n${errorMessage || `HTTP ${statusCode}`}`,
+        runtime: "uptime-edge",
+        environment: "production",
+        dashboardUrl: `${PUBLIC_APP_URL}`,
+      }
+    ).catch(() => {});
 
       if (project.notificationEmail) {
         const emailKey = await decryptSecret(project.emailApiKeyEncrypted);

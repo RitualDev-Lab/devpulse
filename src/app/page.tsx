@@ -1,6 +1,7 @@
 import { PORTAL_DOMAIN } from "@/lib/config/app-url";
 import React from "react";
 import Link from "next/link";
+import { headers } from "next/headers";
 import {
   Activity,
   ArrowRight,
@@ -70,6 +71,7 @@ const HOME_FAQ_ITEMS = [
 
 export default async function HomePage() {
   const preview = await loadPublicShowcasePreview();
+  const nonce = (await headers()).get("x-nonce") || undefined;
   const structuredData = {
     "@context": "https://schema.org",
     "@graph": [
@@ -126,6 +128,7 @@ export default async function HomePage() {
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col overflow-x-hidden selection:bg-indigo-500/30 selection:text-white">
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
       {/* Navigation Bar */}

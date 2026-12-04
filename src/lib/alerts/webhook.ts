@@ -4,11 +4,21 @@
  * via centralized safeWebhookPost (SSRF/DNS-rebinding verification, timeouts, redirect blocking, circuit breaker).
  */
 
+import crypto from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { projects, webhookDeliveries } from "@/db/schema";
 import { decryptSecret } from "@/lib/security/crypto";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
-import { safeWebhookPost } from "@/lib/security/safe-http";
+import { safeWebhookPost, type SafePostResult } from "@/lib/security/safe-http";
+import { maskWebhookTarget } from "./mask";
+
+export { maskWebhookTarget };
 
 export interface AlertPayload {
+  projectId?: string;
+  incidentId?: string;
+  replayedFromId?: string;
   eventId?: string;
   fingerprint?: string;
   occurrenceCount?: number;
@@ -107,6 +117,65 @@ export async function dispatchCrashAlerts(
 }
 
 /**
+ * Strips any transport-only / circular fields and keeps canonical non-secret AlertPayload JSON for replay.
+ */
+function buildReplayablePayloadJson(data: AlertPayload): string {
+  const canonical: AlertPayload = {
+    projectId: data.projectId,
+    incidentId: data.incidentId,
+    eventId: data.eventId,
+    fingerprint: data.fingerprint,
+    occurrenceCount: data.occurrenceCount,
+    projectName: data.projectName,
+    projectSlug: data.projectSlug,
+    errorName: data.errorName,
+    message: data.message,
+    runtime: data.runtime,
+    version: data.version ?? null,
+    os: data.os ?? null,
+    environment: data.environment ?? null,
+    reporterEmail: data.reporterEmail ?? null,
+    r2ObjectKey: data.r2ObjectKey ?? null,
+    payloadSizeBytes: data.payloadSizeBytes,
+    dashboardUrl: data.dashboardUrl,
+  };
+  return JSON.stringify(canonical);
+}
+
+async function recordWebhookDelivery(params: {
+  channel: AlertChannelId;
+  target: string;
+  data: AlertPayload;
+  result: SafePostResult;
+}): Promise<string | null> {
+  const { channel, target, data, result } = params;
+  if (!data.projectId) return null;
+
+  const id = `whd_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const errorMessage = result.ok
+    ? null
+    : result.blockedReason || (result.circuitOpen ? "circuit_open" : "delivery_failed");
+
+  try {
+    await db.insert(webhookDeliveries).values({
+      id,
+      projectId: data.projectId,
+      incidentId: data.incidentId ?? null,
+      channel,
+      targetMasked: maskWebhookTarget(channel, target),
+      payloadJson: buildReplayablePayloadJson(data),
+      httpStatus: result.status ?? null,
+      ok: result.ok,
+      errorMessage,
+      replayedFromId: data.replayedFromId ?? null,
+    });
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Dispatches an alert strictly to the selected subset of channels (used by Step-1 / Step-2 Escalation Policies).
  */
 export async function dispatchTargetedChannels(
@@ -114,7 +183,7 @@ export async function dispatchTargetedChannels(
   channels: readonly string[],
   payload: AlertPayload
 ) {
-  const promises: Promise<any>[] = [];
+  const promises: Promise<boolean>[] = [];
   const wanted = new Set(channels.map((c) => c.toLowerCase()));
 
   if (wanted.has("discord") && config.discordWebhookUrl) {
@@ -142,6 +211,73 @@ export async function dispatchTargetedChannels(
   }
 
   return Promise.allSettled(promises);
+}
+
+/**
+ * Replays a previously recorded webhook delivery using current project webhook credentials.
+ */
+export async function replayWebhookDelivery(params: {
+  projectId: string;
+  deliveryId: string;
+}): Promise<{ ok: boolean; channel: string; error?: string; replayedFromId: string }> {
+  const [delivery] = await db
+    .select()
+    .from(webhookDeliveries)
+    .where(and(eq(webhookDeliveries.id, params.deliveryId), eq(webhookDeliveries.projectId, params.projectId)))
+    .limit(1);
+
+  if (!delivery) {
+    return {
+      ok: false,
+      channel: "unknown",
+      error: "Webhook delivery record not found",
+      replayedFromId: params.deliveryId,
+    };
+  }
+
+  const [proj] = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, params.projectId))
+    .limit(1);
+
+  if (!proj) {
+    return {
+      ok: false,
+      channel: delivery.channel,
+      error: "Project not found",
+      replayedFromId: delivery.id,
+    };
+  }
+
+  const parsedPayload = JSON.parse(delivery.payloadJson) as AlertPayload;
+  const replayPayload: AlertPayload = {
+    ...parsedPayload,
+    projectId: params.projectId,
+    incidentId: delivery.incidentId ?? parsedPayload.incidentId,
+    replayedFromId: delivery.id,
+  };
+
+  const config = await resolveDecryptedWebhookConfig(proj);
+  const results = await dispatchTargetedChannels(config, [delivery.channel], replayPayload);
+
+  if (results.length === 0) {
+    return {
+      ok: false,
+      channel: delivery.channel,
+      error: `Channel '${delivery.channel}' is not currently configured on this project`,
+      replayedFromId: delivery.id,
+    };
+  }
+
+  const first = results[0];
+  const delivered = first.status === "fulfilled" && first.value === true;
+  return {
+    ok: delivered,
+    channel: delivery.channel,
+    error: delivered ? undefined : `Replay delivery to ${delivery.channel} failed`,
+    replayedFromId: delivery.id,
+  };
 }
 
 /**
@@ -176,6 +312,7 @@ export async function sendDiscordAlert(webhookUrl: string, data: AlertPayload) {
   };
 
   const res = await safeWebhookPost({ url: webhookUrl, body, label: "Discord" });
+  await recordWebhookDelivery({ channel: "discord", target: webhookUrl, data, result: res });
   return res.ok;
 }
 
@@ -227,6 +364,7 @@ export async function sendSlackAlert(webhookUrl: string, data: AlertPayload) {
   };
 
   const res = await safeWebhookPost({ url: webhookUrl, body, label: "Slack" });
+  await recordWebhookDelivery({ channel: "slack", target: webhookUrl, data, result: res });
   return res.ok;
 }
 
@@ -251,6 +389,7 @@ export async function sendTelegramAlert(
     },
     label: "Telegram",
   });
+  await recordWebhookDelivery({ channel: "telegram", target: chatId, data, result: res });
   return res.ok;
 }
 
@@ -293,6 +432,7 @@ export async function sendGenericWebhookAlert(webhookUrl: string, data: AlertPay
     },
     label: "Generic Webhook",
   });
+  await recordWebhookDelivery({ channel: "generic", target: webhookUrl, data, result: res });
   return res.ok;
 }
 
@@ -329,6 +469,7 @@ export async function sendPagerDutyAlert(routingKey: string, data: AlertPayload)
     body,
     label: "PagerDuty",
   });
+  await recordWebhookDelivery({ channel: "pagerduty", target: routingKey, data, result: res });
   return res.ok;
 }
 
@@ -362,6 +503,7 @@ export async function sendOpsGenieAlert(apiKey: string, data: AlertPayload) {
     timeoutMs: 4000,
     label: "OpsGenie",
   });
+  await recordWebhookDelivery({ channel: "opsgenie", target: apiKey, data, result: res });
   return res.ok;
 }
 
@@ -404,5 +546,6 @@ export async function sendTeamsAlert(webhookUrl: string, data: AlertPayload) {
     timeoutMs: 4000,
     label: "Microsoft Teams",
   });
+  await recordWebhookDelivery({ channel: "teams", target: webhookUrl, data, result: res });
   return res.ok;
 }

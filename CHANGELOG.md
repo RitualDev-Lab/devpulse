@@ -24,5 +24,4 @@
 - LICENSE (MIT) and this changelog.
 
 ### Known gaps
-- ESLint reports pre-existing errors (`no-explicit-any`, unused variables); the lint job is non-gating.
-- Local development requires a libSQL server (`turso dev`); `file:` URLs are not supported by the web client.
+- Local development requires a libSQL server (`turso dev` or `docker compose up libsql`); `file:` URLs are not supported by the web client.

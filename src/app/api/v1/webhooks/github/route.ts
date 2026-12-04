@@ -5,6 +5,7 @@ import { eq, and, inArray, sql } from "drizzle-orm";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { verifyGitHubSignature } from "@/lib/security/github-webhook";
 import { classifyGitHubWebhookEvent } from "@/lib/github/webhook-events";
+import { correlateDeployWithCrashesAndFlags } from "@/lib/deployments/correlation";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,13 @@ export async function POST(req: NextRequest) {
           headers: req.headers,
           metadata: { commitSha: classified.commitSha, repo: repoFullName },
         });
+        await correlateDeployWithCrashesAndFlags({
+          projectId: proj.id,
+          version,
+          commitSha: classified.commitSha,
+          provider: releaseSource,
+          deployer: classified.author,
+        }).catch(() => null);
       } else if (classified.kind === "branch_commit") {
         // Branch pushes are recorded as commit events, keeping formal project_releases clean
         await recordAuditEvent({
@@ -115,8 +123,9 @@ export async function POST(req: NextRequest) {
           },
         });
       } else if (classified.kind === "deployment_status") {
+        const depId = `dep_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
         await db.insert(deployments).values({
-          id: `dep_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+          id: depId,
           projectId: proj.id,
           provider: "github_actions",
           version: classified.version,
@@ -126,6 +135,14 @@ export async function POST(req: NextRequest) {
           status: classified.status,
           deploymentUrl: classified.deploymentUrl,
         });
+        await correlateDeployWithCrashesAndFlags({
+          projectId: proj.id,
+          deploymentId: depId,
+          version: classified.version,
+          commitSha: classified.commitSha,
+          provider: "github_actions",
+          deployer: classified.deployer,
+        }).catch(() => null);
       } else if (
         ghEvent === "pull_request" &&
         payload.action === "closed" &&

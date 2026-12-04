@@ -2,17 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/db";
 import { auditLogs, organizationMembers, organizations } from "@/db/schema";
-import { and, asc, eq, isNull, or } from "drizzle-orm";
-import { verifyAuditChain } from "@/lib/security/audit-chain";
+import { and, asc, eq, gt, isNull, or } from "drizzle-orm";
+import { verifyAuditChain, type AuditChainCheckpoint } from "@/lib/security/audit-chain";
 
 export const dynamic = "force-dynamic";
 
-const MAX_CHAIN_ENTRIES = 5000;
+const DEFAULT_BATCH_SIZE = 1000;
+const MAX_BATCH_SIZE = 2500;
+const MAX_CHUNKS_PER_REQUEST = 10;
 
 /**
  * Verifies the audit hash chain per organization (?organizationId=...) when specified,
  * or for the caller's own unscoped actions.
- * Chains longer than MAX_CHAIN_ENTRIES are not verified in-request.
+ * Uses paginated sequence checkpoints (?cursorSeq=&expectedPrev=&batchSize=) so chains larger than
+ * 5,000 rows are verified cleanly across bounded chunks without dropping or timing out.
  */
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -21,6 +24,14 @@ export async function GET(req: NextRequest) {
   }
 
   const organizationId = req.nextUrl.searchParams.get("organizationId")?.trim() || null;
+  const rawCursorSeq = Number(req.nextUrl.searchParams.get("cursorSeq") || "0");
+  const initialCursorSeq = Number.isFinite(rawCursorSeq) && rawCursorSeq > 0 ? Math.floor(rawCursorSeq) : 0;
+  const rawExpectedPrev = req.nextUrl.searchParams.get("expectedPrev")?.trim() || "GENESIS";
+  const rawBatchSize = Number(req.nextUrl.searchParams.get("batchSize") || DEFAULT_BATCH_SIZE);
+  const batchSize = Math.max(
+    10,
+    Math.min(MAX_BATCH_SIZE, Number.isFinite(rawBatchSize) ? Math.floor(rawBatchSize) : DEFAULT_BATCH_SIZE)
+  );
 
   if (organizationId) {
     const [ownedOrg] = await db
@@ -50,34 +61,72 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const rows = await db
-    .select()
-    .from(auditLogs)
-    .where(
-      organizationId
-        ? eq(auditLogs.organizationId, organizationId)
-        : and(eq(auditLogs.userId, user.id), isNull(auditLogs.organizationId))
-    )
-    .orderBy(asc(auditLogs.seq), asc(auditLogs.createdAt))
-    .limit(MAX_CHAIN_ENTRIES + 1);
+  const baseFilter = organizationId
+    ? eq(auditLogs.organizationId, organizationId)
+    : and(eq(auditLogs.userId, user.id), isNull(auditLogs.organizationId));
 
-  if (rows.length > MAX_CHAIN_ENTRIES) {
-    return NextResponse.json({
-      valid: null,
-      complete: false,
-      scope: organizationId ? "organization" : "own-actions",
-      ...(organizationId ? { organizationId } : {}),
-      reason: `Chain has more than ${MAX_CHAIN_ENTRIES} entries; verification is not run in-request.`,
-    });
+  let cursorSeq = initialCursorSeq;
+  let checkpoint: AuditChainCheckpoint = {
+    expectedPrev: initialCursorSeq > 0 ? rawExpectedPrev : "GENESIS",
+    expectedSeq: initialCursorSeq,
+    chainStarted: initialCursorSeq > 0,
+  };
+  let totalChecked = 0;
+  let lastRow: typeof auditLogs.$inferSelect | null = null;
+  let hasMore = false;
+
+  for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS_PER_REQUEST; chunkIdx++) {
+    const rows = await db
+      .select()
+      .from(auditLogs)
+      .where(cursorSeq > 0 ? and(baseFilter, gt(auditLogs.seq, cursorSeq)) : baseFilter)
+      .orderBy(asc(auditLogs.seq), asc(auditLogs.createdAt))
+      .limit(batchSize + 1);
+
+    hasMore = rows.length > batchSize;
+    const chunk = hasMore ? rows.slice(0, batchSize) : rows;
+    if (chunk.length === 0) {
+      hasMore = false;
+      break;
+    }
+
+    const res = await verifyAuditChain(chunk, checkpoint);
+    totalChecked += res.checked;
+
+    if (!res.valid) {
+      return NextResponse.json({
+        valid: false,
+        checked: totalChecked,
+        brokenAtId: res.brokenAtId,
+        reason: res.reason,
+        checkpoint,
+        complete: false,
+        scope: organizationId ? "organization" : "own-actions",
+        ...(organizationId ? { organizationId } : {}),
+      });
+    }
+
+    lastRow = chunk[chunk.length - 1];
+    cursorSeq = lastRow.seq;
+    if (res.nextCheckpoint) {
+      checkpoint = res.nextCheckpoint;
+    }
+
+    if (!hasMore) break;
   }
 
-  const result = await verifyAuditChain(rows);
-  const last = rows[rows.length - 1];
-  const head = last ? { seq: last.seq, entryHash: last.entryHash, createdAt: last.createdAt } : null;
+  const head = lastRow
+    ? { seq: lastRow.seq, entryHash: lastRow.entryHash, createdAt: lastRow.createdAt }
+    : null;
+
   return NextResponse.json({
-    ...result,
+    valid: true,
+    checked: totalChecked,
     head,
-    complete: true,
+    complete: !hasMore,
+    nextCursorSeq: hasMore ? cursorSeq : null,
+    nextExpectedPrev: hasMore ? checkpoint.expectedPrev : null,
+    checkpoint,
     scope: organizationId ? "organization" : "own-actions",
     ...(organizationId ? { organizationId } : {}),
   });

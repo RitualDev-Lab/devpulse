@@ -14,6 +14,7 @@ import { dispatchTargetedChannels, resolveDecryptedWebhookConfig, type WebhookCo
 import { sendTransactionalEmail } from "./email";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { computeIncidentSlaDeadlines, evaluateIncidentSlaStatus } from "@/lib/incidents/engine";
 
 export interface AnomalyDetectionResult {
   currentValue: number;
@@ -145,6 +146,8 @@ async function notifyStepChannels(params: {
   const dashboardUrl = `${PUBLIC_APP_URL}/dashboard/crashes?project=${proj.slug}`;
 
   await dispatchTargetedChannels(cfg, channels, {
+    projectId: proj.id,
+    incidentId,
     eventId: incidentId,
     projectName: proj.name,
     projectSlug: proj.slug,
@@ -267,6 +270,11 @@ export async function evaluateProjectAlertRules(projectId: string) {
       : parseChannelsJson(rule.channelsJson);
     const ackMinutes = policy ? Math.max(1, policy.ackTimeoutMinutes) : 15;
     const escalateAt = policy ? new Date(nowMs + ackMinutes * 60_000).toISOString() : null;
+    const { slaAckDeadlineAt, slaResolveDeadlineAt } = computeIncidentSlaDeadlines({
+      severity: "critical",
+      ackTimeoutMinutes: ackMinutes,
+      createdAtMs: nowMs,
+    });
 
     const incId = `alrt_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
     await db.insert(alertIncidents).values({
@@ -274,11 +282,17 @@ export async function evaluateProjectAlertRules(projectId: string) {
       projectId,
       ruleId: rule.id,
       policyId: policy?.id || null,
+      source: "alert_rule",
       title: rule.name,
       severity: "critical",
       triggerValue,
       anomalyScore: anomalyScoreStr,
       status: "triggered",
+      lifecycleState: "open",
+      ownerUsername: policy?.step1Target || null,
+      slaAckDeadlineAt,
+      slaResolveDeadlineAt,
+      slaBreached: false,
       currentStep: 1,
       escalateAt,
     });
@@ -318,7 +332,8 @@ export async function evaluateProjectAlertRules(projectId: string) {
  * Escalates unacknowledged Step-1 alert incidents whose ack timeout has elapsed to Step-2 Lead targets.
  */
 export async function processPendingEscalations(): Promise<{ escalated: number }> {
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const dueIncidents = await db
     .select()
     .from(alertIncidents)
@@ -334,7 +349,13 @@ export async function processPendingEscalations(): Promise<{ escalated: number }
   let escalated = 0;
 
   for (const inc of dueIncidents) {
-    if (!inc.escalateAt || inc.escalateAt > nowIso) continue;
+    const sla = evaluateIncidentSlaStatus(inc, nowMs);
+    if (!inc.escalateAt || inc.escalateAt > nowIso) {
+      if (sla.slaBreached && !inc.slaBreached) {
+        await db.update(alertIncidents).set({ slaBreached: true }).where(eq(alertIncidents.id, inc.id));
+      }
+      continue;
+    }
     if (!inc.policyId) continue;
 
     const [[policy], [proj]] = await Promise.all([
@@ -346,7 +367,12 @@ export async function processPendingEscalations(): Promise<{ escalated: number }
 
     await db
       .update(alertIncidents)
-      .set({ status: "escalated", currentStep: 2 })
+      .set({
+        status: "escalated",
+        currentStep: 2,
+        ownerUsername: policy.step2Target || inc.ownerUsername,
+        slaBreached: sla.slaBreached,
+      })
       .where(eq(alertIncidents.id, inc.id));
 
     const step2Channels = parseChannelsJson(policy.step2ChannelsJson);

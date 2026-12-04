@@ -1,19 +1,82 @@
 /**
- * Envelope Encryption Helper (AES-256-GCM) with Versioned Key Support
+ * Envelope Encryption Helper (AES-256-GCM + External KMS Envelope) with Versioned Key Support
  * Encrypts sensitive user tokens & provider credentials at rest in Turso
- * using SECRET_ENCRYPTION_KEY (or ENCRYPTION_MASTER_KEY) stored in server env.
+ * using SECRET_ENCRYPTION_KEY (or ENCRYPTION_MASTER_KEY) stored in server env, OR delegates
+ * DEK wrapping to AWS KMS / GCP KMS / HashiCorp Vault Transit when DEVPULSE_KMS_PROVIDER is set.
  *
- * Ciphertext format: `enc:<keyVersion>:<12-byte-iv-base64>:<ciphertext+tag-base64>`
- * Supports key rotation via SECRET_ENCRYPTION_KEY_VERSION (default `v1`) and
- * optional legacy decryption keys (`ENCRYPTION_MASTER_KEY`, `SECRET_ENCRYPTION_KEY_PREVIOUS`).
+ * Ciphertext formats:
+ *  - `enc:<keyVersion>:<12-byte-iv-base64>:<ciphertext+tag-base64>`
+ *  - `kms:v1:<base64(DevPulseEnvelopeRecord)>`
  */
+
+import {
+  decryptWithKmsEnvelope,
+  encryptWithKmsEnvelope,
+  type DevPulseEnvelopeRecord,
+  type DevPulseKmsConfig,
+  type DevPulseKmsProvider,
+} from "@/lib/security/kms-envelope";
 
 const CURRENT_KEY_VERSION = (
   process.env.SECRET_ENCRYPTION_KEY_VERSION?.trim() || "v1"
 ).replace(/[^a-zA-Z0-9_-]/g, "");
 
+const KMS_ENVELOPE_PREFIX = "kms:v1:";
+
 function prefixForVersion(version: string): string {
   return `enc:${version}:`;
+}
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function decodeUtf8Base64(b64: string): string {
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+export function resolveActiveKmsConfigFromEnv(): DevPulseKmsConfig | null {
+  const rawProvider = process.env.DEVPULSE_KMS_PROVIDER?.trim() as DevPulseKmsProvider | undefined;
+  if (!rawProvider) return null;
+
+  if (
+    rawProvider !== "aws-kms" &&
+    rawProvider !== "gcp-kms" &&
+    rawProvider !== "vault" &&
+    rawProvider !== "local-wrap"
+  ) {
+    return null;
+  }
+
+  const keyId = process.env.DEVPULSE_KMS_KEY_ID?.trim() || "devpulse-primary";
+  const keyVersion = CURRENT_KEY_VERSION;
+  const endpoint = process.env.DEVPULSE_KMS_ENDPOINT?.trim();
+  const authToken = process.env.DEVPULSE_KMS_AUTH_TOKEN?.trim();
+  const namespace = process.env.DEVPULSE_KMS_NAMESPACE?.trim();
+  const masterWrapSecret =
+    process.env.SECRET_ENCRYPTION_KEY?.trim() || process.env.ENCRYPTION_MASTER_KEY?.trim();
+
+  if (rawProvider !== "local-wrap" && !endpoint) {
+    return null;
+  }
+  if (rawProvider === "local-wrap" && !masterWrapSecret) {
+    return null;
+  }
+
+  return {
+    provider: rawProvider,
+    keyId,
+    keyVersion,
+    endpoint,
+    authToken,
+    namespace,
+    masterWrapSecret,
+  };
 }
 
 function decodeKeyBytes(raw: string): Uint8Array {
@@ -87,13 +150,29 @@ function getCandidateKeyMaterials(version?: string): string[] {
 }
 
 export function isEncryptedValue(val?: string | null): boolean {
-  return Boolean(val && /^enc:[a-zA-Z0-9_-]+:/.test(val));
+  return Boolean(
+    val && (/^enc:[a-zA-Z0-9_-]+:/.test(val) || val.startsWith(KMS_ENVELOPE_PREFIX))
+  );
 }
 
 export async function encryptSecret(plaintext?: string | null): Promise<string | null> {
   if (!plaintext) return null;
   const trimmed = plaintext.trim();
   if (!trimmed) return null;
+
+  const kmsCfg = resolveActiveKmsConfigFromEnv();
+  if (kmsCfg) {
+    if (trimmed.startsWith(KMS_ENVELOPE_PREFIX)) {
+      const existingRaw = JSON.parse(decodeUtf8Base64(trimmed.slice(KMS_ENVELOPE_PREFIX.length))) as DevPulseEnvelopeRecord;
+      if (existingRaw.keyVersion === kmsCfg.keyVersion && existingRaw.provider === kmsCfg.provider) {
+        return trimmed;
+      }
+    }
+    const rawPlain = isEncryptedValue(trimmed) ? await decryptSecret(trimmed) : trimmed;
+    if (!rawPlain) return null;
+    const envelope = await encryptWithKmsEnvelope(rawPlain, kmsCfg, "devpulse-secret");
+    return `${KMS_ENVELOPE_PREFIX}${encodeUtf8Base64(JSON.stringify(envelope))}`;
+  }
 
   const targetPrefix = prefixForVersion(CURRENT_KEY_VERSION);
   if (trimmed.startsWith(targetPrefix)) return trimmed;
@@ -125,6 +204,29 @@ export async function decryptSecret(stored?: string | null): Promise<string | nu
   // Backward compatibility for legacy pre-encryption records
   if (!isEncryptedValue(trimmed)) {
     return trimmed;
+  }
+
+  if (trimmed.startsWith(KMS_ENVELOPE_PREFIX)) {
+    const envelope = JSON.parse(
+      decodeUtf8Base64(trimmed.slice(KMS_ENVELOPE_PREFIX.length))
+    ) as DevPulseEnvelopeRecord;
+    const envKms = resolveActiveKmsConfigFromEnv();
+    const kmsCfg: DevPulseKmsConfig =
+      envKms && envKms.provider === envelope.provider
+        ? { ...envKms, keyId: envelope.keyId, keyVersion: envelope.keyVersion }
+        : {
+            provider: envelope.provider,
+            keyId: envelope.keyId,
+            keyVersion: envelope.keyVersion,
+            endpoint: process.env.DEVPULSE_KMS_ENDPOINT?.trim(),
+            authToken: process.env.DEVPULSE_KMS_AUTH_TOKEN?.trim(),
+            namespace: process.env.DEVPULSE_KMS_NAMESPACE?.trim(),
+            masterWrapSecret:
+              process.env.SECRET_ENCRYPTION_KEY?.trim() ||
+              process.env.ENCRYPTION_MASTER_KEY?.trim() ||
+              process.env.SECRET_ENCRYPTION_KEY_PREVIOUS?.trim(),
+          };
+    return decryptWithKmsEnvelope(envelope, kmsCfg);
   }
 
   const match = trimmed.match(/^enc:([a-zA-Z0-9_-]+):([^:]+):([^:]+)$/);

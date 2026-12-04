@@ -4,15 +4,17 @@ This document defines the deployment topology, storage modes, database tenant is
 
 ---
 
-## 1. Dual-Mode Storage Adapter (`src/db/enterprise-adapter.ts`)
+## 1. Active Runtime Storage & Enterprise Adapter Modules (`src/db/enterprise-adapter.ts`)
 
-Configure `DEVPULSE_STORAGE_MODE` via Helm (`architecture.mode`) or environment variables:
+By default, DevPulse's active Drizzle runtime (`src/db/index.ts`) runs on **Turso / self-hosted `libsql-server` + Cloudflare R2** (`edge` mode) for sub-50ms global edge deployments and `docker-compose.yml` self-hosting.
 
-| Mode | Relational Store | Analytical Time-Series Store | Object Store | Use Case |
+Enterprise VPC helper modules (`src/db/enterprise-adapter.ts`, `src/db/postgres-rls.ts`, `drizzle/pg-rls-migration.sql`, `src/lib/security/openfga.ts`) provide tested scaffolding for regulated environments extending into dedicated Postgres / ClickHouse / OpenFGA topologies:
+
+| Mode | Relational Store | Analytical Time-Series Store | Object Store | Integration Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **`edge`** (default) | Managed libSQL / Turso | Hourly rollup tables | Cloudflare R2 | SaaS Cloud & lightweight edge workers |
-| **`lean`** | PostgreSQL 16 + `FORCE RLS` | TimescaleDB hypertables | AWS S3 / MinIO | Single-VPC teams up to 50M events/mo |
-| **`scale`** | PostgreSQL 16 + `FORCE RLS` | ClickHouse cluster | AWS S3 / MinIO | Enterprise fleets 100M–10B+ events/mo |
+| **`edge`** (active default) | Managed Turso / self-hosted `libsql-server` | Hourly rollup tables + Analytics Engine | Cloudflare R2 (`DEVPULSE_R2` + S3-compatible) | **Active runtime default** (Workers, Docker Compose, Helm) |
+| **`lean`** | PostgreSQL 16 + `FORCE RLS` | TimescaleDB / Indexed Partitions | AWS S3 / MinIO | Adapter helpers & RLS SQL provided (`withTenantTx`) |
+| **`scale`** | PostgreSQL 16 + `FORCE RLS` | ClickHouse cluster | AWS S3 / MinIO | Adapter helpers & Terraform VPC SG scaffolding provided |
 
 ---
 
