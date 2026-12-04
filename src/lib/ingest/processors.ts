@@ -5,6 +5,7 @@ import {
   otelSpans,
   otelTraces,
   projectReleases,
+  projects,
   structuredLogs,
 } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";
@@ -17,7 +18,7 @@ import { recordCrashIssueOccurrence } from "@/lib/crashes/issues";
 import { maybeAutoEscalateGitHubIssue } from "@/lib/crashes/github-auto";
 import { scrubBreadcrumbs, scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
 import { checkAndReserveStorageQuota, confirmPendingUpload } from "@/lib/storage/quota";
-import { putR2Object } from "@/lib/storage/r2";
+import { gzipCompressUtf8, putR2Object } from "@/lib/storage/r2";
 import { decryptSecret } from "@/lib/security/crypto";
 import { buildFatalCrashEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
@@ -30,7 +31,9 @@ import type {
   DevPulseIngestQueueMessage,
   LokiLogsQueueMessage,
   OtlpTracesQueueMessage,
+  SnapshotRefreshQueueMessage,
 } from "./types";
+import { refreshProjectSnapshots, type SnapshotKey } from "@/lib/dashboard/snapshots";
 
 const R2_OFFLOAD_THRESHOLD_BYTES = 4096;
 const MAX_TURSO_PREVIEW_CHARS = 2000;
@@ -51,9 +54,132 @@ export interface ProcessedCrashResult {
   };
 }
 
+export interface PrecomputedR2Offload {
+  r2ObjectKey: string | null;
+  storageProvider: string;
+  quotaExceeded: boolean;
+}
+
+function buildCrashCombinedPayload(msg: CrashEventQueueMessage): {
+  rawStack: string;
+  rawLogs: string;
+  rawReplay: CrashEventQueueMessage["validated"]["replayFrames"];
+  replayBreadcrumbs: Array<Record<string, unknown>>;
+  combinedPayload: string | null;
+  payloadBytes: number;
+} {
+  const { body, validated } = msg;
+  const rawStack = validated.rawStack ? scrubTelemetryText(validated.rawStack) : "";
+  const rawLogs = validated.rawLogs ? scrubTelemetryText(validated.rawLogs) : "";
+  const rawReplay = validated.replayFrames;
+  const replayBreadcrumbs = rawReplay.map((f) => ({
+    timestamp: f.tIso,
+    category: "replay",
+    level: f.kind,
+    message: scrubTelemetryText(f.label),
+    data: {
+      offsetMs: f.offsetMs,
+      detail: f.detail ? scrubTelemetryText(f.detail) : undefined,
+    },
+  }));
+  const replayDump =
+    rawReplay.length > 0
+      ? `\n\n--- SESSION REPLAY TIMELINE (${rawReplay.length} frames) ---\n${JSON.stringify(replayBreadcrumbs)}`
+      : "";
+  const baseLogs = rawLogs
+    ? `${rawStack ? rawStack + "\n\n" : ""}--- TERMINAL OUTPUT LOGS ---\n${rawLogs}`
+    : rawStack || "";
+  const combinedPayload = baseLogs || replayDump ? `${baseLogs}${replayDump}`.trim() : null;
+  const payloadBytes = combinedPayload ? new TextEncoder().encode(combinedPayload).byteLength : 0;
+  return { rawStack, rawLogs, rawReplay, replayBreadcrumbs, combinedPayload, payloadBytes };
+}
+
+function shouldOffloadToR2(payload: {
+  combinedPayload: string | null;
+  payloadBytes: number;
+  rawLogs: string;
+  rawReplay: unknown[];
+}): boolean {
+  return Boolean(
+    payload.combinedPayload &&
+      (payload.payloadBytes > R2_OFFLOAD_THRESHOLD_BYTES ||
+        payload.rawLogs.length > 0 ||
+        payload.rawReplay.length > 0)
+  );
+}
+
+/**
+ * Compacts >=2 offloadable crash payloads per `(userId, projectId)` inside a Queue batch
+ * into one gzipped NDJSON chunk PUT instead of 1 Class A PUT per event.
+ */
+async function compactCrashBatchR2Offloads(
+  crashMsgs: CrashEventQueueMessage[]
+): Promise<Map<string, PrecomputedR2Offload>> {
+  const results = new Map<string, PrecomputedR2Offload>();
+  const groups = new Map<
+    string,
+    Array<{ userId: string; projectId: string; eventId: string; payload: string }>
+  >();
+
+  for (const msg of crashMsgs) {
+    const built = buildCrashCombinedPayload(msg);
+    if (!shouldOffloadToR2(built) || !built.combinedPayload) continue;
+    const gKey = `${msg.project.userId}::${msg.project.id}`;
+    const list = groups.get(gKey) ?? [];
+    list.push({
+      userId: msg.project.userId,
+      projectId: msg.project.id,
+      eventId: msg.eventId,
+      payload: built.combinedPayload,
+    });
+    groups.set(gKey, list);
+  }
+
+  for (const entries of groups.values()) {
+    if (entries.length < 2) continue;
+    const { userId, projectId } = entries[0];
+    const ndjson = entries
+      .map((item) => JSON.stringify({ eventId: item.eventId, payload: item.payload }))
+      .join("\n");
+    const { bytes, gzipped } = await gzipCompressUtf8(ndjson);
+    const quota = await checkAndReserveStorageQuota(userId, bytes.byteLength);
+
+    if (!quota.allowed) {
+      for (const item of entries) {
+        results.set(item.eventId, { r2ObjectKey: null, storageProvider: "turso", quotaExceeded: true });
+      }
+      continue;
+    }
+    if (!quota.context.credentials) continue;
+
+    const batchId = crypto.randomUUID().replace(/-/g, "").slice(0, 14);
+    const ext = gzipped ? "ndjson.gz" : "ndjson";
+    const chunkKey = `${quota.context.prefix}/${userId}/${projectId}/crashes/batch_${batchId}.${ext}`;
+    const putRes = await putR2Object(
+      quota.context.credentials,
+      chunkKey,
+      bytes,
+      gzipped ? "application/x-ndjson" : "application/x-ndjson; charset=utf-8"
+    );
+
+    if (putRes.ok) {
+      for (const item of entries) {
+        results.set(item.eventId, {
+          r2ObjectKey: `${chunkKey}/ev/${item.eventId}`,
+          storageProvider: quota.context.provider,
+          quotaExceeded: false,
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
 export async function processCrashEvent(
   msg: CrashEventQueueMessage,
-  cfEnv?: DevPulseCloudflareEnv | null
+  cfEnv?: DevPulseCloudflareEnv | null,
+  precomputedOffload?: Map<string, PrecomputedR2Offload>
 ): Promise<ProcessedCrashResult> {
   const { eventId, project, body, validated, countryCode, attachmentUrl } = msg;
 
@@ -67,8 +193,14 @@ export async function processCrashEvent(
   const message = scrubTelemetryText(
     String(body.message || "An unexpected error occurred").slice(0, 2000)
   );
-  const rawStack = validated.rawStack ? scrubTelemetryText(validated.rawStack) : "";
-  const rawLogs = validated.rawLogs ? scrubTelemetryText(validated.rawLogs) : "";
+  const {
+    rawStack,
+    rawLogs,
+    rawReplay,
+    replayBreadcrumbs,
+    combinedPayload,
+    payloadBytes,
+  } = buildCrashCombinedPayload(msg);
   const runtime = String(body.runtime || "node").slice(0, 50);
   const version =
     body.version || body.release ? String(body.version || body.release).slice(0, 50) : null;
@@ -79,17 +211,6 @@ export async function processCrashEvent(
   const rawBreadcrumbs = Array.isArray(body.breadcrumbs)
     ? scrubBreadcrumbs(body.breadcrumbs.slice(-50))
     : [];
-  const rawReplay = validated.replayFrames;
-  const replayBreadcrumbs = rawReplay.map((f) => ({
-    timestamp: f.tIso,
-    category: "replay",
-    level: f.kind,
-    message: scrubTelemetryText(f.label),
-    data: {
-      offsetMs: f.offsetMs,
-      detail: f.detail ? scrubTelemetryText(f.detail) : undefined,
-    },
-  }));
   const mergedTimeline = [...rawBreadcrumbs, ...replayBreadcrumbs];
   const breadcrumbsJson =
     mergedTimeline.length > 0 ? JSON.stringify(mergedTimeline).slice(0, 16000) : null;
@@ -171,16 +292,6 @@ export async function processCrashEvent(
     }
   }
 
-  const replayDump =
-    rawReplay.length > 0
-      ? `\n\n--- SESSION REPLAY TIMELINE (${rawReplay.length} frames) ---\n${JSON.stringify(replayBreadcrumbs)}`
-      : "";
-  const baseLogs = rawLogs
-    ? `${rawStack ? rawStack + "\n\n" : ""}--- TERMINAL OUTPUT LOGS ---\n${rawLogs}`
-    : rawStack || "";
-  const combinedPayload = baseLogs || replayDump ? `${baseLogs}${replayDump}`.trim() : null;
-  const payloadBytes = combinedPayload ? new TextEncoder().encode(combinedPayload).byteLength : 0;
-
   let storedInlinePreview: string | null = combinedPayload
     ? combinedPayload.slice(0, MAX_TURSO_PREVIEW_CHARS)
     : null;
@@ -188,10 +299,15 @@ export async function processCrashEvent(
   let storageProvider = "turso";
   let quotaExceeded = false;
 
-  if (
-    combinedPayload &&
-    (payloadBytes > R2_OFFLOAD_THRESHOLD_BYTES || rawLogs.length > 0 || rawReplay.length > 0)
-  ) {
+  const batched = precomputedOffload?.get(eventId);
+  if (batched) {
+    r2ObjectKey = batched.r2ObjectKey;
+    storageProvider = batched.storageProvider;
+    quotaExceeded = batched.quotaExceeded;
+    if (r2ObjectKey && combinedPayload && combinedPayload.length > MAX_TURSO_PREVIEW_CHARS) {
+      storedInlinePreview = `${combinedPayload.slice(0, MAX_TURSO_PREVIEW_CHARS)}\n\n... [Truncated preview — full ${Math.round(payloadBytes / 1024)} KB crash dump compacted in R2]`;
+    }
+  } else if (shouldOffloadToR2({ combinedPayload, payloadBytes, rawLogs, rawReplay }) && combinedPayload) {
     const quota = await checkAndReserveStorageQuota(project.userId, payloadBytes);
     if (quota.allowed && quota.context.credentials) {
       const key = `${quota.context.prefix}/${project.userId}/${project.id}/crashes/${eventId}.log`;
@@ -580,6 +696,12 @@ export async function processIngestQueueBatch(
     handle: { ack: () => void; retry: () => void };
   }> = [];
 
+  const crashMsgs = batchMessages
+    .map((qm) => qm.body)
+    .filter((b): b is CrashEventQueueMessage => Boolean(b && b.kind === "crash_event"));
+  const compactedOffloads =
+    crashMsgs.length >= 2 ? await compactCrashBatchR2Offloads(crashMsgs).catch(() => undefined) : undefined;
+
   for (const qm of batchMessages) {
     const body = qm.body;
     if (!body || typeof body !== "object") {
@@ -595,9 +717,22 @@ export async function processIngestQueueBatch(
 
     try {
       if (body.kind === "crash_event") {
-        await processCrashEvent(body, cfEnv);
+        await processCrashEvent(body, cfEnv, compactedOffloads);
       } else if (body.kind === "otlp_traces") {
         await processOtlpTraces(body);
+      } else if (body.kind === "snapshot_refresh") {
+        const snapMsg = body as SnapshotRefreshQueueMessage;
+        const [projRow] = await db
+          .select()
+          .from(projects)
+          .where(eq(projects.id, snapMsg.projectId))
+          .limit(1);
+        if (projRow) {
+          await refreshProjectSnapshots(projRow, {
+            userIdForOAuth: snapMsg.userIdForOAuth || null,
+            keys: snapMsg.keys as SnapshotKey[] | undefined,
+          });
+        }
       }
       qm.ack();
       acked++;

@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
-import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
+import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
 import { processLokiLogsBatch } from "@/lib/ingest/processors";
-import { readBoundedRequestText } from "@/lib/validation/event-ingest";
+import { readBoundedRequestBytes, readBoundedRequestText } from "@/lib/validation/event-ingest";
+import { decodeLokiPushProtobuf, LokiBinaryLimitError } from "@/lib/logs/loki-protobuf";
 import type { LokiLogsQueueMessage } from "@/lib/ingest/types";
 
 export const dynamic = "force-dynamic";
@@ -48,49 +49,90 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const bounded = await readBoundedRequestText(req, 2 * 1024 * 1024, {
-      maxCompressedBytes: 512 * 1024,
-    });
-    if (!bounded.ok) {
-      return NextResponse.json(
-        { error: bounded.error },
-        { status: bounded.status, headers: { ...CORS_HEADERS, ...rlHeaders } }
-      );
-    }
-
-    const project = await verifyTelemetryApiKey(rawKey);
-    if (!project) {
-      return NextResponse.json(
-        { error: "Invalid telemetry API key" },
-        { status: 403, headers: { ...CORS_HEADERS, ...rlHeaders } }
-      );
-    }
+    const contentType = (req.headers.get("content-type") || "").toLowerCase();
+    const contentEncoding = (req.headers.get("content-encoding") || "").toLowerCase();
+    const isProtobuf =
+      contentType.includes("application/x-protobuf") ||
+      contentType.includes("application/protobuf") ||
+      contentEncoding.includes("snappy");
 
     let body: unknown;
-    try {
-      body = bounded.text ? JSON.parse(bounded.text) : {};
-    } catch {
-      return NextResponse.json(
-        { error: "Invalid Loki JSON payload" },
-        { status: 400, headers: { ...CORS_HEADERS, ...rlHeaders } }
-      );
+    let project: Awaited<ReturnType<typeof verifyTelemetryApiKey>>;
+
+    if (isProtobuf) {
+      const boundedBytes = await readBoundedRequestBytes(req, 512 * 1024);
+      if (!boundedBytes.ok) {
+        return NextResponse.json(
+          { error: boundedBytes.error },
+          { status: boundedBytes.status, headers: { ...CORS_HEADERS, ...rlHeaders } }
+        );
+      }
+
+      project = await verifyTelemetryApiKey(rawKey);
+      if (!project) {
+        return NextResponse.json(
+          { error: "Invalid telemetry API key" },
+          { status: 403, headers: { ...CORS_HEADERS, ...rlHeaders } }
+        );
+      }
+
+      try {
+        body = decodeLokiPushProtobuf(boundedBytes.bytes, {
+          snappy: contentEncoding.includes("snappy") || contentType.includes("x-protobuf") ? undefined : false,
+          maxDecompressedBytes: 2 * 1024 * 1024,
+        });
+      } catch (err) {
+        const status = err instanceof LokiBinaryLimitError ? 413 : 400;
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Invalid Loki Snappy/Protobuf payload" },
+          { status, headers: { ...CORS_HEADERS, ...rlHeaders } }
+        );
+      }
+    } else {
+      const bounded = await readBoundedRequestText(req, 2 * 1024 * 1024, {
+        maxCompressedBytes: 512 * 1024,
+      });
+      if (!bounded.ok) {
+        return NextResponse.json(
+          { error: bounded.error },
+          { status: bounded.status, headers: { ...CORS_HEADERS, ...rlHeaders } }
+        );
+      }
+
+      project = await verifyTelemetryApiKey(rawKey);
+      if (!project) {
+        return NextResponse.json(
+          { error: "Invalid telemetry API key" },
+          { status: 403, headers: { ...CORS_HEADERS, ...rlHeaders } }
+        );
+      }
+
+      try {
+        body = bounded.text ? JSON.parse(bounded.text) : {};
+      } catch {
+        return NextResponse.json(
+          { error: "Invalid Loki JSON payload" },
+          { status: 400, headers: { ...CORS_HEADERS, ...rlHeaders } }
+        );
+      }
     }
+
     const entries = parseLokiOrStructuredLogs(body).slice(0, 200);
     if (entries.length === 0) {
       return new NextResponse(null, { status: 204, headers: { ...CORS_HEADERS, ...rlHeaders } });
     }
 
     const cfEnv = getCloudflareEnv();
-    writeAnalyticsEnginePoint(
-      {
-        projectId: project.id,
-        kind: "loki_log",
-        dimension1: entries[0]?.serviceName || "app",
-        dimension2: entries[0]?.level || "info",
-        dimension3: entries[0]?.traceId || "",
-        count: entries.length,
-        metric1: entries.filter((e) => e.level === "error" || e.level === "fatal").length,
-      },
+    writeAnalyticsEngineBatch(
+      entries.map((e) => ({
+        projectId: project!.id,
+        kind: "loki_log" as const,
+        dimension1: e.serviceName || "app",
+        dimension2: e.level || "info",
+        dimension3: e.traceId || "",
+        count: 1,
+        metric1: e.level === "error" || e.level === "fatal" ? 1 : 0,
+      })),
       cfEnv
     );
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { projects, errorEvents } from "@/db/schema";
 import { eq, count, and } from "drizzle-orm";
-import { readProjectSnapshots, refreshProjectSnapshots } from "@/lib/dashboard/snapshots";
+import { enqueueProjectSnapshotRefresh, readProjectSnapshots } from "@/lib/dashboard/snapshots";
 import { REGISTRY_ADAPTERS } from "@/lib/integrations/registry-adapter";
 
 interface BadgeRouteParams {
@@ -102,11 +102,11 @@ export async function GET(_req: NextRequest, { params }: BadgeRouteParams) {
 
       if (badgeType === "downloads") {
         label = "downloads";
-        let snap = await readProjectSnapshots(project.id);
-        if (snap.presentKeys.size === 0) {
-          snap = await refreshProjectSnapshots(project, {
+        const snap = await readProjectSnapshots(project.id);
+        if (snap.presentKeys.size === 0 || snap.isStale) {
+          await enqueueProjectSnapshotRefresh(project.id, {
             keys: ["npm", "pypi", "crates", "docker", "vscode", "package_connectors"],
-          }).catch(() => snap);
+          }).catch(() => {});
         }
 
         const extraDownloads = (snap.extraPackages || []).reduce((acc, pkg) => {
@@ -127,9 +127,9 @@ export async function GET(_req: NextRequest, { params }: BadgeRouteParams) {
         color = "#10b981";
       } else if (badgeType === "security") {
         label = "security";
-        let snap = await readProjectSnapshots(project.id);
-        if (snap.presentKeys.size === 0) {
-          snap = await refreshProjectSnapshots(project, { keys: ["security"] }).catch(() => snap);
+        const snap = await readProjectSnapshots(project.id);
+        if (snap.presentKeys.size === 0 || snap.isStale) {
+          await enqueueProjectSnapshotRefresh(project.id, { keys: ["security"] }).catch(() => {});
         }
         const summaries = Object.values(snap.packageSecurity || {});
         const totalCves = summaries.reduce((acc, s) => acc + Number(s.advisoryCount || 0), 0);
@@ -168,9 +168,9 @@ export async function GET(_req: NextRequest, { params }: BadgeRouteParams) {
         }
       } else if (badgeType === "stars") {
         label = "stars";
-        let snap = await readProjectSnapshots(project.id);
-        if (snap.presentKeys.size === 0 && project.githubRepo) {
-          snap = await refreshProjectSnapshots(project, { keys: ["github"] }).catch(() => snap);
+        const snap = await readProjectSnapshots(project.id);
+        if ((snap.presentKeys.size === 0 || snap.isStale) && project.githubRepo) {
+          await enqueueProjectSnapshotRefresh(project.id, { keys: ["github"] }).catch(() => {});
         }
         value = snap.githubStats ? formatNumber(snap.githubStats.stars) : "0";
         color = "#f59e0b";

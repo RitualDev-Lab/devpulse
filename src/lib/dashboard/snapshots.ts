@@ -3,6 +3,8 @@ import { dashboardWidgets, projectConnectors, projects, projectSnapshots } from 
 import { and, desc, eq } from "drizzle-orm";
 import { decryptSecret } from "@/lib/security/crypto";
 import { getUserGitHubAccessToken } from "@/lib/security/github-ownership";
+import { getCloudflareEnv, runWithWaitUntil } from "@/lib/cloudflare/env";
+import type { SnapshotRefreshQueueMessage } from "@/lib/ingest/types";
 import { ECOSYSTEM_WIDGET_DEFS } from "@/lib/dashboard/ecosystem-widgets";
 import { fetchGitRepoStats, resolveProjectGitConfig, type GitRepoStats } from "@/lib/integrations/git-provider";
 import type { GitHubRepoStats } from "@/lib/integrations/github";
@@ -39,6 +41,29 @@ import {
 } from "@/lib/integrations/registry-adapter";
 
 export const SNAPSHOT_TTL_MS = 5 * 60 * 1000; // 5 minutes fresh threshold
+export const WORKER_SAFE_SOCKET_CONCURRENCY = 5; // Stay strictly under Cloudflare Workers 6-socket cap
+
+/** Runs async mappers in bounded worker waves so upstream polling never breaches Cloudflare's 6-socket cap. */
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const workers = Math.max(1, Math.min(concurrency, items.length));
+  const out = new Array<R>(items.length);
+  let cursor = 0;
+
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        out[idx] = await mapper(items[idx], idx);
+      }
+    })
+  );
+  return out;
+}
 
 export type SnapshotKey =
   | "github"
@@ -279,6 +304,35 @@ export async function refreshProjectSnapshots(
       new Promise<null>((res) => setTimeout(() => res(null), ms)),
     ]);
 
+  const primaryTasks: Array<() => Promise<unknown>> = [
+    () => (want("github") && resolvedGitConfig ? cap(fetchGitRepoStats(resolvedGitConfig)) : Promise.resolve(null)),
+    () => (want("npm") && projectRow.npmPackage ? cap(fetchNpmStats(projectRow.npmPackage, decryptedNpmToken)) : Promise.resolve(null)),
+    () => (want("pypi") && projectRow.pypiPackage ? cap(fetchPyPiStats(projectRow.pypiPackage)) : Promise.resolve(null)),
+    () => (want("crates") && projectRow.rustCrate ? cap(fetchRustCrateStats(projectRow.rustCrate)) : Promise.resolve(null)),
+    () => (want("go") && projectRow.goModule ? cap(fetchGoModuleStats(projectRow.goModule)) : Promise.resolve(null)),
+    () => (want("docker") && projectRow.dockerImage ? cap(fetchDockerRepoStats(projectRow.dockerImage, decryptedDockerToken)) : Promise.resolve(null)),
+    () => (want("vscode") && projectRow.vscodeExtension ? cap(fetchVsCodeStats(projectRow.vscodeExtension)) : Promise.resolve(null)),
+    () => (want("mcp") && projectRow.mcpServerName ? cap(fetchMcpStats(projectRow.mcpServerName, projectRow.githubRepo)) : Promise.resolve(null)),
+    () =>
+      want("revenue")
+        ? cap(
+            fetchRevenueStats({
+              stripeKey: decryptedStripeKey,
+              dodoKey: decryptedDodoKey,
+              dodoEnv: projectRow.dodoPaymentsEnvironment,
+              githubSponsorsUsername: projectRow.githubSponsorsUsername,
+              modularConnectors: decryptedPaymentConnectors,
+            })
+          )
+        : Promise.resolve(null),
+  ];
+
+  const primaryResults = await mapWithConcurrency(
+    primaryTasks,
+    WORKER_SAFE_SOCKET_CONCURRENCY,
+    (task) => task()
+  );
+
   const [
     githubStats,
     npmStats,
@@ -289,43 +343,17 @@ export async function refreshProjectSnapshots(
     vscodeStats,
     mcpStats,
     revenueStats,
-  ] = await Promise.all([
-    want("github") && resolvedGitConfig
-      ? cap(fetchGitRepoStats(resolvedGitConfig))
-      : Promise.resolve(null),
-    want("npm") && projectRow.npmPackage
-      ? cap(fetchNpmStats(projectRow.npmPackage, decryptedNpmToken))
-      : Promise.resolve(null),
-    want("pypi") && projectRow.pypiPackage
-      ? cap(fetchPyPiStats(projectRow.pypiPackage))
-      : Promise.resolve(null),
-    want("crates") && projectRow.rustCrate
-      ? cap(fetchRustCrateStats(projectRow.rustCrate))
-      : Promise.resolve(null),
-    want("go") && projectRow.goModule
-      ? cap(fetchGoModuleStats(projectRow.goModule))
-      : Promise.resolve(null),
-    want("docker") && projectRow.dockerImage
-      ? cap(fetchDockerRepoStats(projectRow.dockerImage, decryptedDockerToken))
-      : Promise.resolve(null),
-    want("vscode") && projectRow.vscodeExtension
-      ? cap(fetchVsCodeStats(projectRow.vscodeExtension))
-      : Promise.resolve(null),
-    want("mcp") && projectRow.mcpServerName
-      ? cap(fetchMcpStats(projectRow.mcpServerName, projectRow.githubRepo))
-      : Promise.resolve(null),
-    want("revenue")
-      ? cap(
-          fetchRevenueStats({
-            stripeKey: decryptedStripeKey,
-            dodoKey: decryptedDodoKey,
-            dodoEnv: projectRow.dodoPaymentsEnvironment,
-            githubSponsorsUsername: projectRow.githubSponsorsUsername,
-            modularConnectors: decryptedPaymentConnectors,
-          })
-        )
-      : Promise.resolve(null),
-  ]);
+  ] = primaryResults as [
+    ProjectSnapshotBundle["githubStats"],
+    ProjectSnapshotBundle["npmStats"],
+    ProjectSnapshotBundle["pypiStats"],
+    ProjectSnapshotBundle["rustStats"],
+    ProjectSnapshotBundle["goStats"],
+    ProjectSnapshotBundle["dockerStats"],
+    ProjectSnapshotBundle["vscodeStats"],
+    ProjectSnapshotBundle["mcpStats"],
+    ProjectSnapshotBundle["revenueStats"],
+  ];
 
   const existingBundle = await readProjectSnapshots(projectRow.id).catch(() => null);
   const existingSecurity = { ...(existingBundle?.packageSecurity || {}) };
@@ -367,18 +395,19 @@ export async function refreshProjectSnapshots(
     new Map(securityTargets.map((t) => [securitySummaryKey(t.system, t.name), t])).values()
   );
 
-  const [securityResults, fetchedExtraPackages] = await Promise.all([
+  const securityResults =
     dedupedSecurityTargets.length > 0
-      ? Promise.all(
-          dedupedSecurityTargets.map(async (t) => ({
-            key: securitySummaryKey(t.system, t.name),
-            summary: await cap(fetchDepsDevSummary(t.system, t.name), 3500),
-          }))
-        )
-      : Promise.resolve([]),
-    want("package_connectors")
-      ? Promise.all(
-          pkgConnectors.slice(0, 12).map(async ({ row, provider, identifier }): Promise<ExtraPackageSnapshot | null> => {
+      ? await mapWithConcurrency(dedupedSecurityTargets, WORKER_SAFE_SOCKET_CONCURRENCY, async (t) => ({
+          key: securitySummaryKey(t.system, t.name),
+          summary: await cap(fetchDepsDevSummary(t.system, t.name), 3500),
+        }))
+      : [];
+
+  const fetchedExtraPackages = want("package_connectors")
+    ? await mapWithConcurrency(
+        pkgConnectors.slice(0, 12),
+        WORKER_SAFE_SOCKET_CONCURRENCY,
+        async ({ row, provider, identifier }): Promise<ExtraPackageSnapshot | null> => {
             const meta = REGISTRY_ADAPTERS[provider];
             const url = row.targetUrl || meta.buildUrl(identifier);
             switch (provider) {
@@ -650,10 +679,9 @@ export async function refreshProjectSnapshots(
                 };
               }
             }
-          })
+          }
         )
-      : Promise.resolve(null),
-  ]);
+      : null;
 
   for (const res of securityResults) {
     if (res.summary) {
@@ -724,15 +752,79 @@ export async function refreshProjectSnapshots(
 }
 
 /**
+ * Schedules background upstream snapshot refresh via Cloudflare Queue (preferred, zero UI stall)
+ * or `ctx.waitUntil` fallback without blocking SSR or live dashboard/badge responses.
+ */
+export async function enqueueProjectSnapshotRefresh(
+  projectId: string,
+  options?: { userIdForOAuth?: string | null; keys?: SnapshotKey[] }
+): Promise<{ queued: boolean; mode: "queue" | "waitUntil" }> {
+  const cfEnv = getCloudflareEnv();
+  const msg: SnapshotRefreshQueueMessage = {
+    kind: "snapshot_refresh",
+    projectId,
+    userIdForOAuth: options?.userIdForOAuth || null,
+    ...(options?.keys ? { keys: options.keys } : {}),
+    requestedAt: new Date().toISOString(),
+  };
+
+  if (cfEnv?.DEVPULSE_INGEST_QUEUE) {
+    try {
+      await cfEnv.DEVPULSE_INGEST_QUEUE.send(msg, { contentType: "json" });
+      return { queued: true, mode: "queue" };
+    } catch {
+      // Fall through to waitUntil background execution
+    }
+  }
+
+  runWithWaitUntil(
+    (async () => {
+      const [row] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+      if (row) {
+        await refreshProjectSnapshots(row, options);
+      }
+    })()
+  );
+  return { queued: true, mode: "waitUntil" };
+}
+
+/**
  * Refreshes snapshots across all tracked projects during `/api/cron/sync`.
+ * Enqueues individual project jobs onto Cloudflare Queues when bound so each project
+ * gets an isolated worker execution + 6-socket budget.
  */
 export async function refreshAllProjectSnapshots(maxProjects = 25): Promise<{
   refreshed: number;
+  queued?: number;
   projectIds: string[];
 }> {
   const rows = await db.select().from(projects).limit(maxProjects);
-  const projectIds: string[] = [];
+  const cfEnv = getCloudflareEnv();
 
+  if (cfEnv?.DEVPULSE_INGEST_QUEUE && rows.length > 0) {
+    try {
+      const msgs = rows.map((proj) => ({
+        body: {
+          kind: "snapshot_refresh",
+          projectId: proj.id,
+          requestedAt: new Date().toISOString(),
+        } satisfies SnapshotRefreshQueueMessage,
+        contentType: "json" as const,
+      }));
+      if (typeof cfEnv.DEVPULSE_INGEST_QUEUE.sendBatch === "function") {
+        await cfEnv.DEVPULSE_INGEST_QUEUE.sendBatch(msgs);
+      } else {
+        for (const m of msgs) {
+          await cfEnv.DEVPULSE_INGEST_QUEUE.send(m.body, { contentType: "json" });
+        }
+      }
+      return { refreshed: 0, queued: rows.length, projectIds: rows.map((p) => p.id) };
+    } catch {
+      // Fall through to direct bounded refresh
+    }
+  }
+
+  const projectIds: string[] = [];
   for (const proj of rows) {
     try {
       await refreshProjectSnapshots(proj);

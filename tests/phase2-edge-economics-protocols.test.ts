@@ -1,0 +1,218 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { DevPulseLiveRoom } from "../src/cloudflare/durable-objects";
+import { handleFastPathPreRouter } from "../src/cloudflare/worker-extensions";
+import { aggregateAnalyticsEnginePoints, writeAnalyticsEngineBatch } from "../src/lib/cloudflare/env";
+import {
+  extractEventPayloadFromNdjson,
+  gunzipToUtf8,
+  gzipCompressUtf8,
+  parseCompactedR2Pointer,
+} from "../src/lib/storage/r2";
+import { isValidProjectR2ObjectKey } from "../src/lib/security/ssrf";
+import { decodeLokiPushProtobuf, LokiBinaryLimitError } from "../src/lib/logs/loki-protobuf";
+import { parseLokiOrStructuredLogs } from "../src/lib/logs/loki-parser";
+
+function encodeVarint(n: number | bigint): number[] {
+  let v = typeof n === "bigint" ? n : BigInt(n);
+  const out: number[] = [];
+  while (v > 0x7fn) {
+    out.push(Number((v & 0x7fn) | 0x80n));
+    v >>= 7n;
+  }
+  out.push(Number(v));
+  return out;
+}
+
+function encodeBytesField(fieldNo: number, bytes: Uint8Array): Uint8Array {
+  const tag = encodeVarint((fieldNo << 3) | 2);
+  const len = encodeVarint(bytes.length);
+  const out = new Uint8Array(tag.length + len.length + bytes.length);
+  out.set(tag, 0);
+  out.set(len, tag.length);
+  out.set(bytes, tag.length + len.length);
+  return out;
+}
+
+function encodeSnappyUncompressed(payload: Uint8Array): Uint8Array {
+  const lenBytes = encodeVarint(payload.length);
+  const out: number[] = [...lenBytes];
+  let offset = 0;
+  while (offset < payload.length) {
+    const chunkLen = Math.min(60, payload.length - offset);
+    out.push((chunkLen - 1) << 2);
+    for (let i = 0; i < chunkLen; i++) {
+      out.push(payload[offset + i]);
+    }
+    offset += chunkLen;
+  }
+  return new Uint8Array(out);
+}
+
+test("DevPulseLiveRoom registers WebSocket auto-response ping/pong for hibernation", () => {
+  const calls: unknown[] = [];
+  const prevPair = (globalThis as Record<string, unknown>).WebSocketRequestResponsePair;
+  (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class MockPair {
+    constructor(public req: string, public res: string) {}
+  };
+
+  try {
+    new DevPulseLiveRoom({
+      storage: {
+        get: async () => undefined,
+        put: async () => {},
+        delete: async () => true,
+        setAlarm: async () => {},
+      },
+      setWebSocketAutoResponse(pair: unknown) {
+        calls.push(pair);
+      },
+    });
+
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], { req: "ping", res: "pong" });
+  } finally {
+    if (prevPair === undefined) delete (globalThis as Record<string, unknown>).WebSocketRequestResponsePair;
+    else (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = prevPair;
+  }
+});
+
+test("R2 compacted NDJSON.gz chunks round-trip single event payloads and satisfy R2 object key guard", async () => {
+  const payload1 = "Error: Database pool exhausted\n" + "at query (db.ts:44)\n".repeat(200);
+  const payload2 = "TypeError: Cannot read properties of undefined\n" + "at handler (api.ts:91)\n".repeat(150);
+
+  const ndjson = [
+    JSON.stringify({ eventId: "err_batch_1", payload: payload1 }),
+    JSON.stringify({ eventId: "err_batch_2", payload: payload2 }),
+  ].join("\n");
+
+  const { bytes, gzipped } = await gzipCompressUtf8(ndjson);
+  assert.equal(gzipped, true);
+  assert.ok(bytes.byteLength < Buffer.byteLength(ndjson, "utf8"));
+
+  const decoded = await gunzipToUtf8(bytes);
+  assert.equal(extractEventPayloadFromNdjson(decoded, "err_batch_1"), payload1);
+  assert.equal(extractEventPayloadFromNdjson(decoded, "err_batch_2"), payload2);
+  assert.equal(extractEventPayloadFromNdjson(decoded, "missing_id"), null);
+
+  const compactedPointer = "free/usr_abc/prj_xyz/crashes/batch_123456.ndjson.gz/ev/err_batch_2";
+  assert.equal(isValidProjectR2ObjectKey(compactedPointer, "prj_xyz", "usr_abc"), true);
+  assert.deepEqual(parseCompactedR2Pointer(compactedPointer), {
+    baseKey: "free/usr_abc/prj_xyz/crashes/batch_123456.ndjson.gz",
+    isGzip: true,
+    eventId: "err_batch_2",
+  });
+});
+
+test("Loki Snappy Protobuf decoder preserves 19-digit BigInt nanoseconds and rejects bombs", () => {
+  // Construct Timestamp { seconds: 1796370000, nanos: 123456789 } -> 1796370000123456789ns
+  const secTag = encodeVarint((1 << 3) | 0);
+  const secVal = encodeVarint(1796370000n);
+  const nanoTag = encodeVarint((2 << 3) | 0);
+  const nanoVal = encodeVarint(123456789n);
+  const tsBytes = new Uint8Array([...secTag, ...secVal, ...nanoTag, ...nanoVal]);
+
+  const entryTs = encodeBytesField(1, tsBytes);
+  const entryLine = encodeBytesField(2, new TextEncoder().encode("panic: worker pool closed"));
+  const entryBytes = new Uint8Array([...entryTs, ...entryLine]);
+
+  const streamLabels = encodeBytesField(1, new TextEncoder().encode('{service="checkout", level="fatal"}'));
+  const streamEntry = encodeBytesField(2, entryBytes);
+  const streamBytes = new Uint8Array([...streamLabels, ...streamEntry]);
+  const pushReqBytes = encodeBytesField(1, streamBytes);
+
+  const snappyPayload = encodeSnappyUncompressed(pushReqBytes);
+  const decoded = decodeLokiPushProtobuf(snappyPayload, { snappy: true });
+
+  assert.equal(decoded.streams.length, 1);
+  assert.equal(decoded.streams[0].stream.service, "checkout");
+  assert.equal(decoded.streams[0].values[0][0], "1796370000123456789");
+  assert.equal(decoded.streams[0].values[0][1], "panic: worker pool closed");
+
+  const entries = parseLokiOrStructuredLogs(decoded);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].level, "fatal");
+  assert.equal(entries[0].timestampNs, "1796370000123456789");
+  assert.equal(entries[0].timestampMs, 1796370000123);
+
+  // Oversized uncompressed header bomb check (> maxDecompressedBytes)
+  const fakeHugeHeader = new Uint8Array(encodeVarint(10 * 1024 * 1024));
+  assert.throws(
+    () => decodeLokiPushProtobuf(fakeHugeHeader, { snappy: true, maxDecompressedBytes: 1024 * 1024 }),
+    (err: unknown) => err instanceof LokiBinaryLimitError
+  );
+});
+
+test("Analytics Engine batch aggregation folds duplicates & caps below 250 datapoints/invocation", () => {
+  const pts = Array.from({ length: 420 }, (_, i) => ({
+    projectId: i % 2 === 0 ? "prj_a" : "prj_b",
+    kind: "loki_log" as const,
+    dimension1: `svc_${i % 260}`,
+    dimension2: "info",
+    dimension3: "",
+    count: 1,
+    metric1: 1,
+  }));
+
+  const rolled = aggregateAnalyticsEnginePoints(pts, 200);
+  assert.ok(rolled.length <= 200, `Expected <= 200 points, got ${rolled.length}`);
+  const totalCount = rolled.reduce((acc, p) => acc + (p.count || 0), 0);
+  assert.equal(totalCount, 420);
+
+  let emitted = 0;
+  const written = writeAnalyticsEngineBatch(
+    pts,
+    {
+      DEVPULSE_AE: {
+        writeDataPoint: () => {
+          emitted++;
+        },
+      },
+    },
+    200
+  );
+  assert.equal(written, emitted);
+  assert.ok(written <= 200);
+});
+
+test("handleFastPathPreRouter short-circuits CORS preflight and PoP CF_INGEST_RATE_LIMIT floods", async () => {
+  const preflight = await handleFastPathPreRouter(
+    new Request("https://devpulse.ritualdev.in/api/v1/event", { method: "OPTIONS" }),
+    {}
+  );
+  assert.ok(preflight);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+
+  const limited = await handleFastPathPreRouter(
+    new Request("https://devpulse.ritualdev.in/api/v1/event", {
+      method: "POST",
+      headers: { "cf-connecting-ip": "203.0.113.9" },
+      body: "{}",
+    }),
+    {
+      CF_INGEST_RATE_LIMIT: {
+        limit: async () => ({ success: false }),
+      },
+    }
+  );
+  assert.ok(limited);
+  assert.equal(limited.status, 429);
+});
+
+test("OpenNext R2 cache, Wrangler ratelimits/self-service, and pre-router config exist", () => {
+  const root = process.cwd();
+  const openNextCfg = fs.readFileSync(path.join(root, "open-next.config.ts"), "utf8");
+  assert.match(openNextCfg, /r2IncrementalCache/);
+
+  const wranglerToml = fs.readFileSync(path.join(root, "wrangler.toml"), "utf8");
+  assert.match(wranglerToml, /NEXT_INC_CACHE_R2_BUCKET/);
+  assert.match(wranglerToml, /WORKER_SELF_REFERENCE/);
+  assert.match(wranglerToml, /CF_INGEST_RATE_LIMIT/);
+  assert.match(wranglerToml, /\[\[ratelimits\]\]/);
+
+  const prepWorker = fs.readFileSync(path.join(root, "scripts/prepare-worker.js"), "utf8");
+  assert.match(prepWorker, /handleFastPathPreRouter/);
+});

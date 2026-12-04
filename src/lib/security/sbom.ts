@@ -1,5 +1,6 @@
 import type { DepsDevAdvisorySummary } from "@/lib/integrations/deps-dev";
 import type { ExtraPackageSnapshot } from "@/lib/integrations/registry-adapter";
+import { withEdgeCache } from "@/lib/integrations/cached";
 
 export type CveSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
@@ -123,12 +124,28 @@ async function queryOsvVulnerabilities(
 
   if (queryable.length === 0) return result;
 
+  // Serve cached OSV.dev advisory responses first (1 hour TTL) to save subrequests under Workers limits
+  const missed: typeof queryable = [];
+  await Promise.all(
+    queryable.map(async (q) => {
+      const cacheKey = `osv:v1:${q.osvEco}:${q.item.packageName}:${q.item.version || "latest"}`;
+      const hit = await withEdgeCache<SbomVulnerability[]>(cacheKey, 3600, 300, async () => null);
+      if (Array.isArray(hit)) {
+        result.set(`${q.item.ecosystem}:${q.item.packageName}`, hit);
+      } else {
+        missed.push(q);
+      }
+    })
+  );
+
+  if (missed.length === 0) return result;
+
   try {
     const res = await fetch("https://api.osv.dev/v1/querybatch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        queries: queryable.map((q) => ({
+        queries: missed.map((q) => ({
           package: { name: q.item.packageName, ecosystem: q.osvEco },
           ...(q.item.version ? { version: q.item.version.replace(/^v/i, "") } : {}),
         })),
@@ -150,8 +167,8 @@ async function queryOsvVulnerabilities(
     };
 
     const batches = data.results || [];
-    for (let i = 0; i < queryable.length; i++) {
-      const target = queryable[i];
+    for (let i = 0; i < missed.length; i++) {
+      const target = missed[i];
       const vulns = (batches[i]?.vulns || []).slice(0, 12).map((v): SbomVulnerability => {
         const fixedVersion =
           v.affected
@@ -171,6 +188,8 @@ async function queryOsvVulnerabilities(
         };
       });
       result.set(`${target.item.ecosystem}:${target.item.packageName}`, vulns);
+      const cacheKey = `osv:v1:${target.osvEco}:${target.item.packageName}:${target.item.version || "latest"}`;
+      await withEdgeCache(cacheKey, 3600, 1000, async () => vulns).catch(() => null);
     }
   } catch {
     // Gracefully fall back to deps.dev advisory counts if OSV.dev is unreachable

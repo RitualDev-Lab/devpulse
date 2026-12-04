@@ -4,7 +4,11 @@ import { projects } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
-import { readProjectSnapshots, refreshProjectSnapshots } from "@/lib/dashboard/snapshots";
+import {
+  enqueueProjectSnapshotRefresh,
+  readProjectSnapshots,
+  refreshProjectSnapshots,
+} from "@/lib/dashboard/snapshots";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { apiError } from "@/lib/security/api-error";
@@ -56,7 +60,10 @@ export async function GET(req: NextRequest) {
     }
 
     const existing = await readProjectSnapshots(projectRow.id);
-    if (!forceRefresh && !existing.isStale && existing.presentKeys.size > 0) {
+    if (!forceRefresh) {
+      if (existing.isStale || existing.presentKeys.size === 0) {
+        await enqueueProjectSnapshotRefresh(projectRow.id, { userIdForOAuth }).catch(() => {});
+      }
       return NextResponse.json({
         githubStats: existing.githubStats,
         npmStats: existing.npmStats,
@@ -71,6 +78,7 @@ export async function GET(req: NextRequest) {
         extraPackages: existing.extraPackages,
         snapshotUpdatedAt: existing.snapshotUpdatedAt,
         refreshed: false,
+        refreshQueued: existing.isStale || existing.presentKeys.size === 0,
       });
     }
 

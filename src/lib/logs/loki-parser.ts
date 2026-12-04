@@ -10,23 +10,31 @@ export interface NormalizedLogEntry {
   labels: Record<string, string>;
   traceId: string | null;
   timestampMs: number;
+  timestampNs?: string;
   timestampIso: string;
 }
 
-function nanoOrMsToMs(raw: unknown, fallbackMs: number): number {
+function nanoOrMsToPair(raw: unknown, fallbackMs: number): { ms: number; ns?: string } {
   if (typeof raw === "number" && Number.isFinite(raw)) {
-    return raw > 1e15 ? Math.round(raw / 1_000_000) : Math.round(raw);
+    const ms = raw > 1e15 ? Math.round(raw / 1_000_000) : Math.round(raw);
+    return { ms };
   }
   if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
-    const big = BigInt(raw.trim());
-    if (big > BigInt(1e15)) return Number(big / BigInt(1_000_000));
-    return Number(big);
+    const trimmed = raw.trim();
+    const big = BigInt(trimmed);
+    if (big > 1_000_000_000_000_000n) {
+      return {
+        ms: Number(big / 1_000_000n),
+        ns: trimmed,
+      };
+    }
+    return { ms: Number(big) };
   }
   if (typeof raw === "string") {
     const parsed = Date.parse(raw);
-    if (Number.isFinite(parsed)) return parsed;
+    if (Number.isFinite(parsed)) return { ms: parsed };
   }
-  return fallbackMs;
+  return { ms: fallbackMs };
 }
 
 function detectLogLevel(
@@ -60,7 +68,7 @@ export function parseLokiOrStructuredLogs(body: any): NormalizedLogEntry[] {
 
       for (const pair of values) {
         if (!Array.isArray(pair) || pair.length < 2) continue;
-        const tsMs = nanoOrMsToMs(pair[0], nowMs);
+        const ts = nanoOrMsToPair(pair[0], nowMs);
         const line = String(pair[1] ?? "").slice(0, 4000);
         let parsedJson: Record<string, any> | null = null;
         if (line.startsWith("{")) {
@@ -81,8 +89,9 @@ export function parseLokiOrStructuredLogs(body: any): NormalizedLogEntry[] {
           message: parsedJson?.message ? String(parsedJson.message).slice(0, 4000) : line,
           labels: labelsObj,
           traceId: traceId ? String(traceId).slice(0, 64) : null,
-          timestampMs: tsMs,
-          timestampIso: new Date(tsMs).toISOString(),
+          timestampMs: ts.ms,
+          ...(ts.ns ? { timestampNs: ts.ns } : {}),
+          timestampIso: new Date(ts.ms).toISOString(),
         });
       }
     }
@@ -94,7 +103,7 @@ export function parseLokiOrStructuredLogs(body: any): NormalizedLogEntry[] {
   for (const item of rawList) {
     const message = String(item?.message || item?.msg || "").slice(0, 4000);
     if (!message) continue;
-    const tsMs = nanoOrMsToMs(item.timestampMs ?? item.timestamp ?? item.ts, nowMs);
+    const ts = nanoOrMsToPair(item.timestampMs ?? item.timestamp ?? item.ts, nowMs);
     const labels: Record<string, string> = {};
     if (item.labels && typeof item.labels === "object") {
       for (const [k, v] of Object.entries(item.labels)) labels[String(k)] = String(v);
@@ -105,8 +114,9 @@ export function parseLokiOrStructuredLogs(body: any): NormalizedLogEntry[] {
       message,
       labels,
       traceId: item.traceId ? String(item.traceId).slice(0, 64) : null,
-      timestampMs: tsMs,
-      timestampIso: new Date(tsMs).toISOString(),
+      timestampMs: ts.ms,
+      ...(ts.ns ? { timestampNs: ts.ns } : {}),
+      timestampIso: new Date(ts.ms).toISOString(),
     });
   }
 

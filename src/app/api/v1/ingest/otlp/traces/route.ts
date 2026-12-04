@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
 import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
-import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
+import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
 import { processOtlpTraces } from "@/lib/ingest/processors";
 import { readBoundedRequestText } from "@/lib/validation/event-ingest";
 import type { OtlpTracesQueueMessage } from "@/lib/ingest/types";
@@ -91,18 +91,17 @@ export async function POST(req: NextRequest) {
     }
 
     const cfEnv = getCloudflareEnv();
-    const totalSpans = traces.reduce((acc, t) => acc + t.spanCount, 0);
-    writeAnalyticsEnginePoint(
-      {
+    writeAnalyticsEngineBatch(
+      traces.map((tr) => ({
         projectId: project.id,
-        kind: "otlp_trace",
-        dimension1: traces[0]?.serviceName || "unknown",
-        dimension2: traces[0]?.status || "unset",
-        dimension3: traces[0]?.httpRoute || "",
-        count: traces.length,
-        metric1: totalSpans,
-        metric2: traces[0]?.durationMs || 0,
-      },
+        kind: "otlp_trace" as const,
+        dimension1: tr.serviceName || "unknown",
+        dimension2: tr.status || "unset",
+        dimension3: tr.httpRoute || "",
+        count: 1,
+        metric1: tr.spanCount,
+        metric2: tr.durationMs || 0,
+      })),
       cfEnv
     );
 

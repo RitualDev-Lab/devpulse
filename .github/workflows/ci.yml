@@ -122,6 +122,33 @@ jobs:
         run: npm run build:cf
       - name: Validate Wrangler Worker Bundle (Dry-Run)
         run: npx wrangler deploy --dry-run --outdir /tmp/wrangler-dist --env production
+      - name: Workers Runtime Smoke Test (workerd preview)
+        run: |
+          npx wrangler dev --port 8787 \
+            --var "TURSO_DATABASE_URL:http://127.0.0.1:8080" \
+            --var "TURSO_AUTH_TOKEN:ci-local-sqlite-token" \
+            --var "NEXT_PUBLIC_APP_URL:http://127.0.0.1:8787" \
+            --var "NEXT_PUBLIC_SUPABASE_URL:https://ci-local-placeholder.supabase.co" \
+            --var "NEXT_PUBLIC_SUPABASE_ANON_KEY:ci-local-anon-key-placeholder" \
+            > /tmp/wrangler-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap "kill $PREVIEW_PID 2>/dev/null || true" EXIT
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8787/api/healthz >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" != "1" ]; then
+            cat /tmp/wrangler-preview.log || true
+            exit 1
+          fi
+          PREFLIGHT_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X OPTIONS http://127.0.0.1:8787/api/v1/event)
+          test "$PREFLIGHT_CODE" = "204"
+          TRUST_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8787/trust)
+          test "$TRUST_CODE" = "200"
 
   security:
     name: Supply-Chain & Secret Scan

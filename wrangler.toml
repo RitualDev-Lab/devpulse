@@ -26,16 +26,32 @@ binding = "ASSETS"
 [observability]
 enabled = true
 
+upload_source_maps = true
+
 [triggers]
 crons = ["0 */6 * * *"]
 
 [vars]
 R2_BUCKET_NAME = "devpulse-storage"
+NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
 DODO_PAYMENTS_ENVIRONMENT = "live"
+
+[[services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "devpulse"
 
 [[r2_buckets]]
 binding = "DEVPULSE_R2"
 bucket_name = "devpulse-storage"
+
+[[r2_buckets]]
+binding = "NEXT_INC_CACHE_R2_BUCKET"
+bucket_name = "devpulse-storage"
+
+[[ratelimits]]
+name = "CF_INGEST_RATE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 1000, period = 60 }
 
 [[queues.producers]]
 queue = "devpulse-ingest"
@@ -83,12 +99,26 @@ crons = ["0 */6 * * *"]
 
 [env.staging.vars]
 R2_BUCKET_NAME = "devpulse-storage-staging"
+NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
 DODO_PAYMENTS_ENVIRONMENT = "test_mode"
 DEVPULSE_PUBLIC_DEMO_PROJECT = "true"
+
+[[env.staging.services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "devpulse-staging"
 
 [[env.staging.r2_buckets]]
 binding = "DEVPULSE_R2"
 bucket_name = "devpulse-storage-staging"
+
+[[env.staging.r2_buckets]]
+binding = "NEXT_INC_CACHE_R2_BUCKET"
+bucket_name = "devpulse-storage-staging"
+
+[[env.staging.ratelimits]]
+name = "CF_INGEST_RATE_LIMIT"
+namespace_id = "1002"
+simple = { limit = 1000, period = 60 }
 
 [[env.staging.queues.producers]]
 queue = "devpulse-ingest-staging"
@@ -132,11 +162,25 @@ crons = ["0 */6 * * *"]
 
 [env.production.vars]
 R2_BUCKET_NAME = "devpulse-storage"
+NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
 DODO_PAYMENTS_ENVIRONMENT = "live"
+
+[[env.production.services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "devpulse"
 
 [[env.production.r2_buckets]]
 binding = "DEVPULSE_R2"
 bucket_name = "devpulse-storage"
+
+[[env.production.r2_buckets]]
+binding = "NEXT_INC_CACHE_R2_BUCKET"
+bucket_name = "devpulse-storage"
+
+[[env.production.ratelimits]]
+name = "CF_INGEST_RATE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 1000, period = 60 }
 
 [[env.production.queues.producers]]
 queue = "devpulse-ingest"

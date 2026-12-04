@@ -28,7 +28,16 @@ export interface LokiLogsQueueMessage {
   receivedAt: string;
 }
 
+export interface SnapshotRefreshQueueMessage {
+  kind: "snapshot_refresh";
+  projectId: string;
+  userIdForOAuth?: string | null;
+  keys?: string[];
+  requestedAt: string;
+}
+
 export type DevPulseIngestQueueMessage =
   | CrashEventQueueMessage
   | OtlpTracesQueueMessage
-  | LokiLogsQueueMessage;
+  | LokiLogsQueueMessage
+  | SnapshotRefreshQueueMessage;

@@ -29,11 +29,18 @@ export interface DurableObjectStateLike {
   acceptWebSocket?: (ws: WorkerWebSocket, tags?: string[]) => void;
   getWebSockets?: (tag?: string) => WorkerWebSocket[];
   blockConcurrencyWhile?: <T>(fn: () => Promise<T>) => Promise<T>;
+  setWebSocketAutoResponse?: (pair: unknown) => void;
 }
 
 declare const WebSocketPair: {
   new (): WorkerWebSocketPair;
 };
+
+declare const WebSocketRequestResponsePair:
+  | {
+      new (request: string, response: string): unknown;
+    }
+  | undefined;
 
 type LiveChannel = "all" | "crashes" | "logs";
 
@@ -54,6 +61,12 @@ export class DevPulseLiveRoom {
 
   constructor(ctx: DurableObjectStateLike) {
     this.ctx = ctx;
+    if (
+      typeof this.ctx.setWebSocketAutoResponse === "function" &&
+      typeof WebSocketRequestResponsePair === "function"
+    ) {
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -176,6 +189,12 @@ export class DevPulseRateLimiter {
 
   constructor(ctx: DurableObjectStateLike) {
     this.ctx = ctx;
+    if (
+      typeof this.ctx.setWebSocketAutoResponse === "function" &&
+      typeof WebSocketRequestResponsePair === "function"
+    ) {
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    }
   }
 
   async fetch(request: Request): Promise<Response> {

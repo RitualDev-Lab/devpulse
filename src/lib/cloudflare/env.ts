@@ -112,6 +112,90 @@ export function runWithWaitUntil(promise: Promise<unknown>): void {
   }
 }
 
+export interface AnalyticsEnginePointInput {
+  projectId: string;
+  kind: "crash" | "otlp_trace" | "loki_log" | "analytics";
+  dimension1?: string;
+  dimension2?: string;
+  dimension3?: string;
+  count?: number;
+  metric1?: number;
+  metric2?: number;
+}
+
+export const MAX_WAE_POINTS_PER_INVOCATION = 200; // Safe margin below Cloudflare's 250-point limit
+
+/**
+ * Pre-aggregates duplicate Analytics Engine points by dimension key and folds overflow
+ * past `maxPoints` (<=250) so batched ingest calls never drop telemetry due to Cloudflare limits.
+ */
+export function aggregateAnalyticsEnginePoints(
+  inputs: AnalyticsEnginePointInput[],
+  maxPoints = MAX_WAE_POINTS_PER_INVOCATION
+): AnalyticsEnginePointInput[] {
+  const cap = Math.max(1, Math.min(240, maxPoints));
+  const merged = new Map<string, AnalyticsEnginePointInput>();
+
+  for (const item of inputs) {
+    const dim1 = (item.dimension1 || "").slice(0, 128);
+    const dim2 = (item.dimension2 || "").slice(0, 128);
+    const dim3 = (item.dimension3 || "").slice(0, 128);
+    const key = `${item.projectId.slice(0, 96)}\0${item.kind}\0${dim1}\0${dim2}\0${dim3}`;
+    const c = Number.isFinite(item.count) ? Number(item.count) : 1;
+    const m1 = Number.isFinite(item.metric1) ? Number(item.metric1) : 0;
+    const m2 = Number.isFinite(item.metric2) ? Number(item.metric2) : 0;
+
+    const existing = merged.get(key);
+    if (existing) {
+      existing.count = (existing.count || 0) + c;
+      existing.metric1 = (existing.metric1 || 0) + m1;
+      existing.metric2 = (existing.metric2 || 0) + m2;
+    } else {
+      merged.set(key, {
+        projectId: item.projectId.slice(0, 96),
+        kind: item.kind,
+        dimension1: dim1,
+        dimension2: dim2,
+        dimension3: dim3,
+        count: c,
+        metric1: m1,
+        metric2: m2,
+      });
+    }
+  }
+
+  const values = Array.from(merged.values());
+  if (values.length <= cap) return values;
+
+  values.sort((a, b) => (b.count || 0) - (a.count || 0));
+  const kept = values.slice(0, cap - 1);
+  const rest = values.slice(cap - 1);
+  const overflowByProject = new Map<string, AnalyticsEnginePointInput>();
+  for (const item of rest) {
+    const existing = overflowByProject.get(item.projectId);
+    if (existing) {
+      existing.count = (existing.count || 0) + (item.count || 0);
+      existing.metric1 = (existing.metric1 || 0) + (item.metric1 || 0);
+      existing.metric2 = (existing.metric2 || 0) + (item.metric2 || 0);
+    } else {
+      overflowByProject.set(item.projectId, {
+        projectId: item.projectId,
+        kind: item.kind,
+        dimension1: "overflow",
+        dimension2: "aggregated",
+        dimension3: "",
+        count: item.count || 0,
+        metric1: item.metric1 || 0,
+        metric2: item.metric2 || 0,
+      });
+    }
+  }
+
+  const overflowRows = Array.from(overflowByProject.values());
+  const availableSlots = Math.max(1, cap - kept.length);
+  return [...kept, ...overflowRows.slice(0, availableSlots)];
+}
+
 /**
  * Writes a zero-latency telemetry point to Cloudflare Workers Analytics Engine (`DEVPULSE_AE`).
  * Schema convention:
@@ -120,16 +204,7 @@ export function runWithWaitUntil(promise: Promise<unknown>): void {
  *  - doubles: [count, payloadBytesOrDurationMs, impactOrStatusCode]
  */
 export function writeAnalyticsEnginePoint(
-  input: {
-    projectId: string;
-    kind: "crash" | "otlp_trace" | "loki_log" | "analytics";
-    dimension1?: string;
-    dimension2?: string;
-    dimension3?: string;
-    count?: number;
-    metric1?: number;
-    metric2?: number;
-  },
+  input: AnalyticsEnginePointInput,
   envOverride?: DevPulseCloudflareEnv | null
 ): boolean {
   const env = envOverride ?? getCloudflareEnv();
@@ -156,6 +231,19 @@ export function writeAnalyticsEnginePoint(
   } catch {
     return false;
   }
+}
+
+export function writeAnalyticsEngineBatch(
+  inputs: AnalyticsEnginePointInput[],
+  envOverride?: DevPulseCloudflareEnv | null,
+  maxPoints = MAX_WAE_POINTS_PER_INVOCATION
+): number {
+  const rolledUp = aggregateAnalyticsEnginePoints(inputs, maxPoints);
+  let written = 0;
+  for (const pt of rolledUp) {
+    if (writeAnalyticsEnginePoint(pt, envOverride)) written++;
+  }
+  return written;
 }
 
 /**

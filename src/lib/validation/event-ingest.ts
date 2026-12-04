@@ -185,6 +185,46 @@ async function readBoundedStreamBytes(
 }
 
 /**
+ * Streams a Request body as raw bounded bytes (preventing memory OOM before protobuf/snappy decoding).
+ */
+export async function readBoundedRequestBytes(
+  req: Pick<Request, "headers" | "body" | "arrayBuffer">,
+  maxBytes: number
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: 400 | 413; error: string }> {
+  const clHeader = req.headers.get("content-length");
+  if (clHeader) {
+    const declared = Number(clHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return {
+        ok: false,
+        status: 413,
+        error: `Payload exceeds maximum allowed size (${maxBytes} bytes).`,
+      };
+    }
+  }
+  if (!req.body) {
+    const ab = await req.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      return {
+        ok: false,
+        status: 413,
+        error: `Payload exceeds maximum allowed size (${maxBytes} bytes).`,
+      };
+    }
+    return { ok: true, bytes: new Uint8Array(ab) };
+  }
+  try {
+    const bytes = await readBoundedStreamBytes(req.body, maxBytes, "Payload");
+    return { ok: true, bytes };
+  } catch (err) {
+    if (err instanceof PayloadSizeLimitError) {
+      return { ok: false, status: 413, error: err.message };
+    }
+    return { ok: false, status: 400, error: "Malformed request body." };
+  }
+}
+
+/**
  * Streams a Request body up to `maxBytes` (with bounded gzip/deflate decompression)
  * and cancels reading immediately when either compressed or uncompressed bytes exceed limits,
  * preventing OOM decompression bombs and unbounded chunked request buffering.

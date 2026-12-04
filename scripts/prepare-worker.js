@@ -56,6 +56,7 @@ const customWorkerContent = `import openNextWorker, {
 import {
   DevPulseLiveRoom,
   DevPulseRateLimiter,
+  handleFastPathPreRouter,
   handleIngestQueue,
   handleScheduledCron,
 } from "./worker-extensions.mjs";
@@ -70,6 +71,13 @@ export {
 
 export default {
   async fetch(request, env, ctx) {
+    const fastRes = await handleFastPathPreRouter(
+      request,
+      env,
+      ctx,
+      openNextWorker.fetch.bind(openNextWorker)
+    );
+    if (fastRes) return fastRes;
     return openNextWorker.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {

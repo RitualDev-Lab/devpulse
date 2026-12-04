@@ -36,7 +36,7 @@ import { fetchMcpStats } from "@/lib/integrations/mcp";
 import { fetchRevenueStats } from "@/lib/integrations/revenue";
 import { computeP95Latency, computeUptimeBasisPoints } from "@/lib/monitors/checker";
 import { aggregateWebVitals, type RawWebVitalSample, type RumWebVitalsSummary } from "@/lib/analytics/rum-vitals";
-import { readProjectSnapshots, refreshProjectSnapshots } from "@/lib/dashboard/snapshots";
+import { enqueueProjectSnapshotRefresh, readProjectSnapshots } from "@/lib/dashboard/snapshots";
 import { loadAnalyticsSummarySql } from "@/lib/analytics/rollup";
 import type { ProjectSummary } from "@/components/dashboard/ProjectWorkspaceSwitcher";
 import type { DashboardData } from "@/components/dashboard/DragDropGrid";
@@ -402,12 +402,13 @@ export async function loadDashboardWorkspace(
       : Promise.resolve([]),
   ]);
 
-  // Serve Turso DB snapshots immediately when present; only warm inline once for brand-new projects
-  let snapshotBundle = initialSnapshotBundle;
-  if (needExternal && (!snapshotBundle || snapshotBundle.presentKeys.size === 0)) {
-    snapshotBundle = await refreshProjectSnapshots(activeProject, {
+  // Strictly read Turso snapshots on SSR (never stall SSR across Cloudflare's 6-socket cap);
+  // enqueue async Queue/waitUntil refresh if empty or stale.
+  const snapshotBundle = initialSnapshotBundle;
+  if (needExternal && (!snapshotBundle || snapshotBundle.presentKeys.size === 0 || snapshotBundle.isStale)) {
+    await enqueueProjectSnapshotRefresh(activeProject.id, {
       userIdForOAuth: user?.id || null,
-    }).catch(() => snapshotBundle);
+    }).catch(() => {});
   }
 
   const githubStats = needGithub ? snapshotBundle?.githubStats ?? null : null;

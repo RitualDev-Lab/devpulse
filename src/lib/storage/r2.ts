@@ -290,22 +290,86 @@ export async function putR2Object(
   };
 }
 
-export async function getR2ObjectText(
-  creds: R2Credentials,
-  objectKey: string
-): Promise<string | null> {
+async function readR2RawText(creds: R2Credentials, rawKey: string, isGzip: boolean): Promise<string | null> {
   const native = resolveNativeBucket(creds);
   if (native) {
     try {
-      const obj = await native.get(objectKey.replace(/^\/+/, ""));
-      return obj ? await obj.text() : null;
+      const obj = await native.get(rawKey.replace(/^\/+/, ""));
+      if (!obj) return null;
+      if (!isGzip) return await obj.text();
+      return await gunzipToUtf8(new Uint8Array(await obj.arrayBuffer()));
     } catch {
       return null;
     }
   }
-  const res = await signedFetch(creds, "GET", objectKey);
+  const res = await signedFetch(creds, "GET", rawKey);
   if (!res.ok) return null;
-  return res.text();
+  if (!isGzip) return res.text();
+  return gunzipToUtf8(new Uint8Array(await res.arrayBuffer()));
+}
+
+export async function gzipCompressUtf8(text: string): Promise<{ bytes: Uint8Array; gzipped: boolean }> {
+  const raw = new TextEncoder().encode(text);
+  if (typeof CompressionStream !== "function") {
+    return { bytes: raw, gzipped: false };
+  }
+  const stream = new Blob([raw])
+    .stream()
+    .pipeThrough(new CompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
+  const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+  return { bytes: compressed, gzipped: true };
+}
+
+export async function gunzipToUtf8(bytes: Uint8Array): Promise<string> {
+  if (typeof DecompressionStream !== "function") {
+    return new TextDecoder().decode(bytes);
+  }
+  const ab = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(ab).set(bytes);
+  const stream = new Blob([ab])
+    .stream()
+    .pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
+  return new Response(stream).text();
+}
+
+export function extractEventPayloadFromNdjson(ndjsonText: string, eventId: string): string | null {
+  for (const line of ndjsonText.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const row = JSON.parse(line) as { eventId?: string; payload?: string };
+      if (row.eventId === eventId && typeof row.payload === "string") {
+        return row.payload;
+      }
+    } catch {
+      // Skip malformed line
+    }
+  }
+  return null;
+}
+
+export function parseCompactedR2Pointer(
+  objectKey: string
+): { baseKey: string; eventId: string; isGzip: boolean } | null {
+  const match = objectKey.match(/^(.+\.ndjson(\.gz)?)\/ev\/([a-zA-Z0-9._-]+)$/);
+  if (!match) return null;
+  return {
+    baseKey: match[1],
+    isGzip: Boolean(match[2]),
+    eventId: match[3],
+  };
+}
+
+export async function getR2ObjectText(
+  creds: R2Credentials,
+  objectKey: string
+): Promise<string | null> {
+  const pointer = parseCompactedR2Pointer(objectKey);
+  if (pointer) {
+    const chunkText = await readR2RawText(creds, pointer.baseKey, pointer.isGzip);
+    if (!chunkText) return null;
+    return extractEventPayloadFromNdjson(chunkText, pointer.eventId);
+  }
+  return readR2RawText(creds, objectKey, objectKey.endsWith(".gz"));
 }
 
 export async function headR2Bucket(creds: R2Credentials): Promise<boolean> {
