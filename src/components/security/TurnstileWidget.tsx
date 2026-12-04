@@ -2,14 +2,14 @@
 
 import React, { useEffect, useRef } from "react";
 
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (container: HTMLElement, options: Record<string, unknown>) => string;
-      reset: (widgetId: string) => void;
-      remove: (widgetId: string) => void;
-    };
-  }
+interface TurnstileGlobalApi {
+  render: (container: HTMLElement, options: Record<string, unknown>) => string;
+  reset: (widgetId?: string) => void;
+  remove: (widgetId?: string) => void;
+}
+
+function getTurnstile(): TurnstileGlobalApi | undefined {
+  return (window as unknown as { turnstile?: TurnstileGlobalApi }).turnstile;
 }
 
 export function TurnstileWidget({
@@ -35,15 +35,16 @@ export function TurnstileWidget({
     if (!siteKey) return;
 
     const renderWidget = () => {
-      if (!window.turnstile || !containerRef.current) return;
+      const api = getTurnstile();
+      if (!api || !containerRef.current) return;
       if (widgetIdRef.current) {
         try {
-          window.turnstile.remove(widgetIdRef.current);
+          api.remove(widgetIdRef.current);
         } catch {
           // ignore
         }
       }
-      widgetIdRef.current = window.turnstile.render(containerRef.current, {
+      widgetIdRef.current = api.render(containerRef.current, {
         sitekey: siteKey,
         theme,
         callback: (token: string) => onTokenRef.current(token),
@@ -52,7 +53,7 @@ export function TurnstileWidget({
       });
     };
 
-    if (window.turnstile) {
+    if (getTurnstile()) {
       renderWidget();
     } else {
       const existingScript = document.querySelector<HTMLScriptElement>(
@@ -71,9 +72,10 @@ export function TurnstileWidget({
     }
 
     return () => {
-      if (widgetIdRef.current && window.turnstile) {
+      const api = getTurnstile();
+      if (widgetIdRef.current && api) {
         try {
-          window.turnstile.remove(widgetIdRef.current);
+          api.remove(widgetIdRef.current);
         } catch {
           // ignore
         }
@@ -83,9 +85,10 @@ export function TurnstileWidget({
   }, [siteKey, theme]);
 
   useEffect(() => {
-    if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {
+    const api = getTurnstile();
+    if (resetSignal > 0 && widgetIdRef.current && api) {
       try {
-        window.turnstile.reset(widgetIdRef.current);
+        api.reset(widgetIdRef.current);
         onTokenRef.current("");
       } catch {
         // ignore

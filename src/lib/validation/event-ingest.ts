@@ -262,7 +262,9 @@ export async function readBoundedRequestText(
           error: "Compressed request decoding is unavailable in this runtime.",
         };
       }
-      rawStream = rawStream.pipeThrough(new DecompressionStream(encoding));
+      rawStream = rawStream.pipeThrough(
+        new DecompressionStream(encoding) as unknown as ReadableWritablePair<Uint8Array, Uint8Array>
+      );
     }
 
     const bytes = await readBoundedStreamBytes(
