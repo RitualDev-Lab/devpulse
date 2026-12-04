@@ -65,7 +65,7 @@ jobs:
           tests/*.test.ts
       - name: Production Build & Live HTTP/DB + Headless Browser E2E
         env:
-          TURSO_DATABASE_URL: file:/tmp/devpulse-ci.db
+          TURSO_DATABASE_URL: http://127.0.0.1:8080
           TURSO_AUTH_TOKEN: ci-local-sqlite-token
           DEVPULSE_PUBLIC_DEMO_PROJECT: "true"
           NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
@@ -74,6 +74,11 @@ jobs:
           NEXTAUTH_SECRET: ci-build-only-secret-not-for-prod
           AUTH_SECRET: ci-build-only-secret-not-for-prod
         run: |
+          docker run -d --rm --name ci-sqld -p 8080:8080 -e SQLD_NODE=primary ghcr.io/tursodatabase/libsql-server:latest
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
           npm run build
           npx drizzle-kit push --force
           npx tsx -e '
@@ -97,7 +102,7 @@ jobs:
           '
           npm run start &
           SERVER_PID=$!
-          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          trap "kill $SERVER_PID 2>/dev/null || true; docker rm -f ci-sqld 2>/dev/null || true" EXIT
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:3000/api/healthz >/dev/null; then break; fi
             sleep 1
