@@ -29,11 +29,13 @@ import {
   Smartphone,
   Copy,
   Check,
+  Radio,
 } from "lucide-react";
 import Link from "next/link";
 import { formatDate, formatTime } from "@/lib/utils/format";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { maskApiKey } from "@/lib/security/mask-key";
+import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
 
 export interface ErrorEventItem {
   id: string;
@@ -180,6 +182,7 @@ export function ErrorStreamCard({
   onClearCountryFilter,
 }: ErrorStreamCardProps) {
   const [errors, setErrors] = useState<ErrorEventItem[]>(initialErrors);
+  const [liveStream, setLiveStream] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"all" | "unresolved" | "resolved" | "ignored" | "pending_release">("all");
   const [platformFilter, setPlatformFilter] = useState<"all" | "web_backend" | "mobile">("all");
   const [sortMode, setSortMode] = useState<"impact" | "recent" | "frequency" | "regressions">("impact");
@@ -249,6 +252,37 @@ export function ErrorStreamCard({
   useEffect(() => {
     setErrors(initialErrors);
   }, [initialErrors]);
+
+  const liveTransport = useDevPulseLiveStream<ErrorEventItem>({
+    projectId,
+    channel: "crashes",
+    enabled: liveStream,
+    onMessage: (evt) => {
+      if (evt.type !== "crash") return;
+      const incoming = evt.data;
+      setErrors((prev) => {
+        if (prev.some((item) => item.id === incoming.id)) return prev;
+        return [incoming, ...prev].slice(0, 100);
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (!liveStream || liveTransport !== "polling") return;
+    const iv = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/v1/event?project=${encodeURIComponent(projectId)}&limit=25`);
+        if (!res.ok) return;
+        const d = await res.json();
+        if (Array.isArray(d.events)) {
+          setErrors(d.events);
+        }
+      } catch {
+        // ignore transient poll failures
+      }
+    }, 5000);
+    return () => clearInterval(iv);
+  }, [liveStream, liveTransport, projectId]);
 
   const issueGroups = useMemo(() => groupErrorsIntoIssues(errors), [errors]);
   const filteredGroups = useMemo(() => {
@@ -646,6 +680,27 @@ export function ErrorStreamCard({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLiveStream((prev) => !prev)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${
+                liveStream
+                  ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
+                  : "bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200"
+              }`}
+              title="Stream incoming crashes in real time via WebSocket"
+            >
+              <Radio className={`w-3 h-3 ${liveStream ? "text-emerald-400 animate-pulse" : "text-zinc-400"}`} />
+              <span>
+                {!liveStream
+                  ? "Live"
+                  : liveTransport === "websocket"
+                  ? "Live WS"
+                  : liveTransport === "connecting"
+                  ? "Connecting"
+                  : "Live (5s)"}
+              </span>
+            </button>
             {telemetryApiKey && !telemetryApiKey.startsWith("revoked_") && (
               <button
                 type="button"

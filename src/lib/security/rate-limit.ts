@@ -1,4 +1,5 @@
 import { client } from "@/db";
+import { getCloudflareEnv } from "@/lib/cloudflare/env";
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -22,8 +23,11 @@ export async function pruneExpiredRateLimits(): Promise<number> {
 }
 
 /**
- * Fixed/sliding window rate limiter persisted in Turso rate_limit_counters.
- * Used to enforce max 500 telemetry beacons/min per API key cleanly across Cloudflare Edge instances.
+ * Fixed-window rate limiter.
+ * Priority on Cloudflare Workers:
+ *   1. Native Cloudflare Rate Limiting binding (`CF_INGEST_RATE_LIMIT`) when bound (zero latency).
+ *   2. `DEVPULSE_RATE_LIMITER` Durable Object per-key counter (zero Turso DB hits).
+ *   3. Turso `rate_limit_counters` SQL fallback for Node/Docker/local dev (fail-closed).
  */
 export async function checkRateLimit(opts: {
   key: string;
@@ -34,6 +38,57 @@ export async function checkRateLimit(opts: {
   const windowBucket = Math.floor(nowSec / opts.windowSeconds);
   const resetAtEpoch = (windowBucket + 1) * opts.windowSeconds;
   const bucketKey = `${opts.key}:${windowBucket}`;
+
+  const cfEnv = getCloudflareEnv();
+
+  // 1. Optional native Cloudflare Rate Limiting binding (global edge PoP limit)
+  if (cfEnv?.CF_INGEST_RATE_LIMIT && typeof cfEnv.CF_INGEST_RATE_LIMIT.limit === "function") {
+    try {
+      const { success } = await cfEnv.CF_INGEST_RATE_LIMIT.limit({ key: opts.key });
+      if (!success) {
+        return {
+          allowed: false,
+          limit: opts.limit,
+          remaining: 0,
+          resetAtEpoch,
+          retryAfterSeconds: Math.max(1, resetAtEpoch - nowSec),
+        };
+      }
+    } catch {
+      // Fall through to Durable Object or Turso
+    }
+  }
+
+  // 2. Durable Object atomic window counter (eliminates Turso writes on hot ingest paths)
+  if (cfEnv?.DEVPULSE_RATE_LIMITER) {
+    try {
+      const id = cfEnv.DEVPULSE_RATE_LIMITER.idFromName(opts.key);
+      const stub = cfEnv.DEVPULSE_RATE_LIMITER.get(id);
+      const doRes = await stub.fetch("https://rate-limiter.internal/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key: opts.key,
+          limit: opts.limit,
+          windowSeconds: opts.windowSeconds,
+        }),
+      });
+      if (doRes.ok) {
+        const data = (await doRes.json()) as RateLimitResult;
+        return data;
+      }
+    } catch (err) {
+      // Fail closed if DO limiter errors unexpectedly
+      console.error("Durable Object rate limiter error:", err);
+      return {
+        allowed: false,
+        limit: opts.limit,
+        remaining: 0,
+        resetAtEpoch,
+        retryAfterSeconds: opts.windowSeconds,
+      };
+    }
+  }
 
   // Opportunistic inline cleanup (~3% of checks) to keep table bounded between cron runs
   if (Math.random() < 0.03) {

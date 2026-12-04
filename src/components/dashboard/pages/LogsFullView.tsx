@@ -24,6 +24,7 @@ import { getProjectStorageKey } from "@/lib/storage-keys";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { maskApiKey } from "@/lib/security/mask-key";
 import { extractJsonFieldsFromLog, type LogSpikeAnalysis } from "@/lib/logs/spike-detector";
+import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
 
 interface StructuredLogRow {
   id: string;
@@ -168,13 +169,37 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
     return () => clearTimeout(t);
   }, [loadLogs]);
 
+  const liveTransport = useDevPulseLiveStream<StructuredLogRow>({
+    projectId: project.id,
+    channel: "logs",
+    enabled: liveTail && !tailHoverPaused,
+    isDemo,
+    onMessage: useCallback(
+      (evt) => {
+        if (evt.type !== "log") return;
+        const incoming = evt.data;
+        if (level !== "all" && incoming.level.toLowerCase() !== level.toLowerCase()) return;
+        if (service !== "all" && incoming.serviceName !== service) return;
+        if (query.trim()) {
+          const hay = `${incoming.message} ${incoming.serviceName} ${incoming.labelsJson || ""} ${incoming.traceId || ""}`.toLowerCase();
+          if (!hay.includes(query.trim().toLowerCase())) return;
+        }
+        setLogs((prev) => {
+          if (prev.some((row) => row.id === incoming.id)) return prev;
+          return [incoming, ...prev].slice(0, 200);
+        });
+      },
+      [level, service, query]
+    ),
+  });
+
   useEffect(() => {
-    if (!liveTail || tailHoverPaused) return;
+    if (!liveTail || tailHoverPaused || liveTransport !== "polling") return;
     const iv = setInterval(() => {
       void loadLogs();
     }, 3000);
     return () => clearInterval(iv);
-  }, [liveTail, tailHoverPaused, loadLogs]);
+  }, [liveTail, tailHoverPaused, liveTransport, loadLogs]);
 
   const handleSaveQuery = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -248,7 +273,15 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
               }`}
             >
               {liveTail ? <Pause className="w-3.5 h-3.5" /> : <Radio className="w-3.5 h-3.5 text-emerald-400" />}
-              <span>{liveTail ? "Live Tail On (3s)" : "Start Live Tail"}</span>
+              <span>
+                {!liveTail
+                  ? "Start Live Tail"
+                  : liveTransport === "websocket"
+                  ? "Live Tail (WS)"
+                  : liveTransport === "connecting"
+                  ? "Connecting WS..."
+                  : "Live Tail On (3s)"}
+              </span>
             </button>
             {!isDemo && (
               <button

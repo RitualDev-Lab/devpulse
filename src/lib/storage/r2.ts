@@ -5,6 +5,7 @@
  */
 
 import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
+import { getCloudflareEnv, type R2BucketLike } from "@/lib/cloudflare/env";
 
 export interface R2Credentials {
   endpoint: string;
@@ -12,6 +13,8 @@ export interface R2Credentials {
   accessKeyId: string;
   secretAccessKey: string;
   region?: string;
+  useNativeBinding?: boolean;
+  nativeBucket?: R2BucketLike;
 }
 
 const encoder = new TextEncoder();
@@ -84,10 +87,28 @@ function inferRegion(endpoint: string, explicitRegion?: string): string {
 }
 
 export function getHostedR2Credentials(): R2Credentials | null {
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const accessKeyId = process.env.R2_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
-  const bucketName = process.env.R2_BUCKET_NAME || "devpulse-storage";
+  const cfEnv = getCloudflareEnv();
+  const nativeBucket = cfEnv?.DEVPULSE_R2;
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || (cfEnv?.CLOUDFLARE_ACCOUNT_ID as string | undefined);
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID || (cfEnv?.R2_ACCESS_KEY_ID as string | undefined) || "";
+  const secretAccessKey =
+    process.env.R2_SECRET_ACCESS_KEY || (cfEnv?.R2_SECRET_ACCESS_KEY as string | undefined) || "";
+  const bucketName =
+    process.env.R2_BUCKET_NAME ||
+    (typeof cfEnv?.R2_BUCKET_NAME === "string" ? cfEnv.R2_BUCKET_NAME : "") ||
+    "devpulse-storage";
+
+  if (nativeBucket) {
+    return {
+      endpoint: accountId ? `https://${accountId}.r2.cloudflarestorage.com` : "https://r2.cloudflarestorage.com",
+      bucketName,
+      accessKeyId,
+      secretAccessKey,
+      region: "auto",
+      useNativeBinding: true,
+      nativeBucket,
+    };
+  }
 
   if (!accountId || !accessKeyId || !secretAccessKey) {
     return null;
@@ -113,6 +134,9 @@ export async function createPresignedUrl(
     expiresInSeconds?: number;
   }
 ): Promise<string> {
+  if (!creds.accessKeyId || !creds.secretAccessKey) {
+    throw new Error("S3/R2 accessKeyId and secretAccessKey are required to generate presigned URLs.");
+  }
   const expires = Math.min(Math.max(options.expiresInSeconds ?? 900, 60), 604800);
   const safeEndpoint = assertSafePublicHttpsUrl(creds.endpoint);
   const cleanEndpoint = safeEndpoint.replace(/\/+$/, "");
@@ -231,12 +255,33 @@ async function signedFetch(
   });
 }
 
+function resolveNativeBucket(creds: R2Credentials): R2BucketLike | null {
+  if (creds.nativeBucket) return creds.nativeBucket;
+  if (creds.useNativeBinding) {
+    return getCloudflareEnv()?.DEVPULSE_R2 ?? null;
+  }
+  return null;
+}
+
 export async function putR2Object(
   creds: R2Credentials,
   objectKey: string,
   body: string | Uint8Array,
   contentType = "text/plain; charset=utf-8"
 ): Promise<{ ok: boolean; status: number; etag?: string }> {
+  const native = resolveNativeBucket(creds);
+  if (native) {
+    try {
+      const normalizedKey = objectKey.replace(/^\/+/, "");
+      const obj = await native.put(normalizedKey, body, {
+        httpMetadata: { contentType },
+      });
+      return { ok: true, status: 200, etag: obj?.etag };
+    } catch (err) {
+      console.error("Native R2 binding put error:", err);
+      return { ok: false, status: 500 };
+    }
+  }
   const res = await signedFetch(creds, "PUT", objectKey, body, contentType);
   return {
     ok: res.ok,
@@ -249,12 +294,25 @@ export async function getR2ObjectText(
   creds: R2Credentials,
   objectKey: string
 ): Promise<string | null> {
+  const native = resolveNativeBucket(creds);
+  if (native) {
+    try {
+      const obj = await native.get(objectKey.replace(/^\/+/, ""));
+      return obj ? await obj.text() : null;
+    } catch {
+      return null;
+    }
+  }
   const res = await signedFetch(creds, "GET", objectKey);
   if (!res.ok) return null;
   return res.text();
 }
 
 export async function headR2Bucket(creds: R2Credentials): Promise<boolean> {
+  const native = resolveNativeBucket(creds);
+  if (native) {
+    return true;
+  }
   try {
     assertSafePublicHttpsUrl(creds.endpoint);
     const res = await signedFetch(creds, "HEAD", "");
@@ -265,6 +323,15 @@ export async function headR2Bucket(creds: R2Credentials): Promise<boolean> {
 }
 
 export async function deleteR2Object(creds: R2Credentials, objectKey: string): Promise<boolean> {
+  const native = resolveNativeBucket(creds);
+  if (native) {
+    try {
+      await native.delete(objectKey.replace(/^\/+/, ""));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   try {
     const res = await signedFetch(creds, "DELETE", objectKey);
     return res.ok || res.status === 204;

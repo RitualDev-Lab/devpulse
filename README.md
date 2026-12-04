@@ -295,12 +295,14 @@ npm run lint
 
 ## ☁️ Deploying to Cloudflare (Wrangler) & Self-Hosting
 
-### Cloudflare Pages via Wrangler
+### Cloudflare Workers + Static Assets via Wrangler
 ```bash
 npm run build:cf
-npx wrangler pages deploy .open-next/assets --project-name devpulse --branch main
+npx wrangler deploy --env production
+# Or preview in staging:
+npx wrangler deploy --env staging
 ```
-Configure runtime secrets via `npx wrangler pages secret put <KEY>` (see [`wrangler.toml`](./wrangler.toml) and [`.env.example`](./.env.example)).
+Configure runtime secrets per environment via `npx wrangler secret put <KEY> --env <staging|production>` (see [`wrangler.toml`](./wrangler.toml) and [`.env.example`](./.env.example)). Native bindings include **R2 (`DEVPULSE_R2`)**, **Cloudflare Queues (`DEVPULSE_INGEST_QUEUE` + DLQ)**, **Analytics Engine (`DEVPULSE_AE`)**, **Durable Objects (`DevPulseLiveRoom`, `DevPulseRateLimiter`)**, and **Cron Triggers (`0 */6 * * *`)**.
 
 ### Docker / GHCR Container
 ```bash

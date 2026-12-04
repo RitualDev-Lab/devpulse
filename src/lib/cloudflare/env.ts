@@ -1,0 +1,189 @@
+/**
+ * Safe Cloudflare Workers Runtime Bindings & Context Accessor
+ * Reads OpenNext's global Cloudflare context symbol (`__cloudflare-context__`)
+ * and exposes typed accessors for R2, Queues, Analytics Engine, Durable Objects,
+ * and native Rate Limiting. Returns `null` cleanly outside Cloudflare Workers
+ * (local Node.js, Docker, or `tsx --test`).
+ */
+
+export interface R2ObjectBodyLike {
+  text: () => Promise<string>;
+  arrayBuffer: () => Promise<ArrayBuffer>;
+  etag?: string;
+}
+
+export interface R2BucketLike {
+  put: (
+    key: string,
+    value: string | ArrayBuffer | ArrayBufferView | ReadableStream | null,
+    options?: { httpMetadata?: { contentType?: string } }
+  ) => Promise<{ etag?: string } | null>;
+  get: (key: string) => Promise<R2ObjectBodyLike | null>;
+  head: (key: string) => Promise<{ size?: number; etag?: string } | null>;
+  delete: (keys: string | string[]) => Promise<void>;
+}
+
+export interface QueueSendOptions {
+  contentType?: "json" | "text" | "bytes" | "v8";
+  delaySeconds?: number;
+}
+
+export interface QueueLike<T = unknown> {
+  send: (message: T, options?: QueueSendOptions) => Promise<void>;
+  sendBatch?: (messages: Array<{ body: T; contentType?: "json" | "text" | "bytes" | "v8" }>) => Promise<void>;
+}
+
+export interface AnalyticsEngineDatasetLike {
+  writeDataPoint: (event: {
+    blobs?: Array<string | ArrayBuffer | null>;
+    doubles?: Array<number | null>;
+    indexes?: Array<string | ArrayBuffer | null>;
+  }) => void;
+}
+
+export interface DurableObjectIdLike {
+  toString: () => string;
+}
+
+export interface DurableObjectStubLike {
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+}
+
+export interface DurableObjectNamespaceLike {
+  idFromName: (name: string) => DurableObjectIdLike;
+  get: (id: DurableObjectIdLike) => DurableObjectStubLike;
+}
+
+export interface RateLimitBindingLike {
+  limit: (options: { key: string }) => Promise<{ success: boolean }>;
+}
+
+export interface DevPulseCloudflareEnv {
+  ASSETS?: { fetch: (req: Request) => Promise<Response> };
+  DEVPULSE_R2?: R2BucketLike;
+  DEVPULSE_INGEST_QUEUE?: QueueLike;
+  DEVPULSE_AE?: AnalyticsEngineDatasetLike;
+  DEVPULSE_LIVE_ROOM?: DurableObjectNamespaceLike;
+  DEVPULSE_RATE_LIMITER?: DurableObjectNamespaceLike;
+  CF_INGEST_RATE_LIMIT?: RateLimitBindingLike;
+  CRON_SECRET?: string;
+  NEXT_PUBLIC_APP_URL?: string;
+  R2_BUCKET_NAME?: string;
+  [key: string]: unknown;
+}
+
+export interface CloudflareExecutionCtxLike {
+  waitUntil?: (promise: Promise<unknown>) => void;
+  passThroughOnException?: () => void;
+}
+
+const CF_CONTEXT_SYMBOL = Symbol.for("__cloudflare-context__");
+
+export function getCloudflareRuntimeContext(): {
+  env: DevPulseCloudflareEnv;
+  ctx?: CloudflareExecutionCtxLike;
+} | null {
+  try {
+    const holder = (globalThis as Record<symbol, unknown>)[CF_CONTEXT_SYMBOL] as
+      | { env?: DevPulseCloudflareEnv; ctx?: CloudflareExecutionCtxLike }
+      | undefined;
+    if (holder && holder.env && typeof holder.env === "object") {
+      return { env: holder.env, ctx: holder.ctx };
+    }
+  } catch {
+    // Not in Cloudflare Workers runtime
+  }
+  return null;
+}
+
+export function getCloudflareEnv(): DevPulseCloudflareEnv | null {
+  return getCloudflareRuntimeContext()?.env ?? null;
+}
+
+/**
+ * Schedules a non-blocking background promise on Cloudflare `ctx.waitUntil` when available.
+ */
+export function runWithWaitUntil(promise: Promise<unknown>): void {
+  const ctx = getCloudflareRuntimeContext()?.ctx;
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(promise.catch(() => {}));
+  } else {
+    promise.catch(() => {});
+  }
+}
+
+/**
+ * Writes a zero-latency telemetry point to Cloudflare Workers Analytics Engine (`DEVPULSE_AE`).
+ * Schema convention:
+ *  - indexes: [projectId]
+ *  - blobs: [eventKind, sourceOrRuntime, statusOrLevel, routeOrCountry]
+ *  - doubles: [count, payloadBytesOrDurationMs, impactOrStatusCode]
+ */
+export function writeAnalyticsEnginePoint(
+  input: {
+    projectId: string;
+    kind: "crash" | "otlp_trace" | "loki_log" | "analytics";
+    dimension1?: string;
+    dimension2?: string;
+    dimension3?: string;
+    count?: number;
+    metric1?: number;
+    metric2?: number;
+  },
+  envOverride?: DevPulseCloudflareEnv | null
+): boolean {
+  const env = envOverride ?? getCloudflareEnv();
+  const dataset = env?.DEVPULSE_AE;
+  if (!dataset || typeof dataset.writeDataPoint !== "function") {
+    return false;
+  }
+  try {
+    dataset.writeDataPoint({
+      indexes: [input.projectId.slice(0, 96)],
+      blobs: [
+        input.kind,
+        (input.dimension1 || "").slice(0, 128),
+        (input.dimension2 || "").slice(0, 128),
+        (input.dimension3 || "").slice(0, 128),
+      ],
+      doubles: [
+        Number.isFinite(input.count) ? Number(input.count) : 1,
+        Number.isFinite(input.metric1) ? Number(input.metric1) : 0,
+        Number.isFinite(input.metric2) ? Number(input.metric2) : 0,
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Broadcasts a real-time crash or structured log payload to WebSocket clients connected
+ * to the project's `DevPulseLiveRoom` Durable Object.
+ */
+export async function broadcastToLiveRoom(
+  projectId: string,
+  message: {
+    type: "crash" | "log";
+    channel: "crashes" | "logs";
+    data: Record<string, unknown>;
+  },
+  envOverride?: DevPulseCloudflareEnv | null
+): Promise<boolean> {
+  const env = envOverride ?? getCloudflareEnv();
+  const ns = env?.DEVPULSE_LIVE_ROOM;
+  if (!ns) return false;
+  try {
+    const id = ns.idFromName(projectId);
+    const stub = ns.get(id);
+    const res = await stub.fetch("https://live-room.internal/broadcast", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(message),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

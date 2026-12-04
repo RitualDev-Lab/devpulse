@@ -1,19 +1,162 @@
-name = "devpulse"
-pages_build_output_dir = ".open-next/assets"
-compatibility_date = "2024-09-23"
-compatibility_flags = ["nodejs_compat"]
+# DevPulse — Cloudflare Workers + Static Assets Configuration
+# Build: `npm run build:cf`
+# Deploy:
+#   npx wrangler deploy --env staging
+#   npx wrangler deploy --env production
+#
+# Secrets and per-environment values are NOT committed. Set them per environment with:
+#   npx wrangler secret put <NAME> --env <staging|production>
+# Required secrets/vars:
+#   TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, NEXT_PUBLIC_APP_URL,
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+#   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_WEBHOOK_SECRET,
+#   CLOUDFLARE_ZONE_ID, CLOUDFLARE_API_TOKEN, CRON_SECRET,
+#   SECRET_ENCRYPTION_KEY, AUDIT_CHAIN_KEY, TURNSTILE_SECRET_KEY,
+#   ANALYTICS_HASH_SECRET, SSO_SESSION_SECRET
 
-# Secrets and per-environment values are NOT committed. Set them with
-# `wrangler secret put <NAME>` or in the Cloudflare dashboard:
-#   TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
-#   NEXT_PUBLIC_APP_URL, CLOUDFLARE_ZONE_ID, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, CRON_SECRET, ...
+name = "devpulse"
+main = ".open-next/worker-custom.mjs"
+compatibility_date = "2025-03-01"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[observability]
+enabled = true
+
+[triggers]
+crons = ["0 */6 * * *"]
+
 [vars]
-NEXT_PUBLIC_APP_URL = "https://devpulse.ritualdev.in"
-TURSO_DATABASE_URL = "libsql://devpulse-ritual-dev-git.aws-us-east-2.turso.io"
-NEXT_PUBLIC_SUPABASE_URL = "https://udgiyoakgxremqeviwng.supabase.co"
-NEXT_PUBLIC_SUPABASE_ANON_KEY = "sb_publishable_oGnWgyQqq-0v1Tot0JpUdw_sUyj_XqO"
-GITHUB_CLIENT_ID = "Ov23liPtuy9zT2SPXxL1"
 R2_BUCKET_NAME = "devpulse-storage"
-CLOUDFLARE_ZONE_ID = "0229d02254a02cce9a93f18d960086a7"
-DEVPULSE_PUBLIC_DEMO_PROJECT = "true"
 DODO_PAYMENTS_ENVIRONMENT = "live"
+
+[[r2_buckets]]
+binding = "DEVPULSE_R2"
+bucket_name = "devpulse-storage"
+
+[[queues.producers]]
+queue = "devpulse-ingest"
+binding = "DEVPULSE_INGEST_QUEUE"
+
+[[queues.consumers]]
+queue = "devpulse-ingest"
+max_batch_size = 50
+max_batch_timeout = 2
+max_retries = 5
+dead_letter_queue = "devpulse-ingest-dlq"
+
+[[analytics_engine_datasets]]
+binding = "DEVPULSE_AE"
+dataset = "devpulse_telemetry"
+
+[[durable_objects.bindings]]
+name = "DEVPULSE_LIVE_ROOM"
+class_name = "DevPulseLiveRoom"
+
+[[durable_objects.bindings]]
+name = "DEVPULSE_RATE_LIMITER"
+class_name = "DevPulseRateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["DevPulseLiveRoom", "DevPulseRateLimiter"]
+
+# ------------------------------------------------------------------------------
+# Staging / Preview Environment
+# ------------------------------------------------------------------------------
+[env.staging]
+name = "devpulse-staging"
+workers_dev = true
+
+[env.staging.assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[env.staging.observability]
+enabled = true
+
+[env.staging.triggers]
+crons = ["0 */6 * * *"]
+
+[env.staging.vars]
+R2_BUCKET_NAME = "devpulse-storage-staging"
+DODO_PAYMENTS_ENVIRONMENT = "test_mode"
+DEVPULSE_PUBLIC_DEMO_PROJECT = "true"
+
+[[env.staging.r2_buckets]]
+binding = "DEVPULSE_R2"
+bucket_name = "devpulse-storage-staging"
+
+[[env.staging.queues.producers]]
+queue = "devpulse-ingest-staging"
+binding = "DEVPULSE_INGEST_QUEUE"
+
+[[env.staging.queues.consumers]]
+queue = "devpulse-ingest-staging"
+max_batch_size = 25
+max_batch_timeout = 2
+max_retries = 5
+dead_letter_queue = "devpulse-ingest-staging-dlq"
+
+[[env.staging.analytics_engine_datasets]]
+binding = "DEVPULSE_AE"
+dataset = "devpulse_telemetry_staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "DEVPULSE_LIVE_ROOM"
+class_name = "DevPulseLiveRoom"
+
+[[env.staging.durable_objects.bindings]]
+name = "DEVPULSE_RATE_LIMITER"
+class_name = "DevPulseRateLimiter"
+
+# ------------------------------------------------------------------------------
+# Production Environment
+# ------------------------------------------------------------------------------
+[env.production]
+name = "devpulse"
+workers_dev = false
+
+[env.production.assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[env.production.observability]
+enabled = true
+
+[env.production.triggers]
+crons = ["0 */6 * * *"]
+
+[env.production.vars]
+R2_BUCKET_NAME = "devpulse-storage"
+DODO_PAYMENTS_ENVIRONMENT = "live"
+
+[[env.production.r2_buckets]]
+binding = "DEVPULSE_R2"
+bucket_name = "devpulse-storage"
+
+[[env.production.queues.producers]]
+queue = "devpulse-ingest"
+binding = "DEVPULSE_INGEST_QUEUE"
+
+[[env.production.queues.consumers]]
+queue = "devpulse-ingest"
+max_batch_size = 50
+max_batch_timeout = 2
+max_retries = 5
+dead_letter_queue = "devpulse-ingest-dlq"
+
+[[env.production.analytics_engine_datasets]]
+binding = "DEVPULSE_AE"
+dataset = "devpulse_telemetry"
+
+[[env.production.durable_objects.bindings]]
+name = "DEVPULSE_LIVE_ROOM"
+class_name = "DevPulseLiveRoom"
+
+[[env.production.durable_objects.bindings]]
+name = "DEVPULSE_RATE_LIMITER"
+class_name = "DevPulseRateLimiter"

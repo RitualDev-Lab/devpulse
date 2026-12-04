@@ -1,29 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
-import { errorEvents, otelSpans, otelTraces } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
-import { scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
+import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
+import { processOtlpTraces } from "@/lib/ingest/processors";
+import type { OtlpTracesQueueMessage } from "@/lib/ingest/types";
 
 export const dynamic = "force-dynamic";
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-devpulse-key",
+};
+
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, x-devpulse-key",
-    },
-  });
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
 /**
  * POST /api/v1/ingest/otlp/traces
  * OpenTelemetry OTLP/HTTP JSON trace collector endpoint.
- * Accepts standard ExportTraceServiceRequest payloads and stores spans in Turso.
+ * Enqueues onto Cloudflare Queues (`DEVPULSE_INGEST_QUEUE`) when bound for <20ms ingestion,
+ * or persists directly to Turso in Node/local environments.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -36,7 +35,7 @@ export async function POST(req: NextRequest) {
     if (!rawKey.trim()) {
       return NextResponse.json(
         { error: "Missing DevPulse telemetry API key (Authorization: Bearer <key>)" },
-        { status: 401 }
+        { status: 401, headers: CORS_HEADERS }
       );
     }
 
@@ -49,108 +48,82 @@ export async function POST(req: NextRequest) {
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "OTLP trace rate limit exceeded", retryAfterSeconds: rl.retryAfterSeconds },
-        { status: 429 }
+        { status: 429, headers: CORS_HEADERS }
       );
     }
 
     const project = await verifyTelemetryApiKey(rawKey);
     if (!project) {
-      return NextResponse.json({ error: "Invalid or revoked telemetry API key" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Invalid or revoked telemetry API key" },
+        { status: 403, headers: CORS_HEADERS }
+      );
     }
 
-    let body: any;
+    let body: unknown;
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json({ error: "Invalid OTLP JSON payload" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Invalid OTLP JSON payload" },
+        { status: 400, headers: CORS_HEADERS }
+      );
     }
 
     const traces = parseOtlpTracePayload(body);
     if (traces.length === 0) {
-      return NextResponse.json({ partialSuccess: { rejectedSpans: 0 } }, { status: 200 });
+      return NextResponse.json(
+        { partialSuccess: { rejectedSpans: 0 } },
+        { status: 200, headers: CORS_HEADERS }
+      );
     }
 
-    let totalSpansStored = 0;
-
-    for (const tr of traces.slice(0, 20)) {
-      // Check if an error event already shares this traceId so we link trace <-> crash bi-directionally
-      const [linkedErr] = await db
-        .select({ id: errorEvents.id })
-        .from(errorEvents)
-        .where(and(eq(errorEvents.projectId, project.id), eq(errorEvents.traceId, tr.traceId)))
-        .limit(1);
-
-      const [existingTrace] = await db
-        .select({ id: otelTraces.id, spanCount: otelTraces.spanCount, durationMs: otelTraces.durationMs })
-        .from(otelTraces)
-        .where(and(eq(otelTraces.projectId, project.id), eq(otelTraces.traceId, tr.traceId)))
-        .limit(1);
-
-      if (existingTrace) {
-        await db
-          .update(otelTraces)
-          .set({
-            spanCount: existingTrace.spanCount + tr.spanCount,
-            durationMs: Math.max(existingTrace.durationMs, tr.durationMs),
-            ...(tr.status === "error" ? { status: "error" } : {}),
-            ...(linkedErr ? { linkedErrorId: linkedErr.id } : {}),
-          })
-          .where(eq(otelTraces.id, existingTrace.id));
-      } else {
-        await db.insert(otelTraces).values({
-          id: `trc_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
-          projectId: project.id,
-          traceId: tr.traceId,
-          serviceName: tr.serviceName,
-          rootSpanName: tr.rootSpanName,
-          status: tr.status,
-          spanCount: tr.spanCount,
-          durationMs: tr.durationMs,
-          startedAt: tr.startedAt,
-          httpMethod: tr.httpMethod,
-          httpRoute: tr.httpRoute,
-          httpStatusCode: tr.httpStatusCode,
-          linkedErrorId: linkedErr?.id || null,
-        });
-      }
-
-      const spanBatch = tr.spans.slice(0, 100).map((sp) => ({
-        id: `spn_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+    const cfEnv = getCloudflareEnv();
+    const totalSpans = traces.reduce((acc, t) => acc + t.spanCount, 0);
+    writeAnalyticsEnginePoint(
+      {
         projectId: project.id,
-        traceId: sp.traceId,
-        spanId: sp.spanId,
-        parentSpanId: sp.parentSpanId,
-        serviceName: sp.serviceName,
-        spanName: scrubTelemetryText(sp.spanName),
-        kind: sp.kind,
-        statusCode: sp.statusCode,
-        statusMessage: sp.statusMessage == null ? sp.statusMessage : scrubTelemetryText(String(sp.statusMessage)),
-        startTimeMs: sp.startTimeMs,
-        endTimeMs: sp.endTimeMs,
-        durationMs: sp.durationMs,
-        attributesJson: JSON.stringify(scrubTelemetryValue(sp.attributes)).slice(0, 4000),
-        eventsJson: sp.events.length > 0 ? JSON.stringify(scrubTelemetryValue(sp.events)).slice(0, 4000) : null,
-      }));
+        kind: "otlp_trace",
+        dimension1: traces[0]?.serviceName || "unknown",
+        dimension2: traces[0]?.status || "unset",
+        dimension3: traces[0]?.httpRoute || "",
+        count: traces.length,
+        metric1: totalSpans,
+        metric2: traces[0]?.durationMs || 0,
+      },
+      cfEnv
+    );
 
-      if (spanBatch.length > 0) {
-        await db.insert(otelSpans).values(spanBatch);
-        totalSpansStored += spanBatch.length;
-      }
+    const queueMsg: OtlpTracesQueueMessage = {
+      kind: "otlp_traces",
+      projectId: project.id,
+      traces: traces.slice(0, 20),
+      receivedAt: new Date().toISOString(),
+    };
+
+    const forceSync = req.nextUrl.searchParams.get("sync") === "1";
+    if (cfEnv?.DEVPULSE_INGEST_QUEUE && !forceSync) {
+      await cfEnv.DEVPULSE_INGEST_QUEUE.send(queueMsg, { contentType: "json" });
+      return NextResponse.json(
+        { partialSuccess: { rejectedSpans: 0 }, queued: true, queuedTraces: queueMsg.traces.length },
+        { status: 202, headers: CORS_HEADERS }
+      );
     }
 
+    const res = await processOtlpTraces(queueMsg);
     return NextResponse.json(
       {
         partialSuccess: {},
-        ingestedTraces: traces.length,
-        ingestedSpans: totalSpansStored,
+        ingestedTraces: res.tracesCount,
+        ingestedSpans: res.spansStored,
       },
-      {
-        status: 200,
-        headers: { "Access-Control-Allow-Origin": "*" },
-      }
+      { status: 200, headers: CORS_HEADERS }
     );
   } catch (err) {
     console.error("POST /api/v1/ingest/otlp/traces error:", err);
-    return NextResponse.json({ error: "Failed to ingest OTLP traces" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to ingest OTLP traces" },
+      { status: 500, headers: CORS_HEADERS }
+    );
   }
 }

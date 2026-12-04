@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
-    "build:cf": "node scripts/prebuild.js && opennextjs-cloudflare build && node scripts/prepare-pages.js",
+    "build:cf": "node scripts/prebuild.js && opennextjs-cloudflare build && node scripts/prepare-worker.js",
+    "deploy:cf": "wrangler deploy --env production",
+    "deploy:cf:staging": "wrangler deploy --env staging",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",

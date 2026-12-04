@@ -1,27 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
-import { structuredLogs } from "@/db/schema";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
-import { scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
+import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
+import { processLokiLogsBatch } from "@/lib/ingest/processors";
+import type { LokiLogsQueueMessage } from "@/lib/ingest/types";
 
 export const dynamic = "force-dynamic";
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Scope-OrgID",
+};
+
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Scope-OrgID",
-    },
-  });
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
 /**
  * POST /api/v1/loki/api/v1/push
  * Grafana Loki-compatible Push API endpoint for Promtail, Vector, Winston, Pino & SDK logs.
+ * Enqueues onto Cloudflare Queues (`DEVPULSE_INGEST_QUEUE`) when bound, or batch-inserts directly.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -31,47 +31,69 @@ export async function POST(req: NextRequest) {
       "";
 
     if (!rawKey.trim()) {
-      return NextResponse.json({ error: "Missing telemetry API key" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Missing telemetry API key" },
+        { status: 401, headers: CORS_HEADERS }
+      );
     }
 
     const prefix = (await hashApiKey(rawKey)).slice(0, 16);
     const rl = await checkRateLimit({ key: `loki:${prefix}`, limit: 1200, windowSeconds: 60 });
     if (!rl.allowed) {
-      return NextResponse.json({ error: "Log rate limit exceeded" }, { status: 429 });
+      return NextResponse.json(
+        { error: "Log rate limit exceeded" },
+        { status: 429, headers: CORS_HEADERS }
+      );
     }
 
     const project = await verifyTelemetryApiKey(rawKey);
     if (!project) {
-      return NextResponse.json({ error: "Invalid telemetry API key" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Invalid telemetry API key" },
+        { status: 403, headers: CORS_HEADERS }
+      );
     }
 
     const body = await req.json();
     const entries = parseLokiOrStructuredLogs(body).slice(0, 200);
     if (entries.length === 0) {
-      return new NextResponse(null, { status: 204 });
+      return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    await db.insert(structuredLogs).values(
-      entries.map((e) => ({
-        id: `log_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+    const cfEnv = getCloudflareEnv();
+    writeAnalyticsEnginePoint(
+      {
         projectId: project.id,
-        level: e.level,
-        serviceName: e.serviceName,
-        message: scrubTelemetryText(String(e.message)),
-        labelsJson: JSON.stringify(e.labels).slice(0, 2000),
-        traceId: e.traceId,
-        timestampMs: e.timestampMs,
-        timestampIso: e.timestampIso,
-      }))
+        kind: "loki_log",
+        dimension1: entries[0]?.serviceName || "app",
+        dimension2: entries[0]?.level || "info",
+        dimension3: entries[0]?.traceId || "",
+        count: entries.length,
+        metric1: entries.filter((e) => e.level === "error" || e.level === "fatal").length,
+      },
+      cfEnv
     );
 
-    // Loki Push API spec returns 204 No Content on success
-    return new NextResponse(null, {
-      status: 204,
-      headers: { "Access-Control-Allow-Origin": "*" },
-    });
+    const queueMsg: LokiLogsQueueMessage = {
+      kind: "loki_logs",
+      projectId: project.id,
+      entries,
+      receivedAt: new Date().toISOString(),
+    };
+
+    const forceSync = req.nextUrl.searchParams.get("sync") === "1";
+    if (cfEnv?.DEVPULSE_INGEST_QUEUE && !forceSync) {
+      await cfEnv.DEVPULSE_INGEST_QUEUE.send(queueMsg, { contentType: "json" });
+      return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    await processLokiLogsBatch([queueMsg], cfEnv);
+    return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
   } catch (err) {
     console.error("POST /api/v1/loki/api/v1/push error:", err);
-    return NextResponse.json({ error: "Failed to ingest Loki logs" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to ingest Loki logs" },
+      { status: 500, headers: CORS_HEADERS }
+    );
   }
 }
