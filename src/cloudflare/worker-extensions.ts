@@ -12,7 +12,14 @@ function attachWorkerContext(
   env: DevPulseCloudflareEnv,
   ctx?: CloudflareExecutionCtxLike
 ): void {
-  (globalThis as Record<symbol, unknown>)[CF_CONTEXT_SYMBOL] = { env, ctx };
+  try {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, CF_CONTEXT_SYMBOL);
+    if (!desc || desc.writable || typeof desc.set === "function") {
+      (globalThis as Record<symbol, unknown>)[CF_CONTEXT_SYMBOL] = { env, ctx };
+    }
+  } catch {
+    // OpenNext registers Symbol(__cloudflare-context__) as a read-only AsyncLocalStorage getter during fetch()
+  }
 
   // Propagate string bindings/secrets so modules reading process.env in queue/cron handlers work identically to fetch().
   if (typeof process !== "undefined" && process.env) {
@@ -82,7 +89,6 @@ export async function handleFastPathPreRouter(
   ctx?: CloudflareExecutionCtxLike,
   fallbackFetch?: (req: Request, env: DevPulseCloudflareEnv, ctx?: CloudflareExecutionCtxLike) => Promise<Response>
 ): Promise<Response | null> {
-  attachWorkerContext(env, ctx);
   const url = new URL(request.url);
   const { pathname } = url;
 

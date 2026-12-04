@@ -7,13 +7,16 @@ import { handleFastPathPreRouter, handleScheduledCron } from "../src/cloudflare/
 import { aggregateAnalyticsEnginePoints, writeAnalyticsEngineBatch } from "../src/lib/cloudflare/env";
 import {
   extractEventPayloadFromNdjson,
+  getR2ObjectText,
   gunzipToUtf8,
   gzipCompressUtf8,
   parseCompactedR2Pointer,
+  putR2Object,
 } from "../src/lib/storage/r2";
 import { isValidProjectR2ObjectKey } from "../src/lib/security/ssrf";
 import {
   decodeLokiPushProtobuf,
+  decompressSnappyBlock,
   LokiBinaryLimitError,
   parseLokiLabelString,
 } from "../src/lib/logs/loki-protobuf";
@@ -149,6 +152,44 @@ test("R2 compacted NDJSON.gz chunks round-trip single event payloads and satisfy
     isGzip: true,
     eventId: "err_batch_2",
   });
+
+  // Exercise putR2Object + getR2ObjectText against native R2 binding with compacted .ndjson.gz chunk
+  const bucketStore = new Map<string, Uint8Array | string>();
+  const mockCreds = {
+    endpoint: "https://account.r2.cloudflarestorage.com",
+    bucketName: "devpulse-storage",
+    accessKeyId: "",
+    secretAccessKey: "",
+    useNativeBinding: true,
+    nativeBucket: {
+      async put(key: string, val: string | ArrayBuffer | ArrayBufferView | ReadableStream | null) {
+        bucketStore.set(key, val as Uint8Array | string);
+        return { etag: "etag_1" };
+      },
+      async get(key: string) {
+        const stored = bucketStore.get(key);
+        if (!stored) return null;
+        return {
+          text: async () =>
+            typeof stored === "string" ? stored : new TextDecoder().decode(stored),
+          arrayBuffer: async () => {
+            if (typeof stored === "string") return new TextEncoder().encode(stored).buffer;
+            return new Uint8Array(stored).buffer;
+          },
+        };
+      },
+      async head() {
+        return null;
+      },
+      async delete() {},
+    },
+  };
+
+  const chunkKey = "free/usr_abc/prj_xyz/crashes/batch_123456.ndjson.gz";
+  const putRes = await putR2Object(mockCreds, chunkKey, bytes, "application/x-ndjson");
+  assert.equal(putRes.ok, true);
+  assert.equal(await getR2ObjectText(mockCreds, compactedPointer), payload2);
+  assert.equal(await getR2ObjectText(mockCreds, "free/usr_abc/prj_xyz/crashes/missing.log"), null);
 });
 
 test("Loki Snappy Protobuf decoder preserves 19-digit BigInt nanoseconds and rejects bombs", () => {
@@ -280,6 +321,48 @@ test("handleFastPathPreRouter, handleScheduledCron, readBoundedRequestBytes & la
     app: "api",
     env: "prod",
   });
+
+  // Exercise Snappy literal + copy-1 backreference ("abcd" repeated -> "abcdabcd")
+  // uncompressedLen=8, literal(4)="abcd" [(3<<2)=12], copy-1 len=4 ((0<<2)|1=1), offset=4 (byte=4)
+  const snappyCopy1 = new Uint8Array([8, 12, 97, 98, 99, 100, 1, 4]);
+  assert.equal(new TextDecoder().decode(decompressSnappyBlock(snappyCopy1)), "abcdabcd");
+
+  // Exercise Snappy copy-2 backreference ("abcd" repeated -> "abcdabcd")
+  // copy-2 len=4 (((3)<<2)|2 = 14), offset=4 LE [4, 0]
+  const snappyCopy2 = new Uint8Array([8, 12, 97, 98, 99, 100, 14, 4, 0]);
+  assert.equal(new TextDecoder().decode(decompressSnappyBlock(snappyCopy2)), "abcdabcd");
+
+  // Exercise badge edge-cache fallback + store via mock caches.default
+  const cfSym = Symbol.for("__cloudflare-context__");
+  const prevCaches = (globalThis as Record<string, unknown>).caches;
+  const cacheMap = new Map<string, Response>();
+  (globalThis as Record<string, unknown>).caches = {
+    default: {
+      async match(req: Request) {
+        return cacheMap.get(req.url)?.clone();
+      },
+      async put(req: Request, res: Response) {
+        cacheMap.set(req.url, res);
+      },
+    },
+  };
+  try {
+    const badgeUrl = "https://devpulse.ritualdev.in/api/badge/health/demo";
+    const r1 = await handleFastPathPreRouter(
+      new Request(badgeUrl, { method: "GET" }),
+      {},
+      undefined,
+      async () => new Response("<svg/>", { status: 200, headers: { "content-type": "image/svg+xml" } })
+    );
+    assert.equal(r1?.status, 200);
+    const r2 = await handleFastPathPreRouter(new Request(badgeUrl, { method: "GET" }), {});
+    assert.equal(r2?.status, 200);
+    assert.equal(await r2?.text(), "<svg/>");
+  } finally {
+    if (prevCaches === undefined) delete (globalThis as Record<string, unknown>).caches;
+    else (globalThis as Record<string, unknown>).caches = prevCaches;
+    void cfSym;
+  }
 });
 
 test("OpenNext R2 cache, Wrangler ratelimits/self-service, and pre-router config exist", () => {
