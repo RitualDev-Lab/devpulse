@@ -241,10 +241,6 @@ export function WorkspaceShell({
     [liveTheme, liveCustomCss, appearancePrefs, openThemeStudio]
   );
 
-  if (isInsideShell) {
-    return <>{children}</>;
-  }
-
   const projectList = projects.length > 0 ? projects : [currentProject];
   const activeThemeId = normalizeThemeId(liveTheme);
   const combinedDynamicCss = [
@@ -259,6 +255,10 @@ export function WorkspaceShell({
     if (isInsideShell || !dynamicStyleRef.current) return;
     dynamicStyleRef.current.textContent = combinedDynamicCss;
   }, [combinedDynamicCss, isInsideShell]);
+
+  if (isInsideShell) {
+    return <>{children}</>;
+  }
 
   const buildNavHref = (baseHref: string) => {
     const qs = new URLSearchParams();

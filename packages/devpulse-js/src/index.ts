@@ -197,12 +197,13 @@ export class DevPulseClient {
         // Storage can be unavailable in privacy-restricted browser contexts.
       }
     }
+    const webCrypto = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
     let random: string;
-    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-      random = crypto.randomUUID().replace(/-/g, "");
-    } else if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    if (webCrypto && typeof webCrypto.randomUUID === "function") {
+      random = webCrypto.randomUUID().replace(/-/g, "");
+    } else if (webCrypto && typeof webCrypto.getRandomValues === "function") {
       const buf = new Uint8Array(16);
-      crypto.getRandomValues(buf);
+      webCrypto.getRandomValues(buf);
       random = Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
     } else {
       random = `${Date.now().toString(36)}00000000`;

@@ -509,20 +509,49 @@ export function getAppearancePrefsCss(prefs?: Partial<AppearancePreferences> | n
  * so custom rules can style cards, typography, and widgets without breaking
  * top navigation bars or fullscreen modals.
  */
+function stripHtmlTagBlocks(input: string, tagName: string): string {
+  const openToken = `<${tagName}`;
+  const closeToken = `</${tagName}`;
+  let out = input;
+  let guard = 0;
+  while (guard++ < 250) {
+    const lower = out.toLowerCase();
+    const orphanClose = lower.indexOf(closeToken);
+    const startIdx = lower.indexOf(openToken);
+    if (orphanClose !== -1 && (startIdx === -1 || orphanClose < startIdx)) {
+      const endBracket = lower.indexOf(">", orphanClose + closeToken.length);
+      out =
+        endBracket === -1
+          ? out.slice(0, orphanClose)
+          : out.slice(0, orphanClose) + out.slice(endBracket + 1);
+      continue;
+    }
+    if (startIdx === -1) break;
+    const afterOpen = lower[startIdx + openToken.length];
+    if (afterOpen && !/[\s/>]/.test(afterOpen)) {
+      out = out.slice(0, startIdx) + out.slice(startIdx + 1);
+      continue;
+    }
+    const closeIdx = lower.indexOf(closeToken, startIdx + openToken.length);
+    if (closeIdx === -1) {
+      out = out.slice(0, startIdx);
+      break;
+    }
+    const endBracket = lower.indexOf(">", closeIdx + closeToken.length);
+    out =
+      endBracket === -1
+        ? out.slice(0, startIdx)
+        : out.slice(0, startIdx) + out.slice(endBracket + 1);
+  }
+  return out;
+}
+
 export function scopeCustomCss(rawCss: string, scopeSelector = ".devpulse-workspace"): string {
   if (!rawCss || !rawCss.trim()) return "";
 
-  let sanitized = rawCss;
-  let prev = "";
-  do {
-    prev = sanitized;
-    sanitized = sanitized
-      .replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, "")
-      .replace(/<\/?(?:style|script)[^>]*>/gi, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-  } while (sanitized !== prev);
-
+  let sanitized = stripHtmlTagBlocks(stripHtmlTagBlocks(rawCss, "script"), "style");
   sanitized = sanitized
+    .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/</g, "")
     .replace(/@import\b[^;]*;?/gi, "")
     .replace(/expression\s*\(/gi, "blocked(");

@@ -1,3 +1,5 @@
+import { trimCharEdges } from "@/lib/utils/strings";
+
 /**
  * Outbound Public Registry URL Allowlist & Strict Path Segment Encoders.
  * Prevents SSRF and server-side URL path traversal across registry & Git API clients.
@@ -78,7 +80,7 @@ export function encodeSafePathSegments(
   rawPath: string,
   options: { strictChars?: boolean } = {}
 ): string | null {
-  const clean = rawPath.trim().replace(/^\/+|\/+$/g, "");
+  const clean = trimCharEdges(rawPath.trim(), "/");
   if (!clean) return null;
   const parts = clean.split("/").filter(Boolean);
   if (parts.length === 0) return null;
