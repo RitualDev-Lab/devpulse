@@ -22,9 +22,9 @@ function nanoOrMsToPair(raw: unknown, fallbackMs: number): { ms: number; ns?: st
   if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
     const trimmed = raw.trim();
     const big = BigInt(trimmed);
-    if (big > 1_000_000_000_000_000n) {
+    if (big > BigInt(1e15)) {
       return {
-        ms: Number(big / 1_000_000n),
+        ms: Number(big / BigInt(1_000_000)),
         ns: trimmed,
       };
     }

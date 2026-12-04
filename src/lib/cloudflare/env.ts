@@ -168,32 +168,76 @@ export function aggregateAnalyticsEnginePoints(
   if (values.length <= cap) return values;
 
   values.sort((a, b) => (b.count || 0) - (a.count || 0));
-  const kept = values.slice(0, cap - 1);
-  const rest = values.slice(cap - 1);
-  const overflowByProject = new Map<string, AnalyticsEnginePointInput>();
-  for (const item of rest) {
-    const existing = overflowByProject.get(item.projectId);
+  const foldOverflow = (sliceStart: number) => {
+    const map = new Map<string, AnalyticsEnginePointInput>();
+    for (const item of values.slice(sliceStart)) {
+      const k = `${item.projectId}\0${item.kind}`;
+      const existing = map.get(k);
+      if (existing) {
+        existing.count = (existing.count || 0) + (item.count || 0);
+        existing.metric1 = (existing.metric1 || 0) + (item.metric1 || 0);
+        existing.metric2 = (existing.metric2 || 0) + (item.metric2 || 0);
+      } else {
+        map.set(k, {
+          projectId: item.projectId,
+          kind: item.kind,
+          dimension1: "overflow",
+          dimension2: "aggregated",
+          dimension3: "",
+          count: item.count || 0,
+          metric1: item.metric1 || 0,
+          metric2: item.metric2 || 0,
+        });
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  let keptCount = cap - 1;
+  let overflowRows = foldOverflow(keptCount);
+  while (keptCount > 0 && keptCount + overflowRows.length > cap) {
+    keptCount = Math.max(0, cap - overflowRows.length);
+    overflowRows = foldOverflow(keptCount);
+  }
+
+  if (keptCount + overflowRows.length <= cap) {
+    return [...values.slice(0, keptCount), ...overflowRows];
+  }
+
+  // Fallback when unique (projectId, kind) overflow buckets themselves exceed `cap`
+  const foldedAll = new Map<string, AnalyticsEnginePointInput>();
+  for (const item of overflowRows) {
+    const existing = foldedAll.get(item.projectId);
     if (existing) {
       existing.count = (existing.count || 0) + (item.count || 0);
       existing.metric1 = (existing.metric1 || 0) + (item.metric1 || 0);
       existing.metric2 = (existing.metric2 || 0) + (item.metric2 || 0);
     } else {
-      overflowByProject.set(item.projectId, {
-        projectId: item.projectId,
-        kind: item.kind,
-        dimension1: "overflow",
-        dimension2: "aggregated",
-        dimension3: "",
-        count: item.count || 0,
-        metric1: item.metric1 || 0,
-        metric2: item.metric2 || 0,
-      });
+      foldedAll.set(item.projectId, { ...item });
     }
   }
-
-  const overflowRows = Array.from(overflowByProject.values());
-  const availableSlots = Math.max(1, cap - kept.length);
-  return [...kept, ...overflowRows.slice(0, availableSlots)];
+  const byProj = Array.from(foldedAll.values());
+  if (byProj.length <= cap) return byProj;
+  const primary = byProj.slice(0, cap - 1);
+  const globalOverflow = byProj.slice(cap - 1).reduce<AnalyticsEnginePointInput>(
+    (acc, item) => ({
+      ...acc,
+      count: (acc.count || 0) + (item.count || 0),
+      metric1: (acc.metric1 || 0) + (item.metric1 || 0),
+      metric2: (acc.metric2 || 0) + (item.metric2 || 0),
+    }),
+    {
+      projectId: "global",
+      kind: byProj[0].kind,
+      dimension1: "overflow",
+      dimension2: "aggregated",
+      dimension3: "",
+      count: 0,
+      metric1: 0,
+      metric2: 0,
+    }
+  );
+  return [...primary, globalOverflow];
 }
 
 /**

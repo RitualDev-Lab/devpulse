@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { DevPulseLiveRoom } from "../src/cloudflare/durable-objects";
-import { handleFastPathPreRouter } from "../src/cloudflare/worker-extensions";
+import { DevPulseLiveRoom, DevPulseRateLimiter } from "../src/cloudflare/durable-objects";
+import { handleFastPathPreRouter, handleScheduledCron } from "../src/cloudflare/worker-extensions";
 import { aggregateAnalyticsEnginePoints, writeAnalyticsEngineBatch } from "../src/lib/cloudflare/env";
 import {
   extractEventPayloadFromNdjson,
@@ -12,15 +12,23 @@ import {
   parseCompactedR2Pointer,
 } from "../src/lib/storage/r2";
 import { isValidProjectR2ObjectKey } from "../src/lib/security/ssrf";
-import { decodeLokiPushProtobuf, LokiBinaryLimitError } from "../src/lib/logs/loki-protobuf";
+import {
+  decodeLokiPushProtobuf,
+  LokiBinaryLimitError,
+  parseLokiLabelString,
+} from "../src/lib/logs/loki-protobuf";
 import { parseLokiOrStructuredLogs } from "../src/lib/logs/loki-parser";
+import { readBoundedRequestBytes } from "../src/lib/validation/event-ingest";
 
 function encodeVarint(n: number | bigint): number[] {
   let v = typeof n === "bigint" ? n : BigInt(n);
   const out: number[] = [];
-  while (v > 0x7fn) {
-    out.push(Number((v & 0x7fn) | 0x80n));
-    v >>= 7n;
+  const mask7f = BigInt(0x7f);
+  const bit80 = BigInt(0x80);
+  const seven = BigInt(7);
+  while (v > mask7f) {
+    out.push(Number((v & mask7f) | bit80));
+    v >>= seven;
   }
   out.push(Number(v));
   return out;
@@ -51,28 +59,65 @@ function encodeSnappyUncompressed(payload: Uint8Array): Uint8Array {
   return new Uint8Array(out);
 }
 
-test("DevPulseLiveRoom registers WebSocket auto-response ping/pong for hibernation", () => {
-  const calls: unknown[] = [];
+test("DevPulseLiveRoom registers WebSocket auto-response ping/pong & handles broadcasts", async () => {
+  const calls: Array<{ req?: string; res?: string }> = [];
+  const sent: string[] = [];
   const prevPair = (globalThis as Record<string, unknown>).WebSocketRequestResponsePair;
   (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class MockPair {
     constructor(public req: string, public res: string) {}
   };
 
   try {
-    new DevPulseLiveRoom({
+    const mockWs = {
+      send: (d: string) => sent.push(d),
+      close: () => {},
+    };
+    const room = new DevPulseLiveRoom({
       storage: {
         get: async () => undefined,
         put: async () => {},
         delete: async () => true,
         setAlarm: async () => {},
       },
+      acceptWebSocket: () => {},
+      getWebSockets: () => [mockWs],
       setWebSocketAutoResponse(pair: unknown) {
-        calls.push(pair);
+        calls.push(pair as { req?: string; res?: string });
       },
     });
 
     assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0], { req: "ping", res: "pong" });
+    assert.equal(calls[0].req, "ping");
+    assert.equal(calls[0].res, "pong");
+
+    await room.webSocketMessage(mockWs, "ping");
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /"pong"/);
+
+    const broadcastRes = await room.fetch(
+      new Request("https://room.internal/broadcast", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "crash", channel: "crashes", data: { id: "err_1" } }),
+      })
+    );
+    assert.equal(broadcastRes.status, 200);
+    const limiter = new DevPulseRateLimiter({
+      storage: {
+        get: async () => undefined,
+        put: async () => {},
+        delete: async () => true,
+        setAlarm: async () => {},
+      },
+    });
+    const rlRes = await limiter.fetch(
+      new Request("https://rl.internal/check", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ limit: 10, windowSeconds: 60 }),
+      })
+    );
+    assert.equal(rlRes.status, 200);
   } finally {
     if (prevPair === undefined) delete (globalThis as Record<string, unknown>).WebSocketRequestResponsePair;
     else (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = prevPair;
@@ -109,9 +154,9 @@ test("R2 compacted NDJSON.gz chunks round-trip single event payloads and satisfy
 test("Loki Snappy Protobuf decoder preserves 19-digit BigInt nanoseconds and rejects bombs", () => {
   // Construct Timestamp { seconds: 1796370000, nanos: 123456789 } -> 1796370000123456789ns
   const secTag = encodeVarint((1 << 3) | 0);
-  const secVal = encodeVarint(1796370000n);
+  const secVal = encodeVarint(BigInt(1796370000));
   const nanoTag = encodeVarint((2 << 3) | 0);
-  const nanoVal = encodeVarint(123456789n);
+  const nanoVal = encodeVarint(BigInt(123456789));
   const tsBytes = new Uint8Array([...secTag, ...secVal, ...nanoTag, ...nanoVal]);
 
   const entryTs = encodeBytesField(1, tsBytes);
@@ -177,7 +222,7 @@ test("Analytics Engine batch aggregation folds duplicates & caps below 250 datap
   assert.ok(written <= 200);
 });
 
-test("handleFastPathPreRouter short-circuits CORS preflight and PoP CF_INGEST_RATE_LIMIT floods", async () => {
+test("handleFastPathPreRouter, handleScheduledCron, readBoundedRequestBytes & labels work end-to-end", async () => {
   const preflight = await handleFastPathPreRouter(
     new Request("https://devpulse.ritualdev.in/api/v1/event", { method: "OPTIONS" }),
     {}
@@ -200,6 +245,41 @@ test("handleFastPathPreRouter short-circuits CORS preflight and PoP CF_INGEST_RA
   );
   assert.ok(limited);
   assert.equal(limited.status, 429);
+
+  let cronUrl = "";
+  await handleScheduledCron(
+    { cron: "0 */6 * * *" },
+    { CRON_SECRET: "cron_sec", NEXT_PUBLIC_APP_URL: "https://devpulse.ritualdev.in" },
+    {},
+    async (req) => {
+      cronUrl = req.url;
+      return new Response("ok", { status: 200 });
+    }
+  );
+  assert.equal(cronUrl, "https://devpulse.ritualdev.in/api/cron/sync");
+
+  const okBytes = await readBoundedRequestBytes(
+    new Request("https://devpulse.ritualdev.in/api/v1/loki/api/v1/push", {
+      method: "POST",
+      body: new Uint8Array([1, 2, 3, 4]),
+    }),
+    1024
+  );
+  assert.equal(okBytes.ok, true);
+
+  const tooBigBytes = await readBoundedRequestBytes(
+    new Request("https://devpulse.ritualdev.in/api/v1/loki/api/v1/push", {
+      method: "POST",
+      body: new Uint8Array(64),
+    }),
+    16
+  );
+  assert.equal(tooBigBytes.ok, false);
+
+  assert.deepEqual(parseLokiLabelString('{app="api", env="prod"}'), {
+    app: "api",
+    env: "prod",
+  });
 });
 
 test("OpenNext R2 cache, Wrangler ratelimits/self-service, and pre-router config exist", () => {

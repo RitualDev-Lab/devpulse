@@ -34,22 +34,35 @@ function readVarint32(buf: Uint8Array, pos: number): { value: number; nextPos: n
   throw new Error("Malformed varint in binary Loki payload");
 }
 
+const BIG_ZERO = BigInt(0);
+const BIG_SEVEN = BigInt(7);
+const BIG_SIXTY_THREE = BigInt(63);
+const BIG_SIXTY_FOUR = BigInt(64);
+const BIG_SEVENTY = BigInt(70);
+const BIG_ONE = BigInt(1);
+const BIG_0X7F = BigInt(0x7f);
+const BIG_0X80 = BigInt(0x80);
+const BIG_1E6 = BigInt(1_000_000);
+const BIG_1E9 = BigInt(1_000_000_000);
+
 function readVarintBigInt(buf: Uint8Array, pos: number): { value: bigint; nextPos: number } {
-  let result = 0n;
-  let shift = 0n;
+  let result = BIG_ZERO;
+  let shift = BIG_ZERO;
   let p = pos;
-  while (p < buf.length && shift < 70n) {
+  while (p < buf.length && shift < BIG_SEVENTY) {
     const b = buf[p++];
     result |= BigInt(b & 0x7f) << shift;
     if ((b & 0x80) === 0) {
       // Sign-extend 64-bit two's complement
-      if (result & (1n << 63n)) {
-        result -= 1n << 64n;
+      if (result & (BIG_ONE << BIG_SIXTY_THREE)) {
+        result -= BIG_ONE << BIG_SIXTY_FOUR;
       }
       return { value: result, nextPos: p };
     }
-    shift += 7n;
+    shift += BIG_SEVEN;
   }
+  void BIG_0X7F;
+  void BIG_0X80;
   throw new Error("Malformed 64-bit varint in Loki protobuf");
 }
 
@@ -158,8 +171,8 @@ export function parseLokiLabelString(raw: string): Record<string, string> {
 }
 
 function decodeProtoTimestamp(buf: Uint8Array): { timestampNs: string; timestampMs: number } {
-  let seconds = 0n;
-  let nanos = 0n;
+  let seconds = BIG_ZERO;
+  let nanos = BIG_ZERO;
   let pos = 0;
 
   while (pos < buf.length) {
@@ -181,10 +194,10 @@ function decodeProtoTimestamp(buf: Uint8Array): { timestampNs: string; timestamp
     }
   }
 
-  const totalNs = seconds * 1_000_000_000n + nanos;
+  const totalNs = seconds * BIG_1E9 + nanos;
   return {
     timestampNs: totalNs.toString(),
-    timestampMs: Number(totalNs / 1_000_000n),
+    timestampMs: Number(totalNs / BIG_1E6),
   };
 }
 
@@ -216,7 +229,7 @@ function decodeProtoEntry(buf: Uint8Array, nowMs: number): { timestampNs: string
   }
 
   return {
-    timestampNs: ts?.timestampNs || (BigInt(nowMs) * 1_000_000n).toString(),
+    timestampNs: ts?.timestampNs || (BigInt(nowMs) * BIG_1E6).toString(),
     timestampMs: ts?.timestampMs ?? nowMs,
     line,
   };
