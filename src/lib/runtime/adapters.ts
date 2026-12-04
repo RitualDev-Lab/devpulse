@@ -1,9 +1,9 @@
-import { getCloudflareEnv, writeAnalyticsEngineBatch, type WaeTelemetryPointInput } from "@/lib/cloudflare/env";
+import { getCloudflareEnv, writeAnalyticsEngineBatch, type AnalyticsEnginePointInput } from "@/lib/cloudflare/env";
 import { putR2Object, getR2ObjectText } from "@/lib/storage/r2";
 import { queryClickHouse, sendRedisCommand } from "@/db/enterprise-adapter";
 import { checkOpenFgaPermission } from "@/lib/security/openfga";
 import { roleAllowsWrite, roleAllowsSecurityAdmin, type OrgRole } from "@/lib/security/rbac";
-import type { DevPulseQueueMessage } from "@/lib/ingest/types";
+import type { DevPulseIngestQueueMessage } from "@/lib/ingest/types";
 
 export type DevPulseRuntimeTarget = "cloudflare" | "kubernetes";
 
@@ -15,12 +15,12 @@ export interface StorageAdapter {
 
 export interface QueueAdapter {
   readonly backend: "cloudflare_queues" | "k8s_redis_inline";
-  enqueue(msg: DevPulseQueueMessage): Promise<boolean>;
+  enqueue(msg: DevPulseIngestQueueMessage): Promise<boolean>;
 }
 
 export interface AnalyticsAdapter {
   readonly backend: "cloudflare_wae" | "k8s_clickhouse";
-  writePoints(points: WaeTelemetryPointInput[]): number;
+  writePoints(points: AnalyticsEnginePointInput[]): number;
   querySql<T = Record<string, unknown>>(sql: string): Promise<T[]>;
 }
 
@@ -83,12 +83,13 @@ export function getRuntimeAdapters(
             const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
             const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
             if (!endpoint || !accessKeyId || !secretAccessKey) return false;
-            return putR2Object({
-              credentials: { endpoint, bucketName: bucket, accessKeyId, secretAccessKey },
+            const res = await putR2Object(
+              { endpoint, bucketName: bucket, accessKeyId, secretAccessKey },
               key,
               body,
-              contentType,
-            });
+              contentType
+            );
+            return res.ok;
           },
           async getObjectText(key) {
             const endpoint = process.env.DEVPULSE_S3_ENDPOINT?.trim();
@@ -96,10 +97,10 @@ export function getRuntimeAdapters(
             const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
             const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
             if (!endpoint || !accessKeyId || !secretAccessKey) return null;
-            return getR2ObjectText({
-              credentials: { endpoint, bucketName: bucket, accessKeyId, secretAccessKey },
-              key,
-            });
+            return getR2ObjectText(
+              { endpoint, bucketName: bucket, accessKeyId, secretAccessKey },
+              key
+            );
           },
         }
       : {
@@ -152,12 +153,16 @@ export function getRuntimeAdapters(
             return points.length;
           },
           async querySql<T = Record<string, unknown>>(sql: string) {
-            const chUrl = process.env.CLICKHOUSE_URL?.trim();
-            if (!chUrl) return [];
-            const res = await queryClickHouse(chUrl, sql, {
-              username: process.env.CLICKHOUSE_USER,
-              password: process.env.CLICKHOUSE_PASSWORD,
-            });
+            const rawUrl = process.env.CLICKHOUSE_URL?.trim();
+            if (!rawUrl) return [];
+            const chUrlObj = new URL(rawUrl);
+            if (!chUrlObj.username && process.env.CLICKHOUSE_USER?.trim()) {
+              chUrlObj.username = process.env.CLICKHOUSE_USER.trim();
+            }
+            if (!chUrlObj.password && process.env.CLICKHOUSE_PASSWORD?.trim()) {
+              chUrlObj.password = process.env.CLICKHOUSE_PASSWORD.trim();
+            }
+            const res = await queryClickHouse(chUrlObj.toString(), sql);
             return (res?.data as T[]) || [];
           },
         }
@@ -196,7 +201,7 @@ export function getRuntimeAdapters(
               : "viewer";
           const allowed = await checkOpenFgaPermission({
             userId,
-            relation: fgaRelation,
+            requiredRelation: fgaRelation,
             object: `project:${projectId}`,
           });
           if (allowed) return true;

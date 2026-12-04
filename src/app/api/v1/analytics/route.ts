@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
+import { db, client } from "@/db";
 import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { projects, pageviews, dailyMetrics, metricsHourly } from "@/db/schema";
 import { eq, or, sql } from "drizzle-orm";

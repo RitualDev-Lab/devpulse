@@ -35,7 +35,9 @@ export async function POST(
     }
 
     const bounded = await readBoundedRequestText(req, 512 * 1024);
-    if (!bounded.ok) return bounded.response;
+    if (!bounded.ok) {
+      return NextResponse.json({ error: bounded.error }, { status: bounded.status });
+    }
 
     const projectId = req.nextUrl.searchParams.get("projectId");
     if (!projectId) {
