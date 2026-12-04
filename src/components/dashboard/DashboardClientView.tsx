@@ -109,6 +109,7 @@ export function DashboardClientView({
     <div className="flex items-center gap-1.5 text-xs">
       <button
         type="button"
+        aria-label={isCustomizing ? "Done customizing grid" : "Customize grid layout"}
         onClick={() => setIsCustomizing((prev) => !prev)}
         className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium border transition ${
           isCustomizing
@@ -116,17 +117,18 @@ export function DashboardClientView({
             : "bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-800"
         }`}
       >
-        <Sliders className="w-3.5 h-3.5" />
+        <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
         <span className="hidden sm:inline">{isCustomizing ? "Done" : "Customize"}</span>
       </button>
       {isCustomizing && (
         <button
           type="button"
           onClick={handleResetLayout}
+          aria-label="Reset Grid Layout"
           title="Reset Grid Layout"
           className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
     </div>
