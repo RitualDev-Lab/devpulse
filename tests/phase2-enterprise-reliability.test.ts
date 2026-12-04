@@ -17,7 +17,7 @@ import {
 } from "../src/lib/security/crypto";
 import {
   computeAuditEntryHash,
-  verifyAuditChain,
+  verifyAuditChainWithCheckpoint,
   type AuditChainRow,
 } from "../src/lib/security/audit-chain";
 
@@ -192,18 +192,18 @@ test("verifyAuditChain validates multi-chunk paginated audit chains via checkpoi
     prevHash = entryHash;
   }
 
-  const chunk1 = await verifyAuditChain(rows.slice(0, 3));
+  const chunk1 = await verifyAuditChainWithCheckpoint(rows.slice(0, 3));
   assert.equal(chunk1.valid, true);
   assert.equal(chunk1.checked, 3);
   assert.ok(chunk1.nextCheckpoint);
 
-  const chunk2 = await verifyAuditChain(rows.slice(3), chunk1.nextCheckpoint);
+  const chunk2 = await verifyAuditChainWithCheckpoint(rows.slice(3), chunk1.nextCheckpoint);
   assert.equal(chunk2.valid, true);
   assert.equal(chunk2.checked, 3);
 
   const tampered = [...rows];
   tampered[4] = { ...tampered[4], action: "secret.exfiltrated" };
-  const badChunk2 = await verifyAuditChain(tampered.slice(3), chunk1.nextCheckpoint);
+  const badChunk2 = await verifyAuditChainWithCheckpoint(tampered.slice(3), chunk1.nextCheckpoint);
   assert.equal(badChunk2.valid, false);
   assert.equal(badChunk2.brokenAtId, "aud_chunk_5");
 });

@@ -135,7 +135,7 @@ async function persistCheckResult(
     })
     .where(eq(uptimeMonitors.id, monitor.id));
 
-  const shouldSyncIncident = status === "down" || monitor.status === "down";
+  const shouldSyncIncident = status === "down" || monitor.lastStatus === "down";
   const [project] = shouldSyncIncident
     ? await db
         .select()
@@ -222,7 +222,6 @@ async function persistCheckResult(
           )
         );
       }
-    }
   }
 
   return {

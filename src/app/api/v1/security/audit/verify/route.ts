@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/db";
 import { auditLogs, organizationMembers, organizations } from "@/db/schema";
 import { and, asc, eq, gt, isNull, or } from "drizzle-orm";
-import { verifyAuditChain, type AuditChainCheckpoint } from "@/lib/security/audit-chain";
+import { verifyAuditChainWithCheckpoint, type AuditChainCheckpoint } from "@/lib/security/audit-chain";
 
 export const dynamic = "force-dynamic";
 
@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
       break;
     }
 
-    const res = await verifyAuditChain(chunk, checkpoint);
+    const res = await verifyAuditChainWithCheckpoint(chunk, checkpoint);
     totalChecked += res.checked;
 
     if (!res.valid) {
