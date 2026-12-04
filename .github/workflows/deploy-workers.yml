@@ -28,6 +28,8 @@ jobs:
       NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
       NEXT_PUBLIC_PORTAL_DOMAIN: ${{ vars.NEXT_PUBLIC_PORTAL_DOMAIN }}
       NEXT_PUBLIC_CNAME_TARGET: ${{ vars.NEXT_PUBLIC_CNAME_TARGET }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +59,10 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build for Cloudflare Workers
         if: steps.cf_config.outputs.ready == 'true'
+        env:
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL || 'http://127.0.0.1:8080' }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN || 'ci-build-only-token' }}
         run: npm run build:cf
       - name: Deploy Worker with Wrangler
         if: steps.cf_config.outputs.ready == 'true'
