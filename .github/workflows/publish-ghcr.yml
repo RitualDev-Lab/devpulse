@@ -12,8 +12,8 @@ permissions:
   packages: write
 
 concurrency:
-  group: ghcr-publish-${{ github.ref }}
-  cancel-in-progress: true
+  group: ghcr-publish-devpulse
+  cancel-in-progress: false
 
 jobs:
   docker-ghcr:
