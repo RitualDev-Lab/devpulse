@@ -32,20 +32,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check Cloudflare deploy credentials & URL
+        id: cf_config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$NEXT_PUBLIC_APP_URL" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Missing required configuration: set vars.NEXT_PUBLIC_APP_URL, secrets.CLOUDFLARE_API_TOKEN, and secrets.CLOUDFLARE_ACCOUNT_ID." >&2
+            exit 1
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping live Cloudflare Workers deploy on push until vars.NEXT_PUBLIC_APP_URL, secrets.CLOUDFLARE_API_TOKEN, and secrets.CLOUDFLARE_ACCOUNT_ID are configured."
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.cf_config.outputs.ready == 'true'
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Require public app URL
-        run: |
-          if [ -z "$NEXT_PUBLIC_APP_URL" ]; then
-            echo "Repository variable NEXT_PUBLIC_APP_URL is not set" >&2
-            exit 1
-          fi
+      - name: Install dependencies
+        if: steps.cf_config.outputs.ready == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build for Cloudflare Workers
+        if: steps.cf_config.outputs.ready == 'true'
         run: npm run build:cf
       - name: Deploy Worker with Wrangler
+        if: steps.cf_config.outputs.ready == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
