@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, CheckCircle2 } from "lucide-react";
-import { formatRelativeSyncAge } from "@/lib/integrations/registry-adapter";
+import { RelativeTime } from "@/components/ui/RelativeTime";
 
 interface SnapshotSyncBarProps {
   projectId: string;
@@ -49,13 +49,10 @@ export function SnapshotSyncBar({
 
   return (
     <div className="inline-flex items-center gap-2 text-xs">
-      <span
-        className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-zinc-800 text-[11px] font-mono text-zinc-400 tabular-nums"
-        suppressHydrationWarning
-      >
+      <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-zinc-800 text-[11px] font-mono text-zinc-400 tabular-nums">
         {justSynced && <CheckCircle2 className="w-3 h-3 text-emerald-400" />}
-        <span className="text-zinc-500">{isDemo ? "Source: Snapshot" : "Source: Live API"} ·</span>
-        <span>{formatRelativeSyncAge(effectiveTs)}</span>
+        <span className="text-zinc-400">{isDemo ? "Source: Snapshot" : "Source: Live API"} ·</span>
+        <RelativeTime timestamp={effectiveTs} prefix="Synced" fallbackText="not synced yet" />
       </span>
       <button
         type="button"

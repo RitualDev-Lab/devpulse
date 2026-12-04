@@ -326,6 +326,12 @@ export function WorkspaceShell({
       data-theme={activeThemeId}
       className="devpulse-shell min-h-screen bg-zinc-950 text-zinc-100 flex selection:bg-indigo-500/30 selection:text-white transition-colors duration-200"
     >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-indigo-600 focus:text-white focus:text-xs focus:font-semibold focus:shadow-xl"
+      >
+        Skip to main content
+      </a>
       {combinedDynamicCss && <style dangerouslySetInnerHTML={{ __html: combinedDynamicCss }} />}
 
       {/* Desktop Left Sidebar */}
@@ -604,7 +610,11 @@ export function WorkspaceShell({
         </header>
 
         {/* Page Body */}
-        <main className="devpulse-workspace flex-1 w-full max-w-none px-4 sm:px-6 lg:px-8 py-6">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="devpulse-workspace flex-1 w-full max-w-none px-4 sm:px-6 lg:px-8 py-6 focus:outline-none"
+        >
           {children}
         </main>
       </div>

@@ -79,7 +79,7 @@ async function run() {
   assert.strictEqual(flagAuth, "Bearer dp_live_test_123");
 
   globalThis.fetch = origFetch;
-  console.log("@ritualdev/devpulse SDK tests PASSED");
+  console.log("@ritualdev-lab/devpulse-js SDK tests PASSED");
 }
 
 run().catch((e) => {

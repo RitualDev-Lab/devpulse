@@ -26,6 +26,8 @@ import { maskApiKey } from "@/lib/security/mask-key";
 import { extractJsonFieldsFromLog, type LogSpikeAnalysis } from "@/lib/logs/spike-detector";
 import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
 import { ActionableEmptyState, WidgetSkeleton } from "../ui/DashboardStates";
+import { RelativeTime } from "@/components/ui/RelativeTime";
+import { VirtualizedLogList } from "@/components/ui/VirtualizedLogList";
 
 interface StructuredLogRow {
   id: string;
@@ -437,10 +439,11 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
 
         {/* Search & Filter Controls */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[240px]">
-            <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
+          <div className="relative w-full sm:flex-1 sm:min-w-[240px]">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" aria-hidden="true" />
             <input
               type="text"
+              aria-label="Search structured logs"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Full-text search across messages, JSON fields, labels, traceId..."
@@ -532,31 +535,41 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
               />
             </div>
           ) : (
-            <div className="divide-y divide-zinc-800/70 font-mono text-xs">
-              {logs.map((l) => {
+            <VirtualizedLogList
+              items={logs}
+              estimatedRowHeight={72}
+              maxHeightPx={640}
+              ariaLabel="Virtualized structured log entries"
+              getKey={(l) => l.id}
+              renderRow={(l) => {
                 const extracted = Object.entries(extractJsonFieldsFromLog(l.message, l.labelsJson));
                 return (
-                  <div key={l.id} className="px-4 py-2.5 space-y-1.5 hover:bg-zinc-950/70">
-                    <div className="flex flex-wrap sm:flex-nowrap items-start gap-2.5">
-                      <span className="text-[11px] text-zinc-500 shrink-0 w-24">
-                        {l.timestampIso.slice(11, 23)}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 w-14 text-center ${
-                          l.level === "error" || l.level === "fatal"
-                            ? "bg-red-500/20 text-red-300"
-                            : l.level === "warn"
-                            ? "bg-amber-500/20 text-amber-300"
-                            : l.level === "debug"
-                            ? "bg-zinc-800 text-zinc-400"
-                            : "bg-emerald-500/15 text-emerald-300"
-                        }`}
-                      >
-                        {l.level}
-                      </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-cyan-300 shrink-0">
-                        {l.serviceName}
-                      </span>
+                  <div className="px-4 py-2.5 space-y-1.5 hover:bg-zinc-950/70">
+                    <div className="flex flex-col md:flex-row md:items-start gap-1.5 md:gap-2.5">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] text-zinc-400 shrink-0 tabular-nums">
+                          {l.timestampIso.slice(11, 23)}{" "}
+                          <span className="text-zinc-400">
+                            (<RelativeTime timestamp={l.timestampIso} />)
+                          </span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 w-14 text-center ${
+                            l.level === "error" || l.level === "fatal"
+                              ? "bg-red-500/20 text-red-300"
+                              : l.level === "warn"
+                              ? "bg-amber-500/20 text-amber-300"
+                              : l.level === "debug"
+                              ? "bg-zinc-800 text-zinc-300"
+                              : "bg-emerald-500/15 text-emerald-300"
+                          }`}
+                        >
+                          {l.level}
+                        </span>
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-cyan-300 shrink-0">
+                          {l.serviceName}
+                        </span>
+                      </div>
                       <span className="text-zinc-200 flex-1 break-all min-w-0">
                         {(() => {
                           const displayMsg = piiScrubEnabled
@@ -586,24 +599,24 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
                       )}
                     </div>
                     {extracted.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 pl-0 sm:pl-28">
+                      <div className="flex flex-wrap items-center gap-1.5 pl-0 md:pl-28">
                         {extracted.slice(0, 6).map(([k, v]) => (
                           <button
                             key={k}
                             type="button"
                             onClick={() => setQuery(v)}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-cyan-300 transition"
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-cyan-300 transition"
                             title={`Filter by ${k}=${v}`}
                           >
-                            {k}=<span className="text-zinc-200">{v}</span>
+                            {k}=<span className="text-zinc-100">{v}</span>
                           </button>
                         ))}
                       </div>
                     )}
                   </div>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
         </div>
       </div>

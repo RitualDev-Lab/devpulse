@@ -62,6 +62,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [ghMatches, setGhMatches] = useState<
@@ -75,8 +76,14 @@ export function CommandPalette({
       setGhMatches([]);
       return;
     }
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
     const timer = setTimeout(() => inputRef.current?.focus(), 20);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
+        previousFocusRef.current.focus();
+      }
+    };
   }, [isOpen]);
 
   // Live GitHub Issue/PR search when query starts with # or >= 2 chars
@@ -234,6 +241,7 @@ export function CommandPalette({
     <div
       role="dialog"
       aria-modal="true"
+      aria-label="Command palette"
       data-theme={activeTheme}
       className="fixed inset-0 z-[125] flex items-start justify-center pt-[12vh] px-4 bg-black/75 backdrop-blur-sm"
       onClick={onClose}
@@ -244,21 +252,23 @@ export function CommandPalette({
         onKeyDown={handleKeyDown}
       >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-800">
-          <Search className="w-4 h-4 text-indigo-400 shrink-0" />
+          <Search className="w-4 h-4 text-indigo-400 shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
+            aria-label="Command palette search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to project, page, #PR, setting, or export..."
-            className="flex-1 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-white placeholder-zinc-400 focus:outline-none"
           />
           <button
             type="button"
+            aria-label="Close command palette"
             onClick={onClose}
             className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 

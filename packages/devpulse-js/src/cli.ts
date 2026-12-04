@@ -66,15 +66,15 @@ async function runDoctor(flags: Record<string, string>, endpoint: string) {
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8"));
       const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
-      hasSdkDep = Boolean(deps["@ritualdev/devpulse"]);
+      hasSdkDep = Boolean(deps["@ritualdev-lab/devpulse-js"] || deps["@ritualdev/devpulse"]);
     } catch {
       // ignore invalid package.json
     }
   }
   console.log(
     hasSdkDep
-      ? "[PASS] @ritualdev/devpulse found in package.json dependencies"
-      : "[INFO] @ritualdev/devpulse not listed in package.json (install with npm i @ritualdev/devpulse)"
+      ? "[PASS] @ritualdev-lab/devpulse-js found in package.json dependencies"
+      : "[INFO] @ritualdev-lab/devpulse-js not listed in package.json (install with npm i @ritualdev-lab/devpulse-js)"
   );
 
   const apiKey = flags.key || process.env.DEVPULSE_API_KEY || "";

@@ -1,5 +1,5 @@
 {
-  "name": "@ritualdev/devpulse",
+  "name": "@ritualdev-lab/devpulse-js",
   "version": "1.0.0",
   "description": "Official DevPulse telemetry SDK: runtime crash capture, automatic breadcrumbs, offline retries, release health, and source map uploads.",
   "license": "MIT",

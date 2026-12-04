@@ -236,10 +236,10 @@ export default async function HomePage() {
           <div className="pt-4 max-w-md mx-auto">
             <div className="px-4 py-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800 flex items-center justify-between text-xs font-mono text-zinc-400">
               <div className="flex items-center gap-2">
-                <Terminal className="w-3.5 h-3.5 text-indigo-400" />
-                <span className="text-zinc-200">npm i -g @ritualdev/pulse</span>
+                <Terminal className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
+                <span className="text-zinc-200">npm i -g @ritualdev-lab/devpulse-cli</span>
               </div>
-              <span className="text-[10px] text-zinc-500 uppercase font-semibold">CLI Ready</span>
+              <span className="text-[10px] text-zinc-400 uppercase font-semibold">CLI Ready</span>
             </div>
           </div>
         </div>

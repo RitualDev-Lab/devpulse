@@ -24,11 +24,14 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
-      - name: SDK build and test
-        working-directory: packages/devpulse-js
+      - name: SDKs, CLI & <2KB RUM Budget
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm test
+          npm --prefix packages/devpulse-js ci --ignore-scripts --no-audit --no-fund
+          npm --prefix packages/devpulse-js test
+          npm --prefix packages/devpulse-next test
+          node -c cli/bin/devpulse.js
+          node -c cli/lib/symcache.js
+          node -e "const zlib=require('node:zlib'),fs=require('node:fs'),a=require('node:assert/strict'); a.ok(zlib.brotliCompressSync(fs.readFileSync('public/tracker.js')).length < 2048)"
 
   lint:
     runs-on: ubuntu-latest
@@ -62,8 +65,9 @@ jobs:
           tests/*.test.ts
       - name: Production Build & Live HTTP/DB + Headless Browser E2E
         env:
-          TURSO_DATABASE_URL: http://127.0.0.1:8080
+          TURSO_DATABASE_URL: file:/tmp/devpulse-ci.db
           TURSO_AUTH_TOKEN: ci-local-sqlite-token
+          DEVPULSE_PUBLIC_DEMO_PROJECT: "true"
           NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
           NEXT_PUBLIC_SUPABASE_URL: https://ci-local-placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-local-anon-key-placeholder
@@ -71,7 +75,26 @@ jobs:
           AUTH_SECRET: ci-build-only-secret-not-for-prod
         run: |
           npm run build
-          npx drizzle-kit push --force || true
+          npx drizzle-kit push --force
+          npx tsx -e '
+            import { db } from "./src/db";
+            import { users, projects } from "./src/db/schema";
+            await db.insert(users).values({
+              id: "usr_demo_ci",
+              githubUsername: "ritualdev-ci",
+              name: "RitualDev Demo",
+            }).onConflictDoNothing();
+            await db.insert(projects).values({
+              id: "prj_ritual_core",
+              userId: "usr_demo_ci",
+              name: "Ritual Core",
+              slug: "ritual-core",
+              githubRepo: "RitualDev-Lab/devpulse",
+              npmPackage: "@ritualdev-lab/devpulse-js",
+              telemetryApiKey: "dp_live_ci_demo_key",
+              isPublic: true,
+            }).onConflictDoNothing();
+          '
           npm run start &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
@@ -82,23 +105,8 @@ jobs:
           curl -sf http://127.0.0.1:3000/api/healthz | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(!d.status) process.exit(1)"
           UNAUTH_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:3000/api/v1/ingest/unified -H "Content-Type: application/json" -d '{"events":[]}')
           test "$UNAUTH_CODE" = "401"
-          npm install --prefix /tmp/e2e --no-save playwright && /tmp/e2e/node_modules/.bin/playwright install chromium
-          NODE_PATH=/tmp/e2e/node_modules node --input-type=module -e '
-            import assert from "node:assert/strict";
-            import { createRequire } from "node:module";
-            const require = createRequire("/tmp/e2e/package.json");
-            const { chromium } = require("playwright");
-            const browser = await chromium.launch();
-            const page = await browser.newPage();
-            const errors = [];
-            page.on("pageerror", (e) => errors.push(e.message));
-            const res = await page.goto("http://127.0.0.1:3000/", { waitUntil: "networkidle" });
-            assert.ok(res && res.status() < 400);
-            const title = await page.title();
-            assert.ok(title.length > 0);
-            assert.deepEqual(errors, []);
-            await browser.close();
-          '
+          npm install --prefix /tmp/e2e --no-save playwright @axe-core/playwright && /tmp/e2e/node_modules/.bin/playwright install chromium
+          node tests/e2e/wcag-accessibility.mjs
 
   cloudflare-workers-build:
     name: Cloudflare Workers & Wrangler Dry-Run

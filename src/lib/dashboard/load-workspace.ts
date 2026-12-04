@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { db } from "@/db";
 import {
   projects,
@@ -23,6 +24,7 @@ import {
   type OrgRole,
 } from "@/lib/security/rbac";
 import { getUserGitHubAccessToken } from "@/lib/security/github-ownership";
+import { DP_GRID_COOKIE_NAME, parseGridCookiePayload } from "@/lib/layout/grid-cookie";
 import { decryptSecret } from "@/lib/security/crypto";
 import { fetchGitHubRepoStats } from "@/lib/integrations/github";
 import { resolveProjectGitConfig } from "@/lib/integrations/git-provider";
@@ -451,7 +453,12 @@ export async function loadDashboardWorkspace(
   const staleSnapshots = Boolean(needExternal && snapshotBundle?.isStale);
   const snapshotUpdatedAt = snapshotBundle?.snapshotUpdatedAt ?? null;
 
-  const initialLayout = (rawWidgets || []).map((w) => ({
+  const cookieStore = needAll ? await cookies().catch(() => null) : null;
+  const cookieLayout = needAll
+    ? parseGridCookiePayload(cookieStore?.get(DP_GRID_COOKIE_NAME)?.value, activeProject.id)
+    : null;
+
+  const dbLayout = (rawWidgets || []).map((w) => ({
     id: w.widgetType,
     title: w.title,
     x: w.positionX,
@@ -460,6 +467,11 @@ export async function loadDashboardWorkspace(
     h: w.height,
     isVisible: w.isVisible,
   }));
+
+  const initialLayout =
+    cookieLayout && cookieLayout.length > 0 && (isDemoView || dbLayout.length === 0)
+      ? cookieLayout
+      : dbLayout;
 
   const errors = (rawErrors || []).map((err, idx) => {
     let resolvedBreadcrumbs = err.breadcrumbsJson;

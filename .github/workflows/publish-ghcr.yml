@@ -10,6 +10,8 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: ghcr-publish-devpulse
@@ -24,12 +26,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Cosign for keyless OIDC image signing
+        uses: sigstore/cosign-installer@v3.8.1
+
       - name: Log in to GitHub Container Registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Build and push image tags
+      - name: Build, push, and inspect image digest
+        id: push
         run: |
           IMAGE="ghcr.io/${{ github.repository_owner }}/devpulse"
           IMAGE_LOWER=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
@@ -45,3 +51,20 @@ jobs:
 
           docker build $TAGS .
           docker push --all-tags "$IMAGE_LOWER"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE_LOWER}:${SHA_TAG}" | awk -F'@' '{print $2}')
+          echo "image=${IMAGE_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign container image with Cosign (OIDC keyless)
+        if: steps.push.outputs.digest != ''
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: cosign sign --yes "${{ steps.push.outputs.image }}@${{ steps.push.outputs.digest }}"
+
+      - name: Attest SLSA Build Provenance for GHCR image
+        if: steps.push.outputs.digest != ''
+        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

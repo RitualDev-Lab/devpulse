@@ -10,6 +10,7 @@ const https = require("node:https");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const { compileSymCacheFromFile } = require("../lib/symcache");
 
 const DEFAULT_HOST = process.env.DEVPULSE_HOST || "https://devpulse.ritualdev.in";
 const DEFAULT_SLUG = process.env.DEVPULSE_PROJECT || "ritual-core";
@@ -176,17 +177,29 @@ function parseFlags(argv) {
   return out;
 }
 
-function collectMapFiles(dir, baseDir, acc = []) {
+function collectUploadableArtifacts(dir, baseDir, acc = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
+    const rel = path.relative(baseDir, full).replace(/\\/g, "/");
     if (entry.isDirectory()) {
-      collectMapFiles(full, baseDir, acc);
+      if (entry.name.endsWith(".dSYM")) {
+        acc.push({ kind: "native", fullPath: full, relPath: `${rel}.symcache.json` });
+      } else {
+        collectUploadableArtifacts(full, baseDir, acc);
+      }
     } else if (
       entry.name.endsWith(".map") ||
       entry.name.endsWith(".dwarf.json") ||
-      entry.name.endsWith(".sym.json")
+      entry.name.endsWith(".sym.json") ||
+      entry.name.endsWith(".symcache.json")
     ) {
-      acc.push(path.relative(baseDir, full).replace(/\\/g, "/"));
+      acc.push({ kind: "json", fullPath: full, relPath: rel });
+    } else if (
+      entry.name.endsWith(".dwarf") ||
+      entry.name.endsWith(".debug") ||
+      entry.name.endsWith(".elf")
+    ) {
+      acc.push({ kind: "native", fullPath: full, relPath: `${rel}.symcache.json` });
     }
   }
   return acc;
@@ -199,6 +212,7 @@ async function handleUploadSourcemaps(rawArgs) {
   const release = flags.release;
   const targetDir = path.resolve(flags.dir || "./dist");
   const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
+  const skipSymcache = flags["no-symcache"] === "true";
 
   if (!apiKey || !release) {
     console.error("❌ Error: --key <apiKey> and --release <version> are required.");
@@ -209,12 +223,22 @@ async function handleUploadSourcemaps(rawArgs) {
     process.exit(1);
   }
 
-  const mapFiles = collectMapFiles(targetDir, targetDir);
-  console.log(`📦 Found ${mapFiles.length} source map / DWARF symbol file(s) for release ${release}\n`);
+  const artifacts = collectUploadableArtifacts(targetDir, targetDir);
+  console.log(`📦 Found ${artifacts.length} source map / SymCache / DWARF artifact(s) for release ${release}\n`);
 
   let uploaded = 0;
-  for (const relPath of mapFiles) {
-    const content = fs.readFileSync(path.join(targetDir, relPath), "utf8");
+  for (const art of artifacts) {
+    let content;
+    if (art.kind === "native" && !skipSymcache) {
+      const symcache = compileSymCacheFromFile(art.fullPath);
+      content = JSON.stringify(symcache);
+      console.log(
+        `   ⚡ Compiled SymCache ${art.relPath} (${symcache.arch}, ${symcache.symbols.length} symbols, ${Math.round(content.length / 1024)} KB from ${Math.round(symcache.sourceBytes / 1024)} KB)`
+      );
+    } else {
+      content = fs.readFileSync(art.fullPath, "utf8");
+    }
+
     const res = await fetch(`${endpoint}/api/v1/releases`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -222,19 +246,36 @@ async function handleUploadSourcemaps(rawArgs) {
         apiKey,
         action: "upload_sourcemap",
         version: release,
-        filePath: relPath,
+        filePath: art.relPath,
         content,
       }),
     });
     if (res.ok) {
       uploaded++;
-      console.log(`   \x1b[32m✔\x1b[0m Uploaded ${relPath}`);
+      console.log(`   \x1b[32m✔\x1b[0m Uploaded ${art.relPath}`);
     } else {
-      console.error(`   \x1b[31m✖\x1b[0m Failed ${relPath} (${res.status}): ${await res.text()}`);
+      console.error(`   \x1b[31m✖\x1b[0m Failed ${art.relPath} (${res.status}): ${await res.text()}`);
     }
   }
 
-  console.log(`\n✨ Done: ${uploaded}/${mapFiles.length} source maps uploaded to Cloudflare R2.\n`);
+  console.log(`\n✨ Done: ${uploaded}/${artifacts.length} artifacts uploaded to Cloudflare R2.\n`);
+}
+
+function handleSymcacheCommand(rawArgs) {
+  printHeader();
+  const positional = rawArgs.filter((a, i) => !a.startsWith("--") && !(i > 0 && rawArgs[i - 1].startsWith("--")));
+  const flags = parseFlags(rawArgs);
+  const inputTarget = positional[0] || flags.input;
+  if (!inputTarget || !fs.existsSync(inputTarget)) {
+    console.error("Usage: devpulse symcache <binary-or-.dSYM-or-.dwarf> [--out <output.symcache.json>]");
+    process.exit(1);
+  }
+  const compiled = compileSymCacheFromFile(inputTarget);
+  const outPath = flags.out ? path.resolve(flags.out) : `${path.resolve(inputTarget)}.symcache.json`;
+  fs.writeFileSync(outPath, JSON.stringify(compiled), "utf8");
+  console.log(
+    `✔ Compiled ${compiled.format} (${compiled.arch}, debugId=${compiled.debugId}, ${compiled.symbols.length} symbols) -> ${outPath}\n`
+  );
 }
 
 function handleDoctor(rawArgs) {
@@ -257,11 +298,13 @@ function handleDoctor(rawArgs) {
 function handleInit() {
   printHeader();
   console.log("🚀 Quickstart Configuration (Zero-Leak Sovereign Telemetry):\n");
-  console.log("  npm install @ritualdev/devpulse");
-  console.log("  # or Python: pip install devpulse-sdk");
-  console.log("  # or Rust:   cargo add devpulse-rs\n");
-  console.log("  # Upload TC39/Source Maps during CI:");
-  console.log("  npx @ritualdev/pulse upload-sourcemaps --key $DEVPULSE_API_KEY --release $GIT_SHA --dir ./dist\n");
+  console.log("  npm install @ritualdev-lab/devpulse-js");
+  console.log("  # Next.js: npm install @ritualdev-lab/devpulse-next");
+  console.log("  # Python:  pip install devpulse-py");
+  console.log("  # Rust:    cargo add devpulse-rs");
+  console.log("  # Go:      go get github.com/RitualDev-Lab/devpulse-go\n");
+  console.log("  # Upload Source Maps or pre-compiled DWARF/dSYM SymCaches during CI:");
+  console.log("  npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key $DEVPULSE_API_KEY --release $GIT_SHA --dir ./dist\n");
 }
 
 function handleHelp() {
@@ -272,13 +315,14 @@ function handleHelp() {
   console.log("  \x1b[36mdoctor\x1b[0m            [flags] Verify CLI keys, runtime & edge reachability");
   console.log("  \x1b[36mstatus\x1b[0m            [slug]  Print package downloads, release status & badges");
   console.log("  \x1b[36mcrashes\x1b[0m           [slug]  Stream live crashes (--key, --project, --tail, --json)");
-  console.log("  \x1b[36mupload-sourcemaps\x1b[0m [flags] Upload .map & Rust .dwarf.json files to R2");
+  console.log("  \x1b[36mupload-sourcemaps\x1b[0m [flags] Upload .map & pre-compiled SymCache (.dSYM/.dwarf) files");
+  console.log("  \x1b[36msymcache\x1b[0m          <path>  Pre-compile native DWARF/Mach-O/.dSYM binary into devpulse-symcache-v1");
   console.log("      --key <apiKey>          Project telemetry API key (or DEVPULSE_API_KEY)");
   console.log("      --release <version>     Release version tag (e.g. v1.4.2)");
   console.log("      --dir <distDir>         Build output directory (default: ./dist)");
   console.log("  \x1b[36mhelp\x1b[0m                      Display this help manual\n");
   console.log("Examples:");
-  console.log("  $ npx @ritualdev/pulse doctor --key dp_live_xxx");
+  console.log("  $ npx @ritualdev-lab/devpulse-cli doctor --key dp_live_xxx");
   console.log("  $ devpulse upload-sourcemaps --key dp_live_xxx --release v1.2.0 --dir .next\n");
 }
 
@@ -302,6 +346,9 @@ switch (command) {
     break;
   case "upload-sourcemaps":
     handleUploadSourcemaps(args.slice(1));
+    break;
+  case "symcache":
+    handleSymcacheCommand(args.slice(1));
     break;
   case "sourcemaps":
     handleUploadSourcemaps(args[1] === "upload" ? args.slice(2) : args.slice(1));

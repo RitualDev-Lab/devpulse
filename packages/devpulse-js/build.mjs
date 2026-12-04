@@ -27,4 +27,4 @@ await esbuild.build({
   outfile: "dist/cli.mjs",
 });
 
-console.log("Built @ritualdev/devpulse dist artifacts cleanly.");
+console.log("Built @ritualdev-lab/devpulse-js dist artifacts cleanly.");

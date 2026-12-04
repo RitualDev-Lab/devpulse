@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { formatDate, formatTime } from "@/lib/utils/format";
+import { RelativeTime } from "@/components/ui/RelativeTime";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { maskApiKey } from "@/lib/security/mask-key";
 import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
@@ -681,11 +682,9 @@ export function ErrorStreamCard({
     }).catch(() => {});
   };
 
-  const promptAssignIssue = async (eventIds: string[], e?: React.MouseEvent) => {
+  const assignIssueToOwner = async (eventIds: string[], assignee: string | null, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const assignee = typeof window !== "undefined" ? window.prompt("Assign issue(s) to GitHub handle / teammate:", "") : null;
-    if (assignee === null) return;
-    const clean = assignee.trim() || null;
+    const clean = assignee ? assignee.trim() || null : null;
     const targetIds = eventIds.slice(0, 100);
     const idSet = new Set(targetIds);
     setErrors((prev) =>
@@ -704,6 +703,13 @@ export function ErrorStreamCard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ eventIds: targetIds, projectId, assignedTo: clean }),
     }).catch(() => {});
+  };
+
+  const promptAssignIssue = async (eventIds: string[], e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const currentAssignee = selectedGroup?.assignedTo;
+    const nextAssignee = currentAssignee ? null : "maintainers";
+    await assignIssueToOwner(eventIds, nextAssignee);
   };
 
   const updateProjectIngestConfig = async (next: { ingestSampleRateBp?: number; quotaAlertPercent?: number }) => {
@@ -1158,9 +1164,9 @@ export function ErrorStreamCard({
                   </p>
                   <div className="flex items-center gap-3 text-[10px] text-zinc-500 mt-1">
                     {group.oses[0] && <span>OS: {group.oses.join(", ")}</span>}
-                    <span className="flex items-center gap-1" suppressHydrationWarning>
-                      <Clock className="w-3 h-3" />
-                      Last seen {formatTime(group.lastSeen)}
+                    <span className="flex items-center gap-1 text-zinc-400">
+                      <Clock className="w-3 h-3" aria-hidden="true" />
+                      <RelativeTime timestamp={group.lastSeen} prefix="Last seen" />
                     </span>
                   </div>
                 </div>
@@ -1226,8 +1232,10 @@ export function ErrorStreamCard({
                       {selectedGroup.status}
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-400 mt-0.5" suppressHydrationWarning>
-                    First seen {formatDate(selectedGroup.firstSeen)} &bull; Latest {formatDate(inspectedEvent.createdAt)} {formatTime(inspectedEvent.createdAt)}
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    First seen <RelativeTime timestamp={selectedGroup.firstSeen} /> &bull; Latest{" "}
+                    <RelativeTime timestamp={inspectedEvent.createdAt} /> ({formatDate(inspectedEvent.createdAt)}{" "}
+                    {formatTime(inspectedEvent.createdAt)})
                   </p>
                 </div>
               </div>

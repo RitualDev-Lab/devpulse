@@ -12,6 +12,7 @@ import {
 
 interface GridCardProps {
   id: string;
+  title?: string;
   x: number;
   y: number;
   w: number;
@@ -53,6 +54,7 @@ const COMPACT_WIDTH_OPTIONS: Array<{ w: number; h: number; label: string }> = [
 
 export function SortableCard({
   id,
+  title,
   x,
   y,
   w,
@@ -65,6 +67,7 @@ export function SortableCard({
   gridContainerRef,
   children,
 }: GridCardProps) {
+  const cardLabel = title || id;
   const {
     attributes,
     listeners,
@@ -167,23 +170,25 @@ export function SortableCard({
       {isCustomizing && (
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-t-2xl bg-zinc-900/95 border-b border-indigo-500/30 text-xs shrink-0 overflow-hidden">
           <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-            {/* Drag Handle */}
-            <div
+            {/* Drag Handle (keyboard-accessible via DnD KeyboardSensor + single-pointer move alternatives) */}
+            <button
+              type="button"
               {...attributes}
               {...listeners}
+              aria-label={`Drag ${cardLabel} on grid (column ${x + 1}, row ${y + 1})`}
               className="hidden md:flex cursor-grab active:cursor-grabbing text-indigo-300 hover:text-white p-1 rounded hover:bg-zinc-800 transition touch-none shrink-0"
-              title="Drag card anywhere on 2D grid"
+              title="Drag card anywhere on 2D grid (or use Space + Arrows)"
             >
-              <GripVertical className="w-3.5 h-3.5" />
-            </div>
-            <span className="text-[10px] font-mono text-zinc-400 whitespace-nowrap shrink-0">
-              {w}c&times;{h}r
+              <GripVertical className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <span className="text-[11px] font-mono text-zinc-300 whitespace-nowrap shrink-0">
+              c{x + 1}:r{y + 1} · {w}&times;{h}
             </span>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
             {onResize && activeCols >= 8 && (
-              <div className="hidden sm:flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+              <div className="hidden md:flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
                 {COMPACT_WIDTH_OPTIONS.filter((opt) =>
                   w <= 4 ? opt.label === "1/3" || opt.label === "1/2" || opt.label === "Full" : true
                 ).map((opt) => {
@@ -192,12 +197,14 @@ export function SortableCard({
                     <button
                       key={opt.label}
                       type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`Resize ${cardLabel} to ${opt.w} columns by ${opt.h} rows`}
                       onClick={() => onResize(id, opt.w, opt.h, true)}
                       title={`Resize card to ${opt.w} cols × ${opt.h} row(s)`}
                       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap transition ${
                         isSelected
                           ? "bg-indigo-600 text-white"
-                          : "text-zinc-400 hover:text-zinc-200"
+                          : "text-zinc-300 hover:text-white"
                       }`}
                     >
                       {opt.label}
@@ -212,20 +219,20 @@ export function SortableCard({
                 <button
                   type="button"
                   onClick={() => onMoveStep(id, -1)}
-                  aria-label="Move card earlier"
+                  aria-label={`Move ${cardLabel} earlier in grid`}
                   title="Move card earlier"
                   className="p-1 rounded text-zinc-300 hover:text-white hover:bg-zinc-800 transition"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onMoveStep(id, 1)}
-                  aria-label="Move card later"
+                  aria-label={`Move ${cardLabel} later in grid`}
                   title="Move card later"
                   className="p-1 rounded text-zinc-300 hover:text-white hover:bg-zinc-800 transition"
                 >
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -234,10 +241,11 @@ export function SortableCard({
               <button
                 type="button"
                 onClick={() => onHide(id)}
-                className="text-zinc-400 hover:text-red-400 p-1 rounded hover:bg-zinc-800 transition"
+                aria-label={`Hide ${cardLabel} widget`}
+                className="text-zinc-300 hover:text-red-400 p-1 rounded hover:bg-zinc-800 transition"
                 title="Hide this widget"
               >
-                <EyeOff className="w-3.5 h-3.5" />
+                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -249,16 +257,33 @@ export function SortableCard({
         {children}
       </div>
 
-      {/* Live Corner Resize Handle (Bottom-Right) */}
+      {/* Live Corner Resize Handle (Bottom-Right + Keyboard arrow resize per WCAG SC 2.5.7) */}
       {isCustomizing && onResize && (
-        <div
-          onPointerDown={handleResizePointerDown}
-          title="Drag corner to resize widget"
+        <button
+          type="button"
+          onPointerDown={handleResizePointerDown as unknown as React.PointerEventHandler<HTMLButtonElement>}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight") {
+              e.preventDefault();
+              onResize(id, snapWidth(w + 2, activeCols), h, true);
+            } else if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              onResize(id, snapWidth(w - 2, activeCols), h, true);
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              onResize(id, w, Math.min(2, h + 1), true);
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              onResize(id, w, Math.max(1, h - 1), true);
+            }
+          }}
+          aria-label={`Resize ${cardLabel} widget (currently ${w} columns by ${h} rows; use arrow keys or size buttons)`}
+          title="Drag corner or press arrow keys to resize widget"
           data-resize-handle={id}
-          className="absolute bottom-1.5 right-1.5 z-30 w-6 h-6 rounded-lg bg-zinc-900/95 hover:bg-indigo-600 border border-zinc-700 hover:border-indigo-400 flex items-center justify-center cursor-nwse-resize text-zinc-400 hover:text-white shadow-lg transition touch-none"
+          className="absolute bottom-1.5 right-1.5 z-30 w-6 h-6 rounded-lg bg-zinc-900/95 hover:bg-indigo-600 border border-zinc-700 hover:border-indigo-400 flex items-center justify-center cursor-nwse-resize text-zinc-300 hover:text-white shadow-lg transition touch-none"
         >
-          <Scaling className="w-3.5 h-3.5" />
-        </div>
+          <Scaling className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
       )}
     </div>
   );

@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2021"
 description = "Official DevPulse SDK for Rust — panic capture, breadcrumbs, PII scrubbing, release tagging, and bounded offline retry queue."
 license = "MIT"
-repository = "https://github.com/RitualDev/DevPulse"
+repository = "https://github.com/RitualDev-Lab/devpulse"
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }

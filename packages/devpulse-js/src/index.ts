@@ -84,7 +84,7 @@ export class DevPulseClient {
 
   constructor(config: DevPulseConfig) {
     if (!config?.apiKey) {
-      throw new Error("@ritualdev/devpulse: apiKey is required");
+      throw new Error("@ritualdev-lab/devpulse-js: apiKey is required");
     }
     this.config = {
       ...config,

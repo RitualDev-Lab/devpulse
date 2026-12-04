@@ -6,6 +6,7 @@ import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import { maskApiKey } from "@/lib/security/mask-key";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { ErrorStreamCard } from "../widgets/ErrorStreamCard";
+import { RelativeTime } from "@/components/ui/RelativeTime";
 import { ReleaseHealthCard } from "../widgets/ReleaseHealthCard";
 import { LanguageSdkTabs } from "../LanguageSdkTabs";
 import { SmartAlertsPanel } from "../widgets/SmartAlertsPanel";
@@ -106,7 +107,9 @@ export function CrashesFullView({ workspace }: { workspace: LoadedWorkspaceReady
                       <td className="px-3 py-2 font-mono text-emerald-300">{sm.version}</td>
                       <td className="px-3 py-2 font-mono text-zinc-200">{sm.filePath}</td>
                       <td className="px-3 py-2 font-mono text-zinc-400">{Math.round(sm.sizeBytes / 1024)} KB</td>
-                      <td className="px-3 py-2 text-zinc-500">{new Date(sm.createdAt).toLocaleDateString()}</td>
+                      <td className="px-3 py-2 text-zinc-400">
+                        <RelativeTime timestamp={sm.createdAt} />
+                      </td>
                     </tr>
                   ))}
                 </tbody>

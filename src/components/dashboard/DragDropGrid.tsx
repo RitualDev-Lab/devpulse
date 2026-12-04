@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { useRouter } from "next/navigation";
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
@@ -13,6 +14,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableCard } from "./SortableCard";
 import { getProjectStorageKey } from "@/lib/storage-keys";
+import { writeGridCookieClient } from "@/lib/layout/grid-cookie";
 import { GitHubStatsCard } from "./widgets/GitHubStatsCard";
 import { NpmDownloadsCard } from "./widgets/NpmDownloadsCard";
 import { PyPiDownloadsCard } from "./widgets/PyPiDownloadsCard";
@@ -263,12 +265,12 @@ export function DragDropGrid({
     setDesktopLayout(initial);
   }, [layoutSourceSignature, computeInitialLayout, data.initialLayout, data.project.id, availableDefs]);
 
-  // Responsive breakpoint listener: 12 Desktop, 8 Tablet, 4 Mobile
+  // Responsive breakpoint listener: 12 Desktop (>=1024), 8 Tablet (768..1023), 4 Mobile Stacked (<768)
   useEffect(() => {
     const updateCols = () => {
       const w = window.innerWidth;
       if (w >= 1024) setActiveCols(12);
-      else if (w >= 640) setActiveCols(8);
+      else if (w >= 768) setActiveCols(8);
       else setActiveCols(4);
     };
     updateCols();
@@ -277,6 +279,7 @@ export function DragDropGrid({
   }, []);
 
   const persistLayout = async (nextLayout: GridWidgetItem[]) => {
+    writeGridCookieClient(data.project.id, nextLayout);
     try {
       localStorage.setItem(getProjectStorageKey("2d_layout", data.project.id, isDemo), JSON.stringify(nextLayout));
     } catch {
@@ -319,7 +322,8 @@ export function DragDropGrid({
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 5 },
-    })
+    }),
+    useSensor(KeyboardSensor)
   );
 
   const computeDropCoords = (activeId: string, deltaX: number, deltaY: number) => {
@@ -374,6 +378,12 @@ export function DragDropGrid({
     );
     setDesktopLayout(nextLayout);
     persistLayout(nextLayout);
+    const updatedItem = nextLayout.find((w) => w.id === id);
+    if (updatedItem) {
+      setA11yAnnouncement(
+        `Moved ${updatedItem.title} to column ${updatedItem.x + 1}, row ${updatedItem.y + 1}.`
+      );
+    }
   };
 
   const [a11yAnnouncement, setA11yAnnouncement] = useState<string>("");
@@ -395,7 +405,10 @@ export function DragDropGrid({
     const packed = packDenseLayout(swapped, 12);
     setDesktopLayout(packed);
     persistLayout(packed);
-    setA11yAnnouncement(`Moved ${current.title} ${direction < 0 ? "earlier" : "later"} in workspace grid.`);
+    const moved = packed.find((item) => item.id === current.id) || current;
+    setA11yAnnouncement(
+      `Moved ${current.title} ${direction < 0 ? "earlier" : "later"} to column ${moved.x + 1}, row ${moved.y + 1}.`
+    );
   };
 
   const handleResizeCard = (id: string, nextW: number, nextH: number, commit = true) => {
@@ -410,16 +423,26 @@ export function DragDropGrid({
     setDesktopLayout(nextLayout);
     if (commit) {
       persistLayout(nextLayout);
+      const resized = nextLayout.find((item) => item.id === id);
+      if (resized) {
+        setA11yAnnouncement(
+          `Resized ${resized.title} to ${resized.w} columns by ${resized.h} rows at column ${resized.x + 1}, row ${resized.y + 1}.`
+        );
+      }
     }
   };
 
   const hideWidget = (id: string) => {
+    const target = desktopLayout.find((w) => w.id === id);
     const updated = packDenseLayout(
       desktopLayout.map((w) => (w.id === id ? { ...w, isVisible: false } : w)),
       12
     );
     setDesktopLayout(updated);
     persistLayout(updated);
+    if (target) {
+      setA11yAnnouncement(`Hid ${target.title} widget from workspace grid.`);
+    }
   };
 
   const restoreWidget = (id: string) => {
@@ -432,6 +455,12 @@ export function DragDropGrid({
     );
     setDesktopLayout(updated);
     persistLayout(updated);
+    const restored = updated.find((w) => w.id === id);
+    if (restored) {
+      setA11yAnnouncement(
+        `Restored ${restored.title} widget to column ${restored.x + 1}, row ${restored.y + 1}.`
+      );
+    }
   };
 
   const renderWidgetContent = (id: string) => {
@@ -591,15 +620,37 @@ export function DragDropGrid({
               {[
                 {
                   label: "Template: OSS Maintainer",
-                  order: ["github", "npm", "pypi", "rust", "docker", "crashes", "uptime"],
+                  order: [
+                    "github_stats",
+                    "npm_downloads",
+                    "pypi_downloads",
+                    "rust_crates",
+                    "docker_container",
+                    "error_stream",
+                    "uptime_monitors",
+                  ],
                 },
                 {
                   label: "Template: Full-Stack SaaS",
-                  order: ["uptime", "crashes", "analytics", "revenue", "github", "release"],
+                  order: [
+                    "uptime_monitors",
+                    "error_stream",
+                    "web_analytics",
+                    "revenue_stats",
+                    "github_stats",
+                    "release_health",
+                  ],
                 },
                 {
                   label: "Template: AI & MCP",
-                  order: ["mcp", "analytics", "crashes", "github", "pypi", "docker"],
+                  order: [
+                    "mcp_stats",
+                    "web_analytics",
+                    "error_stream",
+                    "github_stats",
+                    "pypi_downloads",
+                    "docker_container",
+                  ],
                 },
               ].map((tpl) => (
                 <button
@@ -614,7 +665,7 @@ export function DragDropGrid({
                     const packed = packDenseLayout(
                       prioritized.map((w, idx) => ({
                         ...w,
-                        hidden: false,
+                        isVisible: true,
                         x: (idx * 4) % 12,
                         y: Math.floor(idx / 3),
                       })),
@@ -677,7 +728,9 @@ export function DragDropGrid({
         <div
           ref={gridContainerRef}
           data-grid-cols={activeCols}
-          className={isCustomizing ? "devpulse-grid-customizing transition-all duration-300" : "transition-all duration-300"}
+          className={`devpulse-grid-matrix transition-all duration-300 ${
+            isCustomizing ? "devpulse-grid-customizing" : ""
+          }`}
           style={{
             display: "grid",
             gridTemplateColumns: `repeat(${activeCols}, minmax(0, 1fr))`,
@@ -701,6 +754,7 @@ export function DragDropGrid({
             <SortableCard
               key={widget.id}
               id={widget.id}
+              title={widget.title}
               x={widget.x}
               y={widget.y}
               w={widget.w}
@@ -717,7 +771,7 @@ export function DragDropGrid({
           ))}
         </div>
       </DndContext>
-      <div className="sr-only" aria-live="polite">
+      <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="grid-a11y-announcer">
         {a11yAnnouncement}
       </div>
     </div>

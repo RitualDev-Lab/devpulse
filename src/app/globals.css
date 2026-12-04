@@ -154,3 +154,18 @@ body {
 .devpulse-dock {
   animation: devpulseDockIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* Zero-CLS Single-Column Mobile Stacking (<768px) from initial SSR paint */
+@media (max-width: 767px) {
+  .devpulse-grid-matrix {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-rows: auto !important;
+    gap: 16px !important;
+  }
+
+  .devpulse-grid-matrix > .devpulse-card {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+    min-height: 280px;
+  }
+}

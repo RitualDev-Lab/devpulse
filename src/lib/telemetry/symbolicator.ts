@@ -33,6 +33,23 @@ export interface RustDwarfMap {
   symbols: RustDwarfSymbol[];
 }
 
+export interface SymCacheSymbol {
+  addr: number;
+  endAddr?: number;
+  fn: string;
+  file?: string;
+  line?: number;
+  col?: number;
+}
+
+export interface SymCacheV1Artifact {
+  format: "devpulse-symcache-v1";
+  debugId?: string;
+  arch?: string;
+  imageName?: string;
+  symbols: SymCacheSymbol[];
+}
+
 export interface SourceContextLine {
   lineNumber: number;
   code: string;
@@ -42,7 +59,7 @@ export interface SourceContextLine {
 export interface SymbolicatedFrame {
   raw: string;
   symbolicated: boolean;
-  kind: "sourcemap" | "rust-dwarf" | "raw";
+  kind: "sourcemap" | "rust-dwarf" | "symcache" | "raw";
   generatedFile?: string;
   generatedLine?: number;
   generatedColumn?: number;
@@ -353,8 +370,75 @@ function resolveRustDwarfFrame(
   return null;
 }
 
+function binarySearchSymCache(symbols: SymCacheSymbol[], targetAddr: number): SymCacheSymbol | null {
+  if (symbols.length === 0) return null;
+  let lo = 0;
+  let hi = symbols.length - 1;
+  let best: SymCacheSymbol | null = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const sym = symbols[mid];
+    if (sym.addr <= targetAddr) {
+      best = sym;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (!best) return null;
+  if (best.endAddr !== undefined && targetAddr >= best.endAddr) {
+    return null;
+  }
+  return best;
+}
+
+function resolveSymCacheFrame(
+  rawLine: string,
+  symCaches: Array<{ filePath: string; parsed: SymCacheV1Artifact }>
+): SymbolicatedFrame | null {
+  const addrMatch = rawLine.match(/0x([0-9a-fA-F]+)/);
+  const parsedAddr = addrMatch ? Number.parseInt(addrMatch[1], 16) : null;
+
+  for (const cache of symCaches) {
+    const list = cache.parsed.symbols || [];
+    if (list.length === 0) continue;
+
+    if (parsedAddr !== null) {
+      const hit = binarySearchSymCache(list, parsedAddr);
+      if (hit) {
+        return {
+          raw: rawLine,
+          symbolicated: true,
+          kind: "symcache",
+          originalFile: hit.file || cache.parsed.imageName || cache.filePath,
+          originalLine: hit.line ?? 1,
+          originalColumn: hit.col ?? 1,
+          functionName: hit.fn,
+          mapFileUsed: cache.filePath,
+        };
+      }
+    }
+
+    const mangled = list.find((s) => s.fn && rawLine.includes(s.fn));
+    if (mangled) {
+      return {
+        raw: rawLine,
+        symbolicated: true,
+        kind: "symcache",
+        originalFile: mangled.file || cache.parsed.imageName || cache.filePath,
+        originalLine: mangled.line ?? 1,
+        originalColumn: mangled.col ?? 1,
+        functionName: mangled.fn,
+        mapFileUsed: cache.filePath,
+      };
+    }
+  }
+
+  return null;
+}
+
 /**
- * Symbolicate a multi-line stack trace against uploaded Source Map v3 and Rust DWARF symbol artifacts.
+ * Symbolicate a multi-line stack trace against uploaded Source Map v3, SymCache v1 (.dSYM/DWARF), and Rust DWARF symbol artifacts.
  */
 export function symbolicateStackTrace(
   stackTrace: string,
@@ -362,12 +446,15 @@ export function symbolicateStackTrace(
 ): SymbolicationResult {
   const jsMaps: Array<{ filePath: string; parsed: SourceMapV3 }> = [];
   const dwarfMaps: Array<{ filePath: string; parsed: RustDwarfMap }> = [];
+  const symCaches: Array<{ filePath: string; parsed: SymCacheV1Artifact }> = [];
 
   for (const art of artifacts) {
     try {
       const json = JSON.parse(art.content);
       if (json && json.version === 3 && typeof json.mappings === "string") {
         jsMaps.push({ filePath: art.filePath, parsed: json as SourceMapV3 });
+      } else if (json && json.format === "devpulse-symcache-v1" && Array.isArray(json.symbols)) {
+        symCaches.push({ filePath: art.filePath, parsed: json as SymCacheV1Artifact });
       } else if (json && Array.isArray(json.symbols)) {
         dwarfMaps.push({ filePath: art.filePath, parsed: json as RustDwarfMap });
       }
@@ -448,6 +535,17 @@ export function symbolicateStackTrace(
           });
           continue;
         }
+      }
+    }
+
+    // Try client-compiled SymCache v1 (Mach-O dSYM / ELF DWARF) resolution
+    if (symCaches.length > 0) {
+      const symFrame = resolveSymCacheFrame(trimmed, symCaches);
+      if (symFrame) {
+        if (symFrame.mapFileUsed) matchedSet.add(symFrame.mapFileUsed);
+        symbolicatedCount++;
+        frames.push(symFrame);
+        continue;
       }
     }
 

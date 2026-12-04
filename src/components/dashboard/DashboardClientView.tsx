@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Sliders, RefreshCw } from "lucide-react";
 import { WorkspaceShell } from "./WorkspaceShell";
 import { getProjectStorageKey } from "@/lib/storage-keys";
+import { clearGridCookieClient } from "@/lib/layout/grid-cookie";
 import { useWorkspaceData } from "./WorkspaceCacheContext";
 import { DragDropGrid, type DashboardData } from "./DragDropGrid";
 import { SnapshotSyncBar } from "./SnapshotSyncBar";
@@ -77,6 +78,7 @@ export function DashboardClientView({
       localStorage.removeItem(getProjectStorageKey("layout", data.project.id, isDemo));
       localStorage.removeItem(getProjectStorageKey("colspans", data.project.id, isDemo));
       localStorage.removeItem(getProjectStorageKey("2d_layout", data.project.id, isDemo));
+      clearGridCookieClient();
       if (!isDemo) {
         await fetch(`/api/v1/projects/layout?projectId=${encodeURIComponent(data.project.id)}`, {
           method: "DELETE",

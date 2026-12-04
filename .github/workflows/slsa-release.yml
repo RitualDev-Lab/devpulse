@@ -1,4 +1,4 @@
-name: SLSA L3 Release SBOM & Attestation
+name: SLSA L3 Release SBOM, Cosign & Attestation
 
 on:
   push:
@@ -25,6 +25,8 @@ jobs:
           node-version: 20
           cache: npm
 
+      - uses: sigstore/cosign-installer@v3.8.1
+
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
 
@@ -40,23 +42,32 @@ jobs:
           format: spdx-json
           output-file: devpulse-sbom.spdx.json
 
+      - name: Sign SBOMs with Cosign (OIDC keyless)
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          cosign sign-blob --yes --bundle devpulse-sbom.cdx.json.sigstore.json devpulse-sbom.cdx.json
+          cosign sign-blob --yes --bundle devpulse-sbom.spdx.json.sigstore.json devpulse-sbom.spdx.json
+
       - name: Attest SLSA Build Provenance
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
           subject-path: "devpulse-sbom.cdx.json"
 
-      - name: Publish or Update GitHub Release with SBOMs
+      - name: Publish or Update GitHub Release with Signed SBOMs
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" devpulse-sbom.cdx.json devpulse-sbom.spdx.json --clobber
+            gh release upload "$TAG_NAME" devpulse-sbom.cdx.json devpulse-sbom.cdx.json.sigstore.json devpulse-sbom.spdx.json devpulse-sbom.spdx.json.sigstore.json --clobber
           else
             gh release create "$TAG_NAME" \
               devpulse-sbom.cdx.json \
+              devpulse-sbom.cdx.json.sigstore.json \
               devpulse-sbom.spdx.json \
+              devpulse-sbom.spdx.json.sigstore.json \
               --title "DevPulse $TAG_NAME" \
               --generate-notes
           fi

@@ -6,7 +6,7 @@ import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 
 export function getPythonSnippet(apiKey: string, hostUrl = `${PUBLIC_APP_URL}`): string {
   return `# Install official zero-dependency SDK:
-# pip install devpulse-sdk
+# pip install devpulse-py
 
 import devpulse_sdk
 
@@ -22,8 +22,8 @@ devpulse_sdk.add_breadcrumb(category="custom", message="Worker booted")
 }
 
 export function getNodeSnippet(apiKey: string, hostUrl = `${PUBLIC_APP_URL}`): string {
-  return `// Install official SDK: npm install @ritualdev/devpulse
-import { init, addBreadcrumb, trackEvent } from "@ritualdev/devpulse";
+  return `// Install official SDK: npm install @ritualdev-lab/devpulse-js
+import { init, addBreadcrumb, trackEvent } from "@ritualdev-lab/devpulse-js";
 
 init({
   apiKey: "${apiKey}",
@@ -72,9 +72,9 @@ curl -X POST "${hostUrl}/api/v1/event" \\
 }
 
 export function getWebAppSnippet(apiKey: string, hostUrl = `${PUBLIC_APP_URL}`): string {
-  return `// npm install @ritualdev/devpulse
+  return `// npm install @ritualdev-lab/devpulse-js
 // Captures HTTP/DOM breadcrumbs, offline retries, release sessions & source maps
-import { init } from "@ritualdev/devpulse";
+import { init } from "@ritualdev-lab/devpulse-js";
 
 init({
   apiKey: "${apiKey}",

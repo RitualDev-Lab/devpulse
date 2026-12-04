@@ -4,6 +4,7 @@ import { dashboardWidgets } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import type { GridWidgetItem } from "@/lib/layout/grid-engine";
+import { DP_GRID_COOKIE_NAME, serializeGridCookiePayload } from "@/lib/layout/grid-cookie";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
@@ -44,7 +45,18 @@ export async function GET(req: NextRequest) {
       isVisible: r.isVisible,
     }));
 
-    return NextResponse.json({ widgets });
+    const res = NextResponse.json({ widgets });
+    if (widgets.length > 0) {
+      const encoded = serializeGridCookiePayload(projectId, widgets);
+      if (encoded.length <= 3800) {
+        res.cookies.set(DP_GRID_COOKIE_NAME, encoded, {
+          path: "/",
+          maxAge: 60 * 60 * 24 * 365,
+          sameSite: "lax",
+        });
+      }
+    }
+    return res;
   } catch (err: any) {
     console.error("GET /api/v1/projects/layout error:", err);
     return apiError(err, "Failed to fetch project layout", 500);
@@ -112,10 +124,19 @@ async function saveLayout(req: NextRequest) {
       metadata: { savedCount: widgets.length },
     });
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       savedCount: widgets.length,
     });
+    const encoded = serializeGridCookiePayload(projectId, widgets);
+    if (encoded.length <= 3800) {
+      res.cookies.set(DP_GRID_COOKIE_NAME, encoded, {
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+        sameSite: "lax",
+      });
+    }
+    return res;
   } catch (err: any) {
     console.error("PUT /api/v1/projects/layout error:", err);
     return apiError(err, "Failed to persist dashboard layout", 500);
@@ -169,7 +190,9 @@ export async function DELETE(req: NextRequest) {
       resourceId: projectId,
       headers: req.headers,
     });
-    return NextResponse.json({ success: true });
+    const res = NextResponse.json({ success: true });
+    res.cookies.delete(DP_GRID_COOKIE_NAME);
+    return res;
   } catch (err: any) {
     console.error("DELETE /api/v1/projects/layout error:", err);
     return apiError(err, "Failed to reset layout", 500);
