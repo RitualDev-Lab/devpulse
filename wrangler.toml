@@ -62,7 +62,7 @@ class_name = "DevPulseRateLimiter"
 
 [[migrations]]
 tag = "v1"
-new_classes = ["DevPulseLiveRoom", "DevPulseRateLimiter"]
+new_sqlite_classes = ["DevPulseLiveRoom", "DevPulseRateLimiter"]
 
 # ------------------------------------------------------------------------------
 # Staging / Preview Environment
