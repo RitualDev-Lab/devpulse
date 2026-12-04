@@ -84,21 +84,23 @@ jobs:
           npx tsx -e '
             import { db } from "./src/db";
             import { users, projects } from "./src/db/schema";
-            await db.insert(users).values({
-              id: "usr_demo_ci",
-              githubUsername: "ritualdev-ci",
-              name: "RitualDev Demo",
-            }).onConflictDoNothing();
-            await db.insert(projects).values({
-              id: "prj_ritual_core",
-              userId: "usr_demo_ci",
-              name: "Ritual Core",
-              slug: "ritual-core",
-              githubRepo: "RitualDev-Lab/devpulse",
-              npmPackage: "@ritualdev-lab/devpulse-js",
-              telemetryApiKey: "dp_live_ci_demo_key",
-              isPublic: true,
-            }).onConflictDoNothing();
+            (async () => {
+              await db.insert(users).values({
+                id: "usr_demo_ci",
+                githubUsername: "ritualdev-ci",
+                name: "RitualDev Demo",
+              }).onConflictDoNothing();
+              await db.insert(projects).values({
+                id: "prj_ritual_core",
+                userId: "usr_demo_ci",
+                name: "Ritual Core",
+                slug: "ritual-core",
+                githubRepo: "RitualDev-Lab/devpulse",
+                npmPackage: "@ritualdev-lab/devpulse-js",
+                telemetryApiKey: "dp_live_ci_demo_key",
+                isPublic: true,
+              }).onConflictDoNothing();
+            })().catch((e) => { console.error(e); process.exit(1); });
           '
           npm run start &
           SERVER_PID=$!
