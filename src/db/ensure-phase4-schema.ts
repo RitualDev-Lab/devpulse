@@ -1,4 +1,5 @@
 import type { client as DefaultClientType } from "@/db";
+import { ensureProjectsColumns } from "./ensure-projects-columns";
 
 let ensured = false;
 let inflight: Promise<void> | null = null;
@@ -104,6 +105,7 @@ export async function ensurePhase4Schema(targetClient?: typeof DefaultClientType
           // Ignore duplicate column / already exists errors cleanly
         }
       }
+      await ensureProjectsColumns(targetClient);
       if (isDefaultClient) ensured = true;
     } finally {
       if (isDefaultClient) inflight = null;

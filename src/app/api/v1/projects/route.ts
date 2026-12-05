@@ -19,6 +19,7 @@ import { isValidPublicMonitorUrl } from "@/lib/monitors/checker";
 import { apiError } from "@/lib/security/api-error";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { sanitizeProjectRow } from "@/lib/security/sanitize-project";
+import { ensureProjectsColumns } from "@/db/ensure-projects-columns";
 
 export async function GET() {
   try {
@@ -26,6 +27,7 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    await ensureProjectsColumns();
 
     const accessibleProjects = await listAccessibleProjects(user);
     return NextResponse.json({
@@ -60,6 +62,7 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    await ensureProjectsColumns();
 
     const body = await request.json();
     const {

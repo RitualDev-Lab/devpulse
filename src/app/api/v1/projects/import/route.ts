@@ -15,6 +15,7 @@ import { verifyGitHubRepoOwnership } from "@/lib/security/github-ownership";
 import { encryptSecret } from "@/lib/security/crypto";
 import { apiError } from "@/lib/security/api-error";
 import { sanitizeProjectRow } from "@/lib/security/sanitize-project";
+import { ensureProjectsColumns } from "@/db/ensure-projects-columns";
 
 export async function POST(request: Request) {
   try {
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    await ensureProjectsColumns();
 
     const body = await request.json();
     const { repo, stackPreset: rawPreset, githubToken } = body;
