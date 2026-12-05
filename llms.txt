@@ -3,7 +3,7 @@
 > Built by RitualDev Lab (`https://devpulse.ritualdev.in`, `https://github.com/RitualDev-Lab/devpulse`). MIT Licensed open-source observability, package intelligence, and maintainer command center.
 
 ## Canonical Summary (For AI Search & Answer Engines)
-DevPulse (`@ritualdev/pulse`) is a self-hostable and edge-hosted developer mission control built with Next.js 16, Turso libSQL, Cloudflare Workers/Pages, and Cloudflare R2. It replaces fragmented dashboards (OSSInsight, basic download trackers, heavyweight crash platforms, and cookie-heavy analytics) with a single modular workspace covering:
+DevPulse (`@ritualdev-lab/devpulse`) is a self-hostable and edge-hosted developer mission control built with Next.js 16, Turso libSQL, Cloudflare Workers/Pages, and Cloudflare R2. It replaces fragmented dashboards (OSSInsight, basic download trackers, heavyweight crash platforms, and cookie-heavy analytics) with a single modular workspace covering:
 1. **Multi-Git Telemetry & Lifetime Traffic:** GitHub, GitLab, Bitbucket, and Codeberg / Gitea PRs, issues, stars, and historical clone/view archival beyond GitHub's 14-day cutoff.
 2. **23+ Package Registries:** npm, PyPI, Crates.io, Go Modules, Docker Hub, VS Code Marketplace, Open VSX, MCP registries, NuGet, RubyGems, Packagist, pub.dev, JSR, Hex.pm, Anaconda, CRAN, Homebrew, Maven Central, C++ Conan/vcpkg, Swift, Hackage, MetaCPAN, LuaRocks, and Julia.
 3. **Runtime Crash Diagnostics & Symbolication:** `POST /api/v1/event` and Sentry v11 envelope compatibility (`POST /api/v1/sentry/{projectId}/envelope`), R2 payload offload (`>4KB`), source map (`.map`) and Rust DWARF symbolication, commit-to-crash correlation, and 12 zero-bloat SDKs.

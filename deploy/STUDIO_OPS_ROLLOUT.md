@@ -38,7 +38,7 @@ Replace any legacy `@ritualdev.com` references across org READMEs and marketing 
 open https://devpulse.ritualdev.in/dashboard?demo=1
 
 # 2. Install the JS/TS or Python SDK
-npm install @ritualdev/pulse
+npm install @ritualdev-lab/devpulse-js
 pip install devpulse-sdk
 
 # 3. Embed live maintainer SVG badges (stars, downloads, health, security)

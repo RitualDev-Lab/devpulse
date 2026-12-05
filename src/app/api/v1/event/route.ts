@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { crashIssues, errorEvents, projects, workspaces } from "@/db/schema";
-import { eq, and, desc, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { eq, and, desc, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { extractCountryCode } from "@/lib/crashes/impact";
 import { hashApiKey, verifyScopedTelemetryApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
       conditions.push(eq(errorEvents.status, statusParam as "unresolved" | "resolved" | "ignored" | "pending_release"));
     }
     if (sinceParam) {
-      conditions.push(gt(errorEvents.createdAt, sinceParam));
+      conditions.push(gte(errorEvents.createdAt, sinceParam));
     }
 
     const [events, issues] = await Promise.all([

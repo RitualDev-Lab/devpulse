@@ -79,7 +79,7 @@ Modern developers and maintainers ship across too many disconnected dashboards:
 
 ### 2. 🛡️ Crash Diagnostics, Symbolication & AI Root-Cause Analysis
 * **Ingest Endpoints:** `POST /api/v1/event` and Sentry v11 envelope drop-in `POST /api/v1/sentry/{projectId}/envelope`.
-* **Source Map & DWARF Symbolication:** Upload `.map` or `.dwarf.json` artifacts via CLI (`npx @ritualdev/pulse upload-sourcemaps`) to decode minified frames back to exact source lines.
+* **Source Map & DWARF Symbolication:** Upload `.map` or `.dwarf.json` artifacts via CLI (`npx @ritualdev-lab/devpulse-cli upload-sourcemaps`) to decode minified frames back to exact source lines.
 * **Heavy Payload Offload (R2 / BYOS):** Traces and crash dumps `>4KB` automatically stream to Cloudflare R2 or your own S3-compatible bucket.
 * **Root-Cause Diagnosis:** Commit-to-crash correlation and deterministic/Gemini-powered root-cause summaries with 1-click issue status toggles (`unresolved`, `resolved`, `ignored`, `pending_release`).
 
@@ -218,9 +218,10 @@ Migrating from **OSSInsight**? Use the interactive converter at [`devpulse.ritua
 Query downloads, crashes, and upload source maps straight from your terminal (`cli/bin/devpulse.js`):
 
 ```bash
-npx @ritualdev/pulse status --project ritual-core
-npx @ritualdev/pulse crashes --project ritual-core --key YOUR_API_KEY --tail
-npx @ritualdev/pulse upload-sourcemaps --key YOUR_API_KEY --release v1.0.0 --dir ./dist
+npx @ritualdev-lab/devpulse-cli status ritual-core
+export DEVPULSE_API_KEY=YOUR_API_KEY   # keeps the key out of shell history
+npx @ritualdev-lab/devpulse-cli crashes --project ritual-core --tail
+npx @ritualdev-lab/devpulse-cli upload-sourcemaps --release v1.0.0 --dir ./dist
 ```
 
 ---

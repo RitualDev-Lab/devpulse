@@ -53,13 +53,18 @@ runs:
         if [ -n "$GATE_RELEASE" ]; then
           ARGS+=(--release "$GATE_RELEASE")
         fi
-        OUT=$(npx -y @ritualdev-lab/devpulse-cli "${ARGS[@]}" || true)
+        # Keep the CLI exit status: a failed request must fail the gate, not be swallowed.
+        set +e
+        OUT=$(npx -y @ritualdev-lab/devpulse-cli "${ARGS[@]}")
+        CLI_STATUS=$?
+        set -e
         echo "$OUT"
-        PASSED=$(echo "$OUT" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(Boolean(d.passed))")
-        CFR=$(echo "$OUT" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.crashFreeRate ?? 100)")
+        # Only an explicit passed === true verdict from a successful run passes. Missing or unparseable output fails closed.
+        PASSED=$(echo "$OUT" | node -e "let d=null; try { d=JSON.parse(require('fs').readFileSync(0,'utf8')); } catch {} console.log(String(Boolean(d && d.passed === true && $CLI_STATUS === 0)))")
+        CFR=$(echo "$OUT" | node -e "let d=null; try { d=JSON.parse(require('fs').readFileSync(0,'utf8')); } catch {} console.log(d && typeof d.crashFreeRate === 'number' ? d.crashFreeRate : 'unknown')")
         echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
         echo "crash_free_rate=$CFR" >> "$GITHUB_OUTPUT"
         if [ "$PASSED" != "true" ]; then
-          echo "::error::DevPulse Release Gate failed: crash-free rate=${CFR}% < threshold=${GATE_MIN_CRASH_FREE}%"
+          echo "::error::DevPulse Release Gate failed (CLI exit ${CLI_STATUS}): crash-free rate=${CFR} (threshold=${GATE_MIN_CRASH_FREE}%)"
           exit 1
         fi

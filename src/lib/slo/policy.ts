@@ -152,10 +152,15 @@ export function evaluateReleaseGatePolicy(params: {
   const crashFreeRate =
     sessions > 0
       ? Number(Math.max(0, ((sessions - params.crashCount) / sessions) * 100).toFixed(3))
-      : 100;
+      : 0;
 
+  // Fail closed: a release with no sessions (or an unknown version) is unverified, not crash-free.
   const reasons: string[] = [];
-  if (crashFreeRate < params.minCrashFreePercent) {
+  if (sessions === 0) {
+    reasons.push(
+      `No session data for release ${params.version}; crash-free rate cannot be verified`
+    );
+  } else if (crashFreeRate < params.minCrashFreePercent) {
     reasons.push(
       `Crash-free rate ${crashFreeRate}% is below threshold ${params.minCrashFreePercent}%`
     );

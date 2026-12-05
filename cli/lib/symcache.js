@@ -244,6 +244,25 @@ function tryHostNmEnrichment(binaryPath) {
 }
 
 /**
+ * Universal (fat) Mach-O: select one 64-bit slice (arm64 preferred), so its LC_UUID matches crash reports.
+ */
+function parseFatMachO(buf, imageName) {
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0xcafebabe) return null;
+  const nfat = buf.readUInt32BE(4);
+  const slices = [];
+  for (let i = 0; i < Math.min(nfat, 16); i++) {
+    const off = 8 + i * 20;
+    if (off + 20 > buf.length) break;
+    const sliceOff = buf.readUInt32BE(off + 8);
+    const sliceSize = buf.readUInt32BE(off + 12);
+    if (sliceOff + sliceSize > buf.length) continue;
+    const parsed = parseMachOBinary(buf.subarray(sliceOff, sliceOff + sliceSize), imageName);
+    if (parsed) slices.push(parsed);
+  }
+  return slices.find((s) => s.arch === "arm64") || slices[0] || null;
+}
+
+/**
  * Resolve an Apple .dSYM bundle directory down to its inner DWARF Mach-O payload.
  */
 function resolveNativeDebugInputPath(inputPath) {
@@ -267,6 +286,11 @@ function resolveNativeDebugInputPath(inputPath) {
 function compileSymCacheFromFile(inputPath) {
   const actualPath = resolveNativeDebugInputPath(inputPath);
   const imageName = path.basename(actualPath);
+  if (fs.statSync(actualPath).isDirectory()) {
+    throw new Error(
+      `"${inputPath}" is a directory; pass the debug file itself (for a .dSYM bundle, the DWARF file under Contents/Resources/DWARF).`
+    );
+  }
   const buf = fs.readFileSync(actualPath);
 
   if (actualPath.endsWith(".dwarf.json") || actualPath.endsWith(".sym.json")) {
@@ -296,13 +320,13 @@ function compileSymCacheFromFile(inputPath) {
     };
   }
 
-  let parsed = parseMachOBinary(buf, imageName) || parseElfBinary(buf, imageName);
+  // Fail loudly: a hash-based debugId never matches a crash report's debug image UUID.
+  const parsed =
+    parseMachOBinary(buf, imageName) || parseFatMachO(buf, imageName) || parseElfBinary(buf, imageName);
   if (!parsed) {
-    parsed = {
-      debugId: crypto.createHash("sha256").update(buf).digest("hex").slice(0, 32),
-      arch: "unknown",
-      symbols: [],
-    };
+    throw new Error(
+      `Unsupported debug file "${imageName}": expected a 64-bit Mach-O, universal Mach-O, ELF64, or a .dwarf.json/.sym.json symbol file.`
+    );
   }
 
   if (parsed.symbols.length === 0) {

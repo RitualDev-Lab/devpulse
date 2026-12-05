@@ -23,6 +23,7 @@ function fetchJson(url) {
         let data = "";
         res.on("data", (chunk) => (data += chunk));
         res.on("end", () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) return resolve(null);
           try {
             resolve(JSON.parse(data));
           } catch {
@@ -55,13 +56,13 @@ async function handleStatus(slug) {
     if (npmRes && typeof npmRes.downloads === "number") {
       console.log(`   \x1b[31mnpm\x1b[0m  • Last 7 Days: \x1b[32m${(npmWeek?.downloads || 0).toLocaleString()}\x1b[0m | Last 30 Days: \x1b[32m${npmRes.downloads.toLocaleString()}\x1b[0m`);
     } else {
-      console.log(`   \x1b[31mnpm\x1b[0m  • Package: ${slug} (Active)`);
+      console.log(`   \x1b[31mnpm\x1b[0m  • Package: ${slug} (no public download data; not published or lookup failed)`);
     }
 
     if (pypiRes && pypiRes.data) {
       console.log(`   \x1b[34mPyPI\x1b[0m • Last 7 Days: \x1b[32m${(pypiRes.data.last_week || 0).toLocaleString()}\x1b[0m | Last 30 Days: \x1b[32m${(pypiRes.data.last_month || 0).toLocaleString()}\x1b[0m`);
     } else {
-      console.log(`   \x1b[34mPyPI\x1b[0m • Package: ${slug} (Active)`);
+      console.log(`   \x1b[34mPyPI\x1b[0m • Package: ${slug} (no public download data; not published or lookup failed)`);
     }
 
     console.log("\n\x1b[1m🌐 Web Dashboard & Badges:\x1b[0m");
@@ -75,8 +76,7 @@ async function handleStatus(slug) {
 }
 
 async function handleCrashes(rawArgs) {
-  const positional = rawArgs.filter((a, i) => !a.startsWith("--") && !(i > 0 && rawArgs[i - 1].startsWith("--")));
-  const flags = parseFlags(rawArgs);
+  const { flags, positional } = parseArgs(rawArgs);
   const slug = flags.project || positional[0] || DEFAULT_SLUG;
   const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN;
   const host = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
@@ -96,6 +96,8 @@ async function handleCrashes(rawArgs) {
   }
 
   let lastSeenCreatedAt = "";
+  // `since` is inclusive (gte), so events sharing the boundary timestamp are re-sent; dedupe by id.
+  let seenIds = new Set();
 
   const pollOnce = async () => {
     const qs = new URLSearchParams({
@@ -114,7 +116,9 @@ async function handleCrashes(rawArgs) {
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`HTTP ${res.status}: ${errText}`);
+      const err = new Error(`HTTP ${res.status}: ${errText}`);
+      err.status = res.status;
+      throw err;
     }
 
     const data = await res.json();
@@ -128,6 +132,9 @@ async function handleCrashes(rawArgs) {
     }
 
     for (const ev of events) {
+      if (ev.id && seenIds.has(ev.id)) continue;
+      if (ev.createdAt !== lastSeenCreatedAt) seenIds = new Set();
+      if (ev.id) seenIds.add(ev.id);
       if (jsonMode) {
         console.log(JSON.stringify(ev));
       } else {
@@ -151,30 +158,53 @@ async function handleCrashes(rawArgs) {
 
   try {
     await pollOnce();
-    if (tail) {
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        await new Promise((r) => setTimeout(r, 3000));
-        await pollOnce();
-      }
-    }
   } catch (err) {
     console.error("❌ Failed to fetch crashes:", err.message);
     process.exit(1);
   }
+  if (!tail) return;
+
+  // Live mode: transient network/server errors are retried; auth errors are fatal.
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    await new Promise((r) => setTimeout(r, 3000));
+    try {
+      await pollOnce();
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        console.error("❌ Failed to fetch crashes:", err.message);
+        process.exit(1);
+      }
+      console.error(`⚠️  Poll failed, retrying in 3s: ${err.message}`);
+    }
+  }
+}
+
+// Flags that never take a value, so a following positional (e.g. a slug) is not swallowed.
+const BOOLEAN_FLAGS = new Set(["json", "tail", "no-symcache"]);
+
+function parseArgs(argv) {
+  const flags = {};
+  const positional = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith("--")) {
+      positional.push(a);
+      continue;
+    }
+    const k = a.slice(2);
+    const next = argv[i + 1];
+    if (BOOLEAN_FLAGS.has(k) || next === undefined || next.startsWith("--")) {
+      flags[k] = "true";
+    } else {
+      flags[k] = argv[++i];
+    }
+  }
+  return { flags, positional };
 }
 
 function parseFlags(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a.startsWith("--")) {
-      const k = a.slice(2);
-      const v = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "true";
-      out[k] = v;
-    }
-  }
-  return out;
+  return parseArgs(argv).flags;
 }
 
 function collectUploadableArtifacts(dir, baseDir, acc = []) {
@@ -208,7 +238,7 @@ function collectUploadableArtifacts(dir, baseDir, acc = []) {
 async function handleUploadSourcemaps(rawArgs) {
   printHeader();
   const flags = parseFlags(rawArgs);
-  const apiKey = flags.key || process.env.DEVPULSE_API_KEY;
+  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN;
   const release = flags.release;
   const targetDir = path.resolve(flags.dir || "./dist");
   const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
@@ -225,40 +255,53 @@ async function handleUploadSourcemaps(rawArgs) {
 
   const artifacts = collectUploadableArtifacts(targetDir, targetDir);
   console.log(`📦 Found ${artifacts.length} source map / SymCache / DWARF artifact(s) for release ${release}\n`);
+  if (artifacts.length === 0) {
+    console.error(`❌ No uploadable artifacts found in ${targetDir}. Check --dir.`);
+    process.exit(1);
+  }
 
   let uploaded = 0;
+  let failed = 0;
   for (const art of artifacts) {
-    let content;
-    if (art.kind === "native" && !skipSymcache) {
-      const symcache = compileSymCacheFromFile(art.fullPath);
-      content = JSON.stringify(symcache);
-      console.log(
-        `   ⚡ Compiled SymCache ${art.relPath} (${symcache.arch}, ${symcache.symbols.length} symbols, ${Math.round(content.length / 1024)} KB from ${Math.round(symcache.sourceBytes / 1024)} KB)`
-      );
-    } else {
-      content = fs.readFileSync(art.fullPath, "utf8");
-    }
+    try {
+      let content;
+      if (art.kind === "native" && !skipSymcache) {
+        const symcache = compileSymCacheFromFile(art.fullPath);
+        content = JSON.stringify(symcache);
+        console.log(
+          `   ⚡ Compiled SymCache ${art.relPath} (${symcache.arch}, ${symcache.symbols.length} symbols, ${Math.round(content.length / 1024)} KB from ${Math.round(symcache.sourceBytes / 1024)} KB)`
+        );
+      } else {
+        content = fs.readFileSync(art.fullPath, "utf8");
+      }
 
-    const res = await fetch(`${endpoint}/api/v1/releases`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        apiKey,
-        action: "upload_sourcemap",
-        version: release,
-        filePath: art.relPath,
-        content,
-      }),
-    });
-    if (res.ok) {
-      uploaded++;
-      console.log(`   \x1b[32m✔\x1b[0m Uploaded ${art.relPath}`);
-    } else {
-      console.error(`   \x1b[31m✖\x1b[0m Failed ${art.relPath} (${res.status}): ${await res.text()}`);
+      // Key goes in the Authorization header, not the request body (bodies get logged).
+      const res = await fetch(`${endpoint}/api/v1/releases`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          action: "upload_sourcemap",
+          version: release,
+          filePath: art.relPath,
+          content,
+        }),
+      });
+      if (res.ok) {
+        uploaded++;
+        console.log(`   \x1b[32m✔\x1b[0m Uploaded ${art.relPath}`);
+      } else {
+        failed++;
+        console.error(`   \x1b[31m✖\x1b[0m Failed ${art.relPath} (${res.status}): ${await res.text()}`);
+      }
+    } catch (err) {
+      failed++;
+      console.error(`   \x1b[31m✖\x1b[0m Failed ${art.relPath}: ${err.message}`);
     }
   }
 
-  console.log(`\n✨ Done: ${uploaded}/${artifacts.length} artifacts uploaded to Cloudflare R2.\n`);
+  console.log(`\n✨ Done: ${uploaded}/${artifacts.length} artifacts uploaded${failed ? `, ${failed} failed` : ""}.\n`);
+  // Non-zero exit on any failure so CI steps stop instead of shipping without symbols.
+  if (failed > 0) process.exitCode = 1;
 }
 
 async function handleReleaseGate(rawArgs) {
@@ -311,14 +354,19 @@ async function handleReleaseGate(rawArgs) {
 
 function handleSymcacheCommand(rawArgs) {
   printHeader();
-  const positional = rawArgs.filter((a, i) => !a.startsWith("--") && !(i > 0 && rawArgs[i - 1].startsWith("--")));
-  const flags = parseFlags(rawArgs);
+  const { flags, positional } = parseArgs(rawArgs);
   const inputTarget = positional[0] || flags.input;
   if (!inputTarget || !fs.existsSync(inputTarget)) {
     console.error("Usage: devpulse symcache <binary-or-.dSYM-or-.dwarf> [--out <output.symcache.json>]");
     process.exit(1);
   }
-  const compiled = compileSymCacheFromFile(inputTarget);
+  let compiled;
+  try {
+    compiled = compileSymCacheFromFile(inputTarget);
+  } catch (err) {
+    console.error(`❌ ${err.message}`);
+    process.exit(1);
+  }
   const outPath = flags.out ? path.resolve(flags.out) : `${path.resolve(inputTarget)}.symcache.json`;
   fs.writeFileSync(outPath, JSON.stringify(compiled), "utf8");
   console.log(
@@ -326,21 +374,46 @@ function handleSymcacheCommand(rawArgs) {
   );
 }
 
-function handleDoctor(rawArgs) {
+async function handleDoctor(rawArgs) {
   printHeader();
   const flags = parseFlags(rawArgs);
   const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
-  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || "";
+  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN || "";
+  let failed = !apiKey;
   console.log("🩺 Running DevPulse Environment Doctor...\n");
   console.log(`   • Target Endpoint : ${endpoint}`);
   console.log(`   • Telemetry Key   : ${apiKey ? apiKey.slice(0, 12) + "..." : "❌ Missing (set DEVPULSE_API_KEY)"}`);
   console.log(`   • Node Runtime    : ${process.version}`);
-  fetchJson(`${endpoint}/api/v1/feedback?projectSlug=devpulse`)
-    .then((res) => {
-      console.log(`   • Edge API Ping   : ${res ? "✅ Reachable (HTTP 200)" : "⚠️ Unreachable"}`);
-      console.log("");
-    })
-    .catch(() => console.log("   • Edge API Ping   : ❌ Network error\n"));
+
+  // Authenticated read of the same endpoint `crashes` uses: checks reachability and the key together.
+  try {
+    const res = await fetch(`${endpoint}/api/v1/event?limit=1`, {
+      headers: apiKey
+        ? { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }
+        : { Accept: "application/json" },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.status >= 500) {
+      failed = true;
+      console.log(`   • Edge API Ping   : ❌ Server error (HTTP ${res.status})`);
+    } else {
+      console.log(`   • Edge API Ping   : ✅ Reachable (HTTP ${res.status})`);
+    }
+    if (!apiKey) {
+      console.log("   • Key Check       : ⚠️ Skipped (no key)");
+    } else if (res.ok) {
+      console.log("   • Key Check       : ✅ Accepted");
+    } else {
+      failed = true;
+      console.log(`   • Key Check       : ❌ Rejected (HTTP ${res.status}); verify the key and its read scope`);
+    }
+  } catch (err) {
+    failed = true;
+    console.log(`   • Edge API Ping   : ❌ Unreachable (${err.message})`);
+    console.log("   • Key Check       : ⚠️ Skipped (endpoint unreachable)");
+  }
+  console.log("");
+  if (failed) process.exitCode = 1;
 }
 
 function handleInit() {
@@ -369,6 +442,7 @@ function handleHelp() {
   console.log("      --key <apiKey>          Project telemetry API key (or DEVPULSE_API_KEY)");
   console.log("      --release <version>     Release version tag (e.g. v1.4.2)");
   console.log("      --dir <distDir>         Build output directory (default: ./dist)");
+  console.log("      Keys: prefer DEVPULSE_API_KEY (or DEVPULSE_TOKEN) over --key, which lands in shell history.");
   console.log("  \x1b[36mhelp\x1b[0m                      Display this help manual\n");
   console.log("Examples:");
   console.log("  $ npx @ritualdev-lab/devpulse-cli doctor --key dp_live_xxx");
