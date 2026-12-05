@@ -115,6 +115,16 @@ test("Phase 4 WCAG 2.2 AA grip handle isolation, live tail Pause shortcut (P) & 
   assert.match(logsView, /aria-keyshortcuts="p"/);
   assert.match(logsView, /data-testid="pause-live-tail-toggle"/);
   assert.match(logsView, /e\.key !== "p" && e\.key !== "P"/);
+
+  const liveStreamHook = fs.readFileSync(
+    path.join(ROOT, "src/hooks/useDevPulseLiveStream.ts"),
+    "utf8"
+  );
+  assert.doesNotMatch(
+    liveStreamHook,
+    /if \(!canUseWs\) return/,
+    "useDevPulseLiveStream render output must be SSR/hydration deterministic"
+  );
 });
 
 test("Phase 4 concurrency limiter caps sockets <= 4 and obeys HTTP 429 Retry-After", async () => {

@@ -34,17 +34,16 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
     onMessageRef.current = onMessage;
   }, [onMessage]);
 
-  const canUseWs =
-    enabled &&
-    Boolean(projectId) &&
-    !isDemo &&
-    typeof window !== "undefined" &&
-    typeof WebSocket !== "undefined";
+  const shouldConnect = enabled && Boolean(projectId) && !isDemo;
 
   const streamKey = `${projectId}:${channel}`;
 
   useEffect(() => {
-    if (!canUseWs) return;
+    if (!shouldConnect) return;
+    if (typeof window === "undefined" || typeof WebSocket === "undefined") {
+      queueMicrotask(() => setWsState({ key: streamKey, mode: "polling" }));
+      return;
+    }
 
     let closedByEffect = false;
     let ws: WebSocket | null = null;
@@ -116,9 +115,9 @@ export function useDevPulseLiveStream<T = Record<string, unknown>>({
         ws.close(1000, "Live tail paused");
       }
     };
-  }, [canUseWs, projectId, channel, streamKey]);
+  }, [shouldConnect, projectId, channel, streamKey]);
 
   if (!enabled || !projectId) return "idle";
-  if (!canUseWs) return "polling";
+  if (isDemo) return "polling";
   return wsState.key === streamKey ? wsState.mode : "connecting";
 }
