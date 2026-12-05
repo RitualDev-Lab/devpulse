@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { errorEvents, projectConnectors, structuredLogs } from "@/db/schema";
 import { and, desc, eq, gte, lte, or } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
-import { resolveProjectAccess } from "@/lib/security/rbac";
+import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
 import { scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
@@ -27,10 +27,11 @@ export async function GET(req: NextRequest) {
     const resolved = await resolveTenantContext(req, { allowApiKey: true, allowDemo: true });
     if (!resolved.ok) return resolved.response;
 
-    return await withTenant(resolved.tenant, async ({ projectWhere, assertOwned }) => {
+    return await withTenant(resolved.tenant, async ({ tenant, db: tenantDb, projectWhere, assertOwned }) => {
+      const canUnmaskPii = hasFieldPermission(tenant.permissions, "pii:unmask");
       // Correlate log lines right before a crash (default +-2000ms window, highlighting <= 500ms prior)
       if (aroundErrorId) {
-        const [errRow] = await db
+        const [errRow] = await tenantDb
           .select()
           .from(errorEvents)
           .where(projectWhere(errorEvents.projectId, eq(errorEvents.id, aroundErrorId)))
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
         const fromMs = crashMs - 2000;
         const toMs = crashMs + 500;
 
-        const correlated = await db
+        const correlated = await tenantDb
           .select()
           .from(structuredLogs)
           .where(
@@ -65,6 +66,8 @@ export async function GET(req: NextRequest) {
           const deltaMs = crashMs - l.timestampMs;
           return {
             ...l,
+            message: canUnmaskPii ? l.message : scrubTelemetryText(l.message),
+            labelsJson: canUnmaskPii || !l.labelsJson ? l.labelsJson : scrubTelemetryText(l.labelsJson),
             msBeforeCrash: deltaMs,
             within500ms: deltaMs >= 0 && deltaMs <= 500,
           };
@@ -73,18 +76,19 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({
           crashAtMs: crashMs,
           crashAtIso: errRow.createdAt,
+          piiMasked: !canUnmaskPii,
           logs: annotated,
         });
       }
 
       const [rawLogs, savedQueryRows] = await Promise.all([
-        db
+        tenantDb
           .select()
           .from(structuredLogs)
           .where(projectWhere(structuredLogs.projectId))
           .orderBy(desc(structuredLogs.timestampMs))
           .limit(250),
-        db
+        tenantDb
           .select({
             id: projectConnectors.id,
             projectId: projectConnectors.projectId,
@@ -135,10 +139,21 @@ export async function GET(req: NextRequest) {
         };
       });
 
+      const visibleLogs = filtered.slice(0, 120).map((l) =>
+        canUnmaskPii
+          ? l
+          : {
+              ...l,
+              message: scrubTelemetryText(l.message),
+              labelsJson: l.labelsJson ? scrubTelemetryText(l.labelsJson) : l.labelsJson,
+            }
+      );
+
       return NextResponse.json({
-        logs: filtered.slice(0, 120),
+        logs: visibleLogs,
         services,
         totalMatched: filtered.length,
+        piiMasked: !canUnmaskPii,
         spikeAnalysis,
         savedQueries,
       });

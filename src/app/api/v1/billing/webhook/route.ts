@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
     ].includes(eventType);
 
     if (isActivationEvent && itemKey) {
-      if (itemKey === "pro" || itemKey === "team") {
+      if (itemKey === "pro" || itemKey === "team" || itemKey === "business") {
         userUpdates.storageTier = itemKey;
         userUpdates.subscriptionStatus = "active";
         if (subscriptionId) userUpdates.dodoSubscriptionId = subscriptionId;
@@ -147,6 +147,8 @@ export async function POST(req: NextRequest) {
         userUpdates.extraCustomDomains = Number(userRow.extraCustomDomains || 0) + quantity;
       } else if (itemKey === "extra_storage" && eventType === "payment.succeeded") {
         userUpdates.extraStorageGb = Number(userRow.extraStorageGb || 0) + 25 * quantity;
+      } else if (itemKey === "extra_events" && eventType === "payment.succeeded") {
+        userUpdates.extraEventsMillions = Number(userRow.extraEventsMillions || 0) + quantity;
       }
     } else if (isRefundOrRevocation) {
       if (itemKey === "extra_domain") {
@@ -158,6 +160,11 @@ export async function POST(req: NextRequest) {
         userUpdates.extraStorageGb = Math.max(
           0,
           Number(userRow.extraStorageGb || 0) - 25 * quantity
+        );
+      } else if (itemKey === "extra_events") {
+        userUpdates.extraEventsMillions = Math.max(
+          0,
+          Number(userRow.extraEventsMillions || 0) - quantity
         );
       } else if (eventType === "subscription.cancelled" || eventType === "subscription.on_hold") {
         userUpdates.subscriptionStatus =
@@ -175,6 +182,7 @@ export async function POST(req: NextRequest) {
       storageTier: userUpdates.storageTier ?? userRow.storageTier,
       extraCustomDomains: userUpdates.extraCustomDomains ?? userRow.extraCustomDomains,
       extraStorageGb: userUpdates.extraStorageGb ?? userRow.extraStorageGb,
+      extraEventsMillions: userUpdates.extraEventsMillions ?? userRow.extraEventsMillions,
     });
 
     await db

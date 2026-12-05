@@ -7,7 +7,8 @@ import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/securi
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { getCloudflareEnv } from "@/lib/cloudflare/env";
 import { extractIdempotencyKey, tryClaimIngestIdempotency } from "@/lib/ingest/claim-check";
-import { getMaxEventBytes, readBoundedRequestText, reserveAtomicEventQuotaSlot } from "@/lib/validation/event-ingest";
+import { getMaxEventBytes, readBoundedRequestText } from "@/lib/validation/event-ingest";
+import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { extractSentryKeyFromHeaders, parseSentryEnvelope } from "@/lib/telemetry/sentry-envelope";
 import { computeSemanticGroupKey } from "@/lib/crashes/impact";
 
@@ -72,19 +73,20 @@ export async function POST(
   }
   void getCloudflareEnv();
 
-  if (project.workspaceId) {
-    const wsId = project.workspaceId;
-    const slot = await reserveAtomicEventQuotaSlot(async () => {
-      const [row] = await db
-        .update(workspaces)
-        .set({ monthlyEventsUsed: sql`${workspaces.monthlyEventsUsed} + 1` })
-        .where(and(eq(workspaces.id, wsId), lt(workspaces.monthlyEventsUsed, workspaces.monthlyEventLimit)))
-        .returning({ id: workspaces.id });
-      return Boolean(row);
-    });
-    if (!slot.allowed) {
-      return corsJsonResponse({ error: "Workspace monthly event limit exceeded" }, 429);
-    }
+  const quota = await enforceMonthlyEventQuota({
+    projectId: project.id,
+    userId: project.userId,
+    workspaceId: project.workspaceId,
+    units: Math.max(1, parsed.events.length),
+  });
+  if (!quota.allowed) {
+    return corsJsonResponse(
+      {
+        error: quota.error || "Monthly event envelope exceeded",
+        code: quota.code || "PLAN_EVENT_ENVELOPE_EXCEEDED",
+      },
+      429
+    );
   }
 
   let ingested = 0;

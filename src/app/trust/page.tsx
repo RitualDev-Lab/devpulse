@@ -31,19 +31,20 @@ export default function TrustPage() {
         <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
           <h3 className="text-sm font-bold text-white">Tenant &amp; Secret Isolation</h3>
           <ul className="text-xs text-zinc-400 space-y-1.5 list-disc pl-4">
-            <li>Mandatory application-layer `withTenant` scope guards on shared Turso queries and mutations.</li>
+            <li>Mandatory application-layer `withTenant` scope guards + Business tier dedicated Turso DB-per-tenant provisioning (`getDbForOrganization`).</li>
+            <li>Fine-grained RBAC + OpenFGA ABAC field permissions (`pii:unmask`, `billing:read`, `audit:export`, `alerts:ack`).</li>
             <li>Optional Zero-Storage / Ephemeral BYOK mode: supply npm/GitHub/payment keys per sync in memory without persisting to Turso.</li>
             <li>AES-256-GCM envelope encryption (`SECRET_ENCRYPTION_KEY`) for stored credentials and project secrets.</li>
-            <li>Customer-owned S3/R2 bucket support (BYOS) for enterprise artifact retention control.</li>
+            <li>Customer-owned S3/R2 bucket support (BYOS) and zero-egress Kubernetes/Helm runtime parity (`Postgres RLS` + `ClickHouse` + `OpenFGA`).</li>
           </ul>
         </div>
         <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
-          <h3 className="text-sm font-bold text-white">Edge, Network &amp; Identity Controls</h3>
+          <h3 className="text-sm font-bold text-white">Edge, Network &amp; Compliance Assurance</h3>
           <ul className="text-xs text-zinc-400 space-y-1.5 list-disc pl-4">
-            <li>Bounded decompression &amp; chunked payload caps across crash, OTLP, Sentry, and Loki ingestion routes.</li>
-            <li>DNS-pinning SSRF egress filter blocking RFC 1918, loopback, and cloud metadata IPs on webhooks &amp; monitors.</li>
+            <li>Bounded decompression, metered event envelopes, &amp; AST-validated NL-to-SQL (`/api/v1/explore` via `node-sql-parser`).</li>
+            <li>DNS-pinning SSRF egress filter blocking RFC 1918, loopback, and cloud metadata IPs on webhooks, monitors &amp; gateway redirects.</li>
             <li>OAuth identity extraction from verified provider identities (`app_metadata` / `identities`), never client-writable `user_metadata`.</li>
-            <li>Enforced nonce-based CSP, tamper-evident HMAC audit chains, and SCIM v2 + SAML 2.0 session scoping.</li>
+            <li>Continuous SOC 2 Type II control evidence (`/api/v1/security/audit?format=vanta`), SIEM NDJSON/CEF export, immutable HMAC audit chains, and SAML 2.0 / AST SQLi penetration test suite.</li>
           </ul>
         </div>
       </section>

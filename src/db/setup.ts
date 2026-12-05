@@ -1,7 +1,8 @@
-import { client } from "./index";
+import type { client as DefaultClientType } from "./index";
 
-export async function initDb() {
-  await client.execute(`
+export async function initDb(targetClient?: typeof DefaultClientType) {
+  const dbClient = targetClient ?? (await import("./index")).client;
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       github_username TEXT NOT NULL UNIQUE,
@@ -24,7 +25,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -140,13 +141,13 @@ export async function initDb() {
 
   for (const query of optionalColumns) {
     try {
-      await client.execute(query);
+      await dbClient.execute(query);
     } catch {
       // Column already exists, safe to ignore
     }
   }
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS dashboard_widgets (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -162,7 +163,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS daily_metrics (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -175,7 +176,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS error_events (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -197,7 +198,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS user_storage_configs (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -212,7 +213,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS pageviews (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -230,7 +231,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS user_custom_domains (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -243,7 +244,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS billing_events (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -263,7 +264,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS organizations (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -273,7 +274,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS organization_members (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -288,7 +289,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS telemetry_keys (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -303,7 +304,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS audit_logs (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -321,7 +322,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS rate_limit_counters (
       bucket_key TEXT PRIMARY KEY,
       count INTEGER DEFAULT 0 NOT NULL,
@@ -329,7 +330,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS project_releases (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -346,7 +347,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS source_maps (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -358,7 +359,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS uptime_monitors (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -381,7 +382,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS uptime_checks (
       id TEXT PRIMARY KEY,
       monitor_id TEXT NOT NULL REFERENCES uptime_monitors(id) ON DELETE CASCADE,
@@ -395,7 +396,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS project_connectors (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -412,7 +413,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS saml_config (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL UNIQUE REFERENCES organizations(id) ON DELETE CASCADE,
@@ -432,7 +433,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS scim_tokens (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -447,7 +448,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS saml_sessions (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -458,7 +459,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS workspaces (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -475,7 +476,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS uptime_incidents (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -495,7 +496,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS escalation_policies (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -510,7 +511,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS alert_rules (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -528,7 +529,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS alert_incidents (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -548,7 +549,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS otel_traces (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -568,7 +569,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS otel_spans (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -589,7 +590,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS deployments (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -612,7 +613,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS synthetic_tests (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -629,7 +630,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS synthetic_runs (
       id TEXT PRIMARY KEY,
       test_id TEXT NOT NULL REFERENCES synthetic_tests(id) ON DELETE CASCADE,
@@ -643,7 +644,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS feature_flags (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -662,7 +663,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS flag_exposures (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -676,12 +677,12 @@ export async function initDb() {
   `);
 
   try {
-    await client.execute("ALTER TABLE flag_exposures ADD COLUMN user_hash TEXT;");
+    await dbClient.execute("ALTER TABLE flag_exposures ADD COLUMN user_hash TEXT;");
   } catch {
     // Column already exists.
   }
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS structured_logs (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -696,7 +697,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS mcp_tool_calls (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -707,7 +708,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS project_snapshots (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -717,54 +718,54 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE UNIQUE INDEX IF NOT EXISTS projects_slug_unique ON projects(slug);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_project_snapshots_proj_key
     ON project_snapshots(project_id, snapshot_key);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_pageviews_project_created
     ON pageviews(project_id, created_at);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_pageviews_project_session_created
     ON pageviews(project_id, session_id, created_at);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_project_created
     ON mcp_tool_calls(project_id, created_at);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_error_events_project_created
     ON error_events(project_id, created_at);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_structured_logs_project_created
     ON structured_logs(project_id, created_at);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_structured_logs_project_ts
     ON structured_logs(project_id, timestamp_ms);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_uptime_checks_project_checked
     ON uptime_checks(project_id, checked_at);
   `).catch(() => {});
 
-  await client.execute(`ALTER TABLE projects ADD COLUMN public_write_key TEXT;`).catch(() => {});
-  await client.execute(`ALTER TABLE error_events ADD COLUMN fingerprint TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE projects ADD COLUMN public_write_key TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE error_events ADD COLUMN fingerprint TEXT;`).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS crash_issues (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -779,7 +780,7 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS pending_uploads (
       object_key TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -791,37 +792,37 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_public_write_key
     ON projects(public_write_key);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_crash_issues_proj_fp
     ON crash_issues(project_id, fingerprint);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_error_events_proj_fp
     ON error_events(project_id, fingerprint);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_pending_uploads_user
     ON pending_uploads(user_id, confirmed, expires_at);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_rate_limit_expires
     ON rate_limit_counters(expires_at);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_daily_metrics_project_date
     ON daily_metrics(project_id, date);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS status_subscribers (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -832,12 +833,12 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_status_subscribers_proj_email
     ON status_subscribers(project_id, email);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS feature_requests (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -854,12 +855,12 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_feature_requests_proj_votes
     ON feature_requests(project_id, vote_count);
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS feature_votes (
       id TEXT PRIMARY KEY,
       feature_id TEXT NOT NULL REFERENCES feature_requests(id) ON DELETE CASCADE,
@@ -868,43 +869,43 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_feature_votes_unique
     ON feature_votes(feature_id, voter_hash);
   `).catch(() => {});
 
-  await client.execute(`ALTER TABLE audit_logs ADD COLUMN seq INTEGER DEFAULT 0 NOT NULL;`).catch(() => {});
-  await client.execute(`ALTER TABLE audit_logs ADD COLUMN prev_hash TEXT;`).catch(() => {});
-  await client.execute(`ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT;`).catch(() => {});
-  await client.execute(`ALTER TABLE audit_logs ADD COLUMN chain_version INTEGER DEFAULT 0 NOT NULL;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE audit_logs ADD COLUMN seq INTEGER DEFAULT 0 NOT NULL;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE audit_logs ADD COLUMN prev_hash TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE audit_logs ADD COLUMN chain_version INTEGER DEFAULT 0 NOT NULL;`).catch(() => {});
   // Rows hashed before chain_version existed are version 1. Runs only while such rows remain, so the
   // append-only triggers below never block it.
-  await client
+  await dbClient
     .execute(`UPDATE audit_logs SET chain_version = 1 WHERE entry_hash IS NOT NULL AND chain_version = 0;`)
     .catch(() => {});
   // Two writers can read the same latest row. This index makes the second insert fail so it can retry.
   // It is partial so pre-chain rows (all seq 0) do not collide. Skipped if legacy duplicates exist.
-  await client
+  await dbClient
     .execute(
       `CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_user_seq_chain_idx ON audit_logs (user_id, seq) WHERE chain_version > 0 AND organization_id IS NULL;`
     )
-    .catch((err) => console.warn("audit user chain index not created:", err));
-  await client
+    .catch((err: unknown) => console.warn("audit user chain index not created:", err));
+  await dbClient
     .execute(
       `CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_org_seq_chain_idx ON audit_logs (organization_id, seq) WHERE chain_version > 0 AND organization_id IS NOT NULL;`
     )
-    .catch((err) => console.warn("audit org chain index not created:", err));
+    .catch((err: unknown) => console.warn("audit org chain index not created:", err));
   // Append-only at the database layer. Application code never updates or deletes audit rows.
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TRIGGER IF NOT EXISTS audit_logs_block_update BEFORE UPDATE ON audit_logs
     BEGIN SELECT RAISE(ABORT, 'audit_logs is append-only'); END;
   `).catch(() => {});
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TRIGGER IF NOT EXISTS audit_logs_block_delete BEFORE DELETE ON audit_logs
     BEGIN SELECT RAISE(ABORT, 'audit_logs is append-only'); END;
   `).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS metrics_hourly (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -915,20 +916,20 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_metrics_hourly_proj_bucket
     ON metrics_hourly(project_id, hour_bucket);
   `).catch(() => {});
 
   // Backfill public_write_key cleanly for any existing projects missing one
-  const missingPubKeys = await client
+  const missingPubKeys = await dbClient
     .execute(`SELECT id FROM projects WHERE public_write_key IS NULL OR public_write_key = '';`)
     .catch(() => ({ rows: [] as any[] }));
   for (const row of missingPubKeys.rows) {
     const pid = String((row as any).id || "");
     if (!pid) continue;
     const pubKey = `dp_pub_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
-    await client
+    await dbClient
       .execute({
         sql: `UPDATE projects SET public_write_key = ? WHERE id = ?`,
         args: [pubKey, pid],
@@ -936,16 +937,16 @@ export async function initDb() {
       .catch(() => {});
   }
 
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN source TEXT DEFAULT 'alert_rule' NOT NULL;`).catch(() => {});
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN lifecycle_state TEXT DEFAULT 'open' NOT NULL;`).catch(() => {});
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN owner_username TEXT;`).catch(() => {});
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_ack_deadline_at TEXT;`).catch(() => {});
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_resolve_deadline_at TEXT;`).catch(() => {});
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_breached INTEGER DEFAULT 0 NOT NULL;`).catch(() => {});
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN mitigated_at TEXT;`).catch(() => {});
-  await client.execute(`ALTER TABLE alert_incidents ADD COLUMN postmortem_markdown TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN source TEXT DEFAULT 'alert_rule' NOT NULL;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN lifecycle_state TEXT DEFAULT 'open' NOT NULL;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN owner_username TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_ack_deadline_at TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_resolve_deadline_at TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN sla_breached INTEGER DEFAULT 0 NOT NULL;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN mitigated_at TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE alert_incidents ADD COLUMN postmortem_markdown TEXT;`).catch(() => {});
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE TABLE IF NOT EXISTS webhook_deliveries (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -961,14 +962,14 @@ export async function initDb() {
     );
   `);
 
-  await client.execute(`
+  await dbClient.execute(`
     CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_proj_created
     ON webhook_deliveries(project_id, created_at);
   `).catch(() => {});
 
-  await client.execute(`ALTER TABLE projects ADD COLUMN ingest_sample_rate_bp INTEGER DEFAULT 10000 NOT NULL;`).catch(() => {});
-  await client.execute(`ALTER TABLE projects ADD COLUMN quota_alert_percent INTEGER DEFAULT 80 NOT NULL;`).catch(() => {});
-  await client.execute(`ALTER TABLE error_events ADD COLUMN assigned_to TEXT;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE projects ADD COLUMN ingest_sample_rate_bp INTEGER DEFAULT 10000 NOT NULL;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE projects ADD COLUMN quota_alert_percent INTEGER DEFAULT 80 NOT NULL;`).catch(() => {});
+  await dbClient.execute(`ALTER TABLE error_events ADD COLUMN assigned_to TEXT;`).catch(() => {});
 
   console.log("DevPulse Database tables verified successfully.");
 }

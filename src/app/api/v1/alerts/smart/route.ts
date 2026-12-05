@@ -8,7 +8,8 @@ import {
 } from "@/db/schema";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
-import { resolveProjectAccess } from "@/lib/security/rbac";
+import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
+import { getDbForOrganization } from "@/lib/db/tenant-router";
 import { recordAuditEvent } from "@/lib/security/audit";
 import {
   buildHourlyErrorBuckets,
@@ -27,34 +28,37 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
     }
 
+    let organizationId: string | null = null;
     if (!isPublicDemoProject(projectId)) {
       const user = await getCurrentUser();
       if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       const access = await resolveProjectAccess(projectId, user);
       if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      organizationId = access.project.organizationId;
     }
 
+    const { db: tenantDb } = await getDbForOrganization(organizationId);
     const cutoff24h = new Date(Date.now() - 24 * 3600_000).toISOString();
     const [rules, policies, incidents, recentErrors] = await Promise.all([
-      db
+      tenantDb
         .select()
         .from(alertRules)
         .where(eq(alertRules.projectId, projectId))
         .orderBy(desc(alertRules.createdAt))
         .limit(30),
-      db
+      tenantDb
         .select()
         .from(escalationPolicies)
         .where(eq(escalationPolicies.projectId, projectId))
         .orderBy(desc(escalationPolicies.createdAt))
         .limit(20),
-      db
+      tenantDb
         .select()
         .from(alertIncidents)
         .where(eq(alertIncidents.projectId, projectId))
         .orderBy(desc(alertIncidents.createdAt))
         .limit(40),
-      db
+      tenantDb
         .select({ createdAt: errorEvents.createdAt })
         .from(errorEvents)
         .where(and(eq(errorEvents.projectId, projectId), gte(errorEvents.createdAt, cutoff24h)))

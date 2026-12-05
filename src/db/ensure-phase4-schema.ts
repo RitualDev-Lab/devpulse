@@ -1,4 +1,4 @@
-import { client } from "@/db";
+import type { client as DefaultClientType } from "@/db";
 
 let ensured = false;
 let inflight: Promise<void> | null = null;
@@ -13,6 +13,7 @@ const MIGRATION_STATEMENTS = [
   `ALTER TABLE mcp_tool_calls ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN attributed_revenue_usd INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE telemetry_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'ingest_only'`,
+  `ALTER TABLE users ADD COLUMN extra_events_millions INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE error_events ADD COLUMN pending_symbolication INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE error_events ADD COLUMN symbolicated_trace TEXT`,
   `CREATE TABLE IF NOT EXISTS ingest_idempotency (
@@ -73,22 +74,25 @@ const MIGRATION_STATEMENTS = [
  * Idempotently ensures Phase 4 columns and tables exist on live Turso/libSQL instances
  * even before a manual `drizzle-kit push` is executed. Runs at most once per Worker isolate.
  */
-export async function ensurePhase4Schema(): Promise<void> {
-  if (ensured) return;
-  if (inflight) return inflight;
-  inflight = (async () => {
+export async function ensurePhase4Schema(targetClient?: typeof DefaultClientType): Promise<void> {
+  const isDefaultClient = !targetClient;
+  if (isDefaultClient && ensured) return;
+  if (isDefaultClient && inflight) return inflight;
+  const run = (async () => {
     try {
+      const resolvedClient = targetClient ?? (await import("@/db")).client;
       for (const stmt of MIGRATION_STATEMENTS) {
         try {
-          await client.execute(stmt);
+          await resolvedClient.execute(stmt);
         } catch {
           // Ignore duplicate column / already exists errors cleanly
         }
       }
-      ensured = true;
+      if (isDefaultClient) ensured = true;
     } finally {
-      inflight = null;
+      if (isDefaultClient) inflight = null;
     }
   })();
-  return inflight;
+  if (isDefaultClient) inflight = run;
+  return run;
 }

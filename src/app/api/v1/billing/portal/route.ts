@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { createDodoCustomerPortalSession } from "@/lib/billing/dodo";
 import { apiError } from "@/lib/security/api-error";
 import { resolveSafeRequestOriginHeader } from "@/lib/security/origin";
+import { checkOrgFieldPermission } from "@/lib/security/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,18 @@ export async function POST(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await req.json().catch(() => ({}));
+    if (body?.organizationId) {
+      const check = await checkOrgFieldPermission({
+        organizationId: String(body.organizationId).trim(),
+        user,
+        required: "billing:write",
+      });
+      if (!check.allowed) {
+        return NextResponse.json({ error: check.error }, { status: check.status });
+      }
     }
 
     const [userRow] = await db

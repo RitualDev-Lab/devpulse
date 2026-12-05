@@ -37,13 +37,19 @@ database:
   clickhouse:
     enabled: false
     clusterName: devpulse_analytics
+    database: devpulse_telemetry
 
 auth:
   mode: oidc # "oidc" | "saml" | "dual"
   oidcIssuerUrl: "https://keycloak.internal.corp/realms/devpulse"
   openfga:
     enabled: true
-    endpoint: "http://openfga.security.svc.cluster.local:8080"
+    embeddedSidecar: true
+    image:
+      repository: openfga/openfga
+      tag: v1.5.9
+    storeId: "devpulse-prod"
+    endpoint: "http://127.0.0.1:8080"
 
 networkPolicy:
   enabled: true

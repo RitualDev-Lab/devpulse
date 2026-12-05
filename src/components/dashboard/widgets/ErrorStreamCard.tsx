@@ -214,6 +214,10 @@ export function ErrorStreamCard({
   const [ghBusy, setGhBusy] = useState(false);
   const [ghStatusMsg, setGhStatusMsg] = useState<string | null>(null);
   const [prNumberInput, setPrNumberInput] = useState("");
+  const [trackerOpen, setTrackerOpen] = useState<"linear" | "jira" | null>(null);
+  const [trackerTeam, setTrackerTeam] = useState("");
+  const [trackerToken, setTrackerToken] = useState("");
+  const [trackerUrl, setTrackerUrl] = useState("");
   const [preCrashLogs, setPreCrashLogs] = useState<
     Array<{
       id: string;
@@ -271,6 +275,16 @@ export function ErrorStreamCard({
   useEffect(() => {
     setErrors(initialErrors);
   }, [initialErrors]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const eventId = new URLSearchParams(window.location.search).get("eventId")?.trim();
+    if (!eventId) return;
+    const matched = errors.find((ev) => ev.id === eventId);
+    if (matched) {
+      setSelectedEvent(matched);
+    }
+  }, [errors]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1553,7 +1567,7 @@ export function ErrorStreamCard({
                 <div className="flex items-center gap-2">
                   {inspectedEvent.traceId && (
                     <Link
-                      href={`/dashboard/traces?traceId=${encodeURIComponent(inspectedEvent.traceId)}`}
+                      href={`/dashboard/traces?project=${encodeURIComponent(projectId)}&traceId=${encodeURIComponent(inspectedEvent.traceId)}`}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold"
                     >
                       <Workflow className="w-3 h-3" />
@@ -1705,6 +1719,22 @@ export function ErrorStreamCard({
                         <span>Create GitHub Issue</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={ghBusy}
+                      onClick={() => setTrackerOpen(trackerOpen === "linear" ? null : "linear")}
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-200 text-[11px] font-semibold disabled:opacity-50"
+                    >
+                      <span>Linear</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ghBusy}
+                      onClick={() => setTrackerOpen(trackerOpen === "jira" ? null : "jira")}
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/40 text-blue-200 text-[11px] font-semibold disabled:opacity-50"
+                    >
+                      <span>Jira</span>
+                    </button>
                     {!inspectedEvent.githubPrNumber && (
                       <>
                         <button
@@ -1761,6 +1791,68 @@ export function ErrorStreamCard({
                 {ghStatusMsg && (
                   <p className="text-[11px] text-cyan-300 font-mono">{ghStatusMsg}</p>
                 )}
+                {trackerOpen && (
+                  <div className="p-2.5 rounded-xl bg-zinc-900 border border-indigo-500/30 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="font-semibold text-indigo-200 uppercase">{trackerOpen} Sync:</span>
+                    {trackerOpen === "jira" && (
+                      <input
+                        type="url"
+                        value={trackerUrl}
+                        onChange={(e) => setTrackerUrl(e.target.value)}
+                        placeholder="https://org.atlassian.net"
+                        className="px-2 py-1 rounded bg-zinc-950 border border-zinc-800 text-white font-mono w-44"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={trackerTeam}
+                      onChange={(e) => setTrackerTeam(e.target.value)}
+                      placeholder={trackerOpen === "linear" ? "Team UUID" : "Project Key (ENG)"}
+                      className="px-2 py-1 rounded bg-zinc-950 border border-zinc-800 text-white font-mono w-32"
+                    />
+                    <input
+                      type="password"
+                      value={trackerToken}
+                      onChange={(e) => setTrackerToken(e.target.value)}
+                      placeholder="API Token"
+                      className="px-2 py-1 rounded bg-zinc-950 border border-zinc-800 text-white font-mono w-32"
+                    />
+                    <button
+                      type="button"
+                      disabled={ghBusy || !trackerTeam.trim() || !trackerToken.trim()}
+                      onClick={async () => {
+                        setGhBusy(true);
+                        setGhStatusMsg(null);
+                        try {
+                          const res = await fetch("/api/v1/crashes/issues", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              provider: trackerOpen,
+                              projectId,
+                              errorId: inspectedEvent.id,
+                              teamIdOrKey: trackerTeam,
+                              apiToken: trackerToken,
+                              instanceUrl: trackerOpen === "jira" ? trackerUrl : undefined,
+                            }),
+                          });
+                          const d = await res.json();
+                          if (res.ok && d.issue?.url) {
+                            setGhStatusMsg(`Created ${d.issue.externalKey}: ${d.issue.url}`);
+                            setTrackerOpen(null);
+                          } else {
+                            setGhStatusMsg(d.error || `Failed to create ${trackerOpen} issue`);
+                          }
+                        } finally {
+                          setGhBusy(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50"
+                    >
+                      Create Ticket
+                    </button>
+                  </div>
+                )}
                 {sandboxDraft && (
                   <div className="p-3 rounded-xl bg-zinc-900 border border-emerald-500/30 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -1810,7 +1902,7 @@ export function ErrorStreamCard({
                     </span>
                     {inspectedEvent.traceId && (
                       <Link
-                        href={`/dashboard/traces?traceId=${encodeURIComponent(inspectedEvent.traceId)}`}
+                        href={`/dashboard/traces?project=${encodeURIComponent(projectId)}&traceId=${encodeURIComponent(inspectedEvent.traceId)}`}
                         className="text-[11px] text-cyan-300 hover:underline font-medium"
                       >
                         Full Trace &rarr;

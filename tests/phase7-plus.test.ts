@@ -104,8 +104,11 @@ test("Log field extractor and spike anomaly detector identify 3x error surges", 
   assert.equal(spike.currentErrorCount, 8);
 });
 
-test("Billing plan quotas scale properly across free, pro, and team tiers", () => {
-  assert.equal(getPlanQuotas("free").maxEventsPerMonth, 10_000);
+test("Billing plan quotas scale properly across free, pro, team, and business tiers", () => {
+  assert.equal(getPlanQuotas("free").maxEventsPerMonth, 50_000);
+  assert.equal(getPlanQuotas("pro").maxEventsPerMonth, 1_000_000);
   assert.equal(getPlanQuotas("pro").maxPackages, 30);
+  assert.equal(getPlanQuotas("team").maxEventsPerMonth, 5_000_000);
   assert.equal(getPlanQuotas("team").maxHeartbeats, null);
+  assert.equal(getPlanQuotas("business").maxEventsPerMonth, 25_000_000);
 });

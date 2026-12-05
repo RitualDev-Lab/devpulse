@@ -17,21 +17,21 @@ export async function GET(req: NextRequest) {
     const resolved = await resolveTenantContext(req, { allowApiKey: true, allowDemo: true });
     if (!resolved.ok) return resolved.response;
 
-    return await withTenant(resolved.tenant, async ({ tenant, projectWhere, assertOwned }) => {
+    return await withTenant(resolved.tenant, async ({ tenant, db: tenantDb, projectWhere, assertOwned }) => {
       if (traceId) {
         const [[trace], spans, linkedErrors] = await Promise.all([
-          db
+          tenantDb
             .select()
             .from(otelTraces)
             .where(projectWhere(otelTraces.projectId, eq(otelTraces.traceId, traceId)))
             .limit(1),
-          db
+          tenantDb
             .select()
             .from(otelSpans)
             .where(projectWhere(otelSpans.projectId, eq(otelSpans.traceId, traceId)))
             .orderBy(asc(otelSpans.startTimeMs))
             .limit(200),
-          db
+          tenantDb
             .select({
               id: errorEvents.id,
               projectId: errorEvents.projectId,
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
         });
       }
 
-      const traces = await db
+      const traces = await tenantDb
         .select()
         .from(otelTraces)
         .where(projectWhere(otelTraces.projectId))

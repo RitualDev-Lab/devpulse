@@ -213,9 +213,10 @@ export async function evaluateProjectAlertRules(projectId: string) {
   const nowIso = new Date(nowMs).toISOString();
 
   for (const rule of rules) {
-    // Respect cooldown window so rules don't double-fire within windowMinutes
+    // Respect mute windows (`lastTriggeredAt > nowMs`) and cooldown window (`windowMinutes`).
     const cooldownMs = Math.max(5, rule.windowMinutes) * 60_000;
-    if (rule.lastTriggeredAt && nowMs - Date.parse(rule.lastTriggeredAt) < cooldownMs) {
+    const lastTrigMs = rule.lastTriggeredAt ? Date.parse(rule.lastTriggeredAt) : NaN;
+    if (Number.isFinite(lastTrigMs) && (lastTrigMs > nowMs || nowMs - lastTrigMs < cooldownMs)) {
       continue;
     }
 

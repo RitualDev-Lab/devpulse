@@ -8,14 +8,17 @@ import { createDodoCheckoutSession } from "@/lib/billing/dodo";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { apiError } from "@/lib/security/api-error";
 import { resolveSafeRequestOriginHeader } from "@/lib/security/origin";
+import { checkOrgFieldPermission } from "@/lib/security/rbac";
 
 export const dynamic = "force-dynamic";
 
 const ALLOWED_ITEMS = new Set<BillingItemKey>([
   "pro",
   "team",
+  "business",
   "extra_domain",
   "extra_storage",
+  "extra_events",
 ]);
 
 export async function POST(req: NextRequest) {
@@ -26,12 +29,25 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
+    if (body.organizationId) {
+      const check = await checkOrgFieldPermission({
+        organizationId: String(body.organizationId).trim(),
+        user,
+        required: "billing:write",
+      });
+      if (!check.allowed) {
+        return NextResponse.json({ error: check.error }, { status: check.status });
+      }
+    }
     const itemKey = String(body.itemKey || "").trim() as BillingItemKey;
     const quantity = Math.max(1, Math.min(20, Number(body.quantity || 1)));
 
     if (!ALLOWED_ITEMS.has(itemKey)) {
       return NextResponse.json(
-        { error: "Invalid billing itemKey. Choose pro, team, extra_domain, or extra_storage." },
+        {
+          error:
+            "Invalid billing itemKey. Choose pro, team, business, extra_domain, extra_storage, or extra_events.",
+        },
         { status: 400 }
       );
     }

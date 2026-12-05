@@ -12,7 +12,9 @@ import {
   structuredLogs,
 } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { resolveProjectAccess } from "@/lib/security/rbac";
+import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
+import { getDbForOrganization } from "@/lib/db/tenant-router";
+import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { parseTraceparent } from "@/lib/traces/traceparent";
 
@@ -32,42 +34,47 @@ export async function GET(
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
     }
 
+    let organizationId: string | null = null;
+    let canUnmaskPii = false;
     if (!isPublicDemoProject(projectId)) {
       const user = await getCurrentUser();
       if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       const access = await resolveProjectAccess(projectId, user);
       if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      organizationId = access.project.organizationId;
+      canUnmaskPii = hasFieldPermission(access.permissions, "pii:unmask");
     }
 
+    const { db: tenantDb } = await getDbForOrganization(organizationId);
     await ensurePhase4Schema();
     const [rumEvents, traces, spans, logs, crashes, mcpCalls, recentDeploys] = await Promise.all([
-      db
+      tenantDb
         .select()
         .from(pageviews)
         .where(and(eq(pageviews.projectId, projectId), eq(pageviews.traceId, traceId)))
         .orderBy(desc(pageviews.createdAt))
         .limit(20)
         .catch(() => []),
-      db
+      tenantDb
         .select()
         .from(otelTraces)
         .where(and(eq(otelTraces.projectId, projectId), eq(otelTraces.traceId, traceId)))
         .limit(5)
         .catch(() => []),
-      db
+      tenantDb
         .select()
         .from(otelSpans)
         .where(and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, traceId)))
         .limit(100)
         .catch(() => []),
-      db
+      tenantDb
         .select()
         .from(structuredLogs)
         .where(and(eq(structuredLogs.projectId, projectId), eq(structuredLogs.traceId, traceId)))
         .orderBy(desc(structuredLogs.timestampMs))
         .limit(50)
         .catch(() => []),
-      db
+      tenantDb
         .select({
           id: errorEvents.id,
           errorName: errorEvents.errorName,
@@ -82,13 +89,13 @@ export async function GET(
         .where(and(eq(errorEvents.projectId, projectId), eq(errorEvents.traceId, traceId)))
         .limit(20)
         .catch(() => []),
-      db
+      tenantDb
         .select()
         .from(mcpToolCalls)
         .where(and(eq(mcpToolCalls.projectId, projectId), eq(mcpToolCalls.traceId, traceId)))
         .limit(25)
         .catch(() => []),
-      db
+      tenantDb
         .select()
         .from(deployments)
         .where(eq(deployments.projectId, projectId))
@@ -100,15 +107,23 @@ export async function GET(
     const commitShas = new Set(crashes.map((c) => c.commitSha).filter(Boolean));
     const linkedDeployments = recentDeploys.filter((d) => commitShas.has(d.commitSha));
 
+    const visibleLogs = canUnmaskPii
+      ? logs
+      : logs.map((l) => ({ ...l, message: scrubTelemetryText(l.message) }));
+    const visibleCrashes = canUnmaskPii
+      ? crashes
+      : crashes.map((c) => ({ ...c, message: scrubTelemetryText(c.message) }));
+
     return NextResponse.json({
       traceId,
       projectId,
+      piiMasked: !canUnmaskPii,
       correlation: {
         rumEvents,
         traces,
         spans,
-        logs,
-        crashes,
+        logs: visibleLogs,
+        crashes: visibleCrashes,
         pullRequests: crashes
           .filter((c) => c.githubPrUrl)
           .map((c) => ({

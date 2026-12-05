@@ -15,6 +15,7 @@ import {
   HardDrive,
   Globe,
   RefreshCw,
+  Zap,
 } from "lucide-react";
 import { ModalShell } from "./ModalShell";
 import { BillingQuotaMeters } from "./widgets/BillingQuotaMeters";
@@ -27,7 +28,7 @@ interface BillingModalProps {
 }
 
 interface BillingProfile {
-  tier: "free" | "pro" | "team";
+  tier: "free" | "pro" | "team" | "business";
   subscriptionStatus: string;
   currentPeriodEnd: string | null;
   hasDodoCustomer: boolean;
@@ -91,9 +92,9 @@ export function BillingModal({
 
   if (!isOpen) return null;
 
-  const activeTier = profile?.tier || (storageTier === "pro" ? "pro" : storageTier === "team" || storageTier === "enterprise" ? "team" : "free");
+  const activeTier = profile?.tier || (storageTier === "pro" ? "pro" : storageTier === "team" ? "team" : storageTier === "business" || storageTier === "enterprise" ? "business" : "free");
 
-  const startCheckout = async (itemKey: "pro" | "team" | "extra_domain" | "extra_storage") => {
+  const startCheckout = async (itemKey: "pro" | "team" | "business" | "extra_domain" | "extra_storage" | "extra_events") => {
     if (isDemo) {
       setErrorMsg("Sign in with GitHub first to upgrade a live workspace via Dodo Payments.");
       return;
@@ -168,6 +169,7 @@ export function BillingModal({
       features: [
         "5 GitHub Repositories / Workspaces",
         `1 Free *.${PORTAL_DOMAIN} subdomain`,
+        "50,000 events / month envelope",
         "100 MB Cloudflare R2 storage",
         "7-day analytics & telemetry history",
         "Preset dashboard themes",
@@ -196,12 +198,28 @@ export function BillingModal({
       period: "/mo",
       badge: "Scale + BYOS",
       features: [
-        "Unlimited Projects",
+        "5,000,000 events / month envelope",
+        "Up to 50 Projects & Workspaces",
         "5 Custom Domains with auto SSL",
         "50 GB R2 storage + BYOS (own R2 / S3)",
         "365-day analytics & telemetry history",
         "PagerDuty, Slack, Discord & Telegram routing",
         "Full white-label portal control",
+      ],
+    },
+    {
+      id: "business" as const,
+      name: "Business Enterprise",
+      price: "$199",
+      period: "/mo",
+      badge: "SSO / SCIM / Dedicated DB",
+      features: [
+        "25,000,000 events / month envelope",
+        "Up to 250 Projects & Workspaces",
+        "25 Custom Domains + 250 GB R2 + BYOS",
+        "SAML SSO, SCIM provisioning & 99.9% SLA",
+        "Dedicated Turso DB-per-tenant isolation",
+        "SIEM audit export (NDJSON / CEF / Vanta)",
       ],
     },
   ];
@@ -284,7 +302,7 @@ export function BillingModal({
           <BillingQuotaMeters isDemo={isDemo} />
 
           {/* Subscription Tiers */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {plans.map((p) => {
               const isCurrent = activeTier === p.id;
               return (
@@ -373,7 +391,7 @@ export function BillingModal({
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2.5">
               Modular Add-Ons (Stackable Anytime)
             </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-3">
                 <div>
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -421,6 +439,31 @@ export function BillingModal({
                     <Plus className="w-3.5 h-3.5 text-purple-400" />
                   )}
                   <span>+$3/mo</span>
+                </button>
+              </div>
+
+              <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-emerald-400" />
+                    Extra Event Envelope (+1M / mo)
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    +$10/mo per 1M monthly ingested events
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={checkoutItem !== null}
+                  onClick={() => startCheckout("extra_events")}
+                  className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition disabled:opacity-50"
+                >
+                  {checkoutItem === "extra_events" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  <span>+$10/mo</span>
                 </button>
               </div>
             </div>

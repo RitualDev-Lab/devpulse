@@ -11,7 +11,7 @@ export const users = sqliteTable("users", {
   name: text("name"),
   email: text("email"),
   avatarUrl: text("avatar_url"),
-  storageTier: text("storage_tier", { enum: ["free", "pro", "team", "enterprise", "byos"] }).default("free").notNull(),
+  storageTier: text("storage_tier", { enum: ["free", "pro", "team", "business", "enterprise", "byos"] }).default("free").notNull(),
   subdomain: text("subdomain").unique(), // Free *.<portal domain> subdomain handle
   customDomain: text("custom_domain").unique(), // Paid custom domain (e.g. stats.mytool.dev)
   customDomainVerified: integer("custom_domain_verified", { mode: "boolean" }).default(false).notNull(),
@@ -24,6 +24,7 @@ export const users = sqliteTable("users", {
   hidePoweredBy: integer("hide_powered_by", { mode: "boolean" }).default(false).notNull(),
   extraCustomDomains: integer("extra_custom_domains").default(0).notNull(),
   extraStorageGb: integer("extra_storage_gb").default(0).notNull(),
+  extraEventsMillions: integer("extra_events_millions").default(0).notNull(),
   dodoCustomerId: text("dodo_customer_id"),
   dodoSubscriptionId: text("dodo_subscription_id"),
   stripeCustomerId: text("stripe_customer_id"),
@@ -328,8 +329,8 @@ export const workspaces = sqliteTable("workspaces", {
   organizationId: text("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull(),
   name: text("name").notNull(),
   slug: text("slug").notNull(),
-  billingPlan: text("billing_plan", { enum: ["free", "pro", "team", "enterprise"] }).default("free").notNull(),
-  monthlyEventLimit: integer("monthly_event_limit").default(10000).notNull(),
+  billingPlan: text("billing_plan", { enum: ["free", "pro", "team", "business", "enterprise"] }).default("free").notNull(),
+  monthlyEventLimit: integer("monthly_event_limit").default(50000).notNull(),
   monthlyEventsUsed: integer("monthly_events_used").default(0).notNull(),
   memberLimit: integer("member_limit").default(3).notNull(),
   projectLimit: integer("project_limit").default(2).notNull(),

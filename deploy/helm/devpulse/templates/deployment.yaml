@@ -43,6 +43,8 @@ spec:
             {{- if .Values.database.clickhouse.enabled }}
             - name: CLICKHOUSE_URL
               value: {{ .Values.architecture.clickhouseUrl | quote }}
+            - name: CLICKHOUSE_DATABASE
+              value: {{ .Values.database.clickhouse.database | default "devpulse_telemetry" | quote }}
             {{- end }}
             - name: DEVPULSE_AUTH_MODE
               value: {{ .Values.auth.mode | quote }}
@@ -50,6 +52,8 @@ spec:
               value: {{ .Values.auth.oidcIssuerUrl | quote }}
             - name: OPENFGA_API_URL
               value: {{ .Values.auth.openfga.endpoint | quote }}
+            - name: OPENFGA_STORE_ID
+              value: {{ .Values.auth.openfga.storeId | default "devpulse-prod" | quote }}
             - name: TURSO_DATABASE_URL
               valueFrom:
                 secretKeyRef:

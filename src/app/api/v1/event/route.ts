@@ -6,9 +6,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { extractCountryCode } from "@/lib/crashes/impact";
 import { hashApiKey, verifyScopedTelemetryApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
-import { resolveProjectAccess } from "@/lib/security/rbac";
+import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
+import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
+import { getDbForOrganization } from "@/lib/db/tenant-router";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { isValidProjectR2ObjectKey } from "@/lib/security/ssrf";
+import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { apiError } from "@/lib/security/api-error";
 import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
 import { processCrashEvent } from "@/lib/ingest/processors";
@@ -53,7 +56,8 @@ export async function GET(req: NextRequest) {
     const sinceParam = req.nextUrl.searchParams.get("since")?.trim();
     const limit = Math.min(100, Math.max(1, Number(req.nextUrl.searchParams.get("limit") || 25)));
 
-    let targetProject: { id: string; name: string; slug: string } | null = null;
+    let targetProject: { id: string; name: string; slug: string; organizationId?: string | null } | null = null;
+    let canUnmaskPii = false;
 
     if (bearerKey) {
       const scoped = await verifyScopedTelemetryApiKey(bearerKey, "read");
@@ -82,7 +86,12 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "Missing project parameter" }, { status: 400 });
       }
       const [found] = await db
-        .select({ id: projects.id, name: projects.name, slug: projects.slug })
+        .select({
+          id: projects.id,
+          name: projects.name,
+          slug: projects.slug,
+          organizationId: projects.organizationId,
+        })
         .from(projects)
         .where(or(eq(projects.id, projectParam), eq(projects.slug, projectParam)))
         .limit(1);
@@ -94,8 +103,10 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       targetProject = found;
+      canUnmaskPii = hasFieldPermission(access.permissions, "pii:unmask");
     }
 
+    const { db: tenantDb } = await getDbForOrganization(targetProject.organizationId);
     const conditions = [eq(errorEvents.projectId, targetProject.id)];
     if (["unresolved", "resolved", "ignored", "pending_release"].includes(statusParam)) {
       conditions.push(eq(errorEvents.status, statusParam as "unresolved" | "resolved" | "ignored" | "pending_release"));
@@ -105,7 +116,7 @@ export async function GET(req: NextRequest) {
     }
 
     const [events, issues] = await Promise.all([
-      db
+      tenantDb
         .select({
           id: errorEvents.id,
           errorName: errorEvents.errorName,
@@ -126,7 +137,7 @@ export async function GET(req: NextRequest) {
         .where(and(...conditions))
         .orderBy(desc(errorEvents.createdAt))
         .limit(limit),
-      db
+      tenantDb
         .select()
         .from(crashIssues)
         .where(eq(crashIssues.projectId, targetProject.id))
@@ -135,10 +146,18 @@ export async function GET(req: NextRequest) {
         .catch(() => []),
     ]);
 
+    const visibleEvents = canUnmaskPii
+      ? events
+      : events.map((ev) => ({
+          ...ev,
+          message: scrubTelemetryText(ev.message),
+        }));
+
     return NextResponse.json({
       project: targetProject,
-      count: events.length,
-      events,
+      count: visibleEvents.length,
+      piiMasked: !canUnmaskPii,
+      events: visibleEvents,
       issues,
     });
   } catch (err: any) {
@@ -307,39 +326,23 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Enforce Workspace Monthly Event Cap atomically (awaited conditional increment prevents concurrency race)
-    if (project.workspaceId) {
-      const workspaceId = project.workspaceId;
-      const quotaRes = await reserveAtomicEventQuotaSlot(async () => {
-        const [incremented] = await db
-          .update(workspaces)
-          .set({ monthlyEventsUsed: sql`${workspaces.monthlyEventsUsed} + 1` })
-          .where(
-            and(
-              eq(workspaces.id, workspaceId),
-              lt(workspaces.monthlyEventsUsed, workspaces.monthlyEventLimit)
-            )
-          )
-          .returning({ id: workspaces.id });
-        return Boolean(incremented);
-      });
-
-      if (!quotaRes.allowed) {
-        const [ws] = await db
-          .select({ name: workspaces.name, monthlyEventLimit: workspaces.monthlyEventLimit })
-          .from(workspaces)
-          .where(eq(workspaces.id, workspaceId))
-          .limit(1);
-        if (ws) {
-          return eventJson(
-            {
-              error: `Workspace '${ws.name}' monthly event cap (${ws.monthlyEventLimit.toLocaleString()}) exceeded.`,
-              code: "WORKSPACE_EVENT_CAP_EXCEEDED",
-            },
-            429
-          );
-        }
-      }
+    // Enforce tiered monthly event envelope (50k Free, 1M Pro, 5M Team, 25M Business)
+    const quota = await enforceMonthlyEventQuota({
+      projectId: project.id,
+      userId: project.userId,
+      workspaceId: project.workspaceId,
+      units: 1,
+    });
+    if (!quota.allowed) {
+      return eventJson(
+        {
+          error: quota.error || "Monthly event quota exceeded.",
+          code: quota.code || "PLAN_EVENT_ENVELOPE_EXCEEDED",
+          limit: quota.limit,
+          used: quota.used,
+        },
+        429
+      );
     }
 
     const rawAttachment = body.attachmentKey || body.attachmentUrl || body.attachment_url;
