@@ -2,6 +2,8 @@
  * Bounded concurrency (p-limit equivalent) and HTTP 429 Retry-After helpers
  * keeping Cloudflare Workers outbound fetches safely within the 6-connection cap.
  */
+import { resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
+import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
 
 export const REGISTRY_SOCKET_CONCURRENCY = 4;
 export const SYNC_QUEUE_BATCH_SIZE = 5;
@@ -110,6 +112,8 @@ export async function fetchWithRetryAfter(
     ...fetchInit
   } = options;
 
+  const safeTarget = resolveAllowedRegistryUrl(url) || assertSafePublicHttpsUrl(url);
+
   let attempt = 0;
   while (true) {
     const signal =
@@ -118,7 +122,7 @@ export async function fetchWithRetryAfter(
         ? AbortSignal.timeout(timeoutMs)
         : undefined);
 
-    const res = await fetchImpl(url, {
+    const res = await fetchImpl(safeTarget, {
       ...fetchInit,
       ...(signal ? { signal } : {}),
     } as RequestInit);
