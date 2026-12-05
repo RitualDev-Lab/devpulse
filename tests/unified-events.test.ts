@@ -87,6 +87,18 @@ test("oversized properties and nested values are rejected", () => {
   assert.equal(validateUnifiedEvent({ kind: "custom", name: "x", properties: big }, { now: NOW }).ok, false);
 });
 
+test("sensitive property keys are redacted, other string values are scrubbed", () => {
+  const result = validateUnifiedEvent(
+    { kind: "custom", name: "x", properties: { token: "abc123", password: "hunter2", note: "ok" } },
+    { now: NOW }
+  );
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.event.properties.token, "[REDACTED]");
+  assert.equal(result.event.properties.password, "[REDACTED]");
+  assert.equal(result.event.properties.note, "ok");
+});
+
 test("batch validation keeps good items and reports bad ones by index", () => {
   const { accepted, rejected } = validateUnifiedBatch(
     [

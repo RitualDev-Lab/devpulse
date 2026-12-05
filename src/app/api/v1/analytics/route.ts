@@ -13,6 +13,8 @@ import { buildFunnelResults, parseFunnelSteps } from "@/lib/analytics/engagement
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
+import { validateUnifiedEvent } from "@/lib/events/contract";
+import { insertUnifiedEvents } from "@/lib/events/store";
 
 export const dynamic = "force-dynamic";
 
@@ -326,6 +328,34 @@ export async function POST(req: NextRequest) {
           },
         }),
     ]);
+
+    // Dual-write to the unified data plane. The legacy write above still feeds existing dashboards.
+    // The quota above already counted this beacon, so no second quota check here.
+    const unified = validateUnifiedEvent({
+      id: hitId,
+      kind: hasCustomMetric ? "custom" : "pageview",
+      name: finalEventName,
+      occurredAt: nowIso,
+      visitorId: visitorId ?? undefined,
+      path,
+      release: appVersion || undefined,
+      properties: {
+        referrer,
+        device,
+        browser,
+        sourceType,
+        ...(hasCustomMetric ? { value: rawMetricValue as number } : {}),
+      },
+    });
+    if (unified.ok) {
+      try {
+        await insertUnifiedEvents(client, project.id, [unified.event]);
+      } catch (err) {
+        console.error("unified_events dual-write failed", err);
+      }
+    } else {
+      console.warn("unified_events dual-write skipped", unified.error);
+    }
 
     if (hasCustomMetric) {
       const normalizedVitalMatch = rawMetricName.trim().toUpperCase().match(/^(?:WEB_VITAL_)?(LCP|INP|CLS|TTFB)$/);

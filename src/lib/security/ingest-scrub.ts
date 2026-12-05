@@ -57,7 +57,7 @@ export function scrubTelemetryText(input: string): string {
     .replace(EMAIL_RE, "[REDACTED_EMAIL]");
 }
 
-const SENSITIVE_KEY_RE =
+export const SENSITIVE_KEY_RE =
   /^(password|passwd|secret|token|authorization|auth|cookie|set-cookie|api_key|apikey|access_token|refresh_token|client_secret|private_key|ssn|credit_card|card_number)$/i;
 
 export function scrubTelemetryValue(value: unknown, depth = 0): unknown {

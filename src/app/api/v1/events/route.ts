@@ -8,6 +8,7 @@ import { extractOrCreateRequestId } from "@/lib/telemetry/otel";
 import { DEFAULT_MAX_EVENT_BYTES, readBoundedRequestText } from "@/lib/validation/event-ingest";
 import { MAX_BATCH_EVENTS, validateUnifiedBatch } from "@/lib/events/contract";
 import { insertUnifiedEvents } from "@/lib/events/store";
+import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,25 @@ export async function POST(req: NextRequest) {
 
   const { accepted, rejected } = validateUnifiedBatch(items);
   if (accepted.length > 0) {
+    const quota = await enforceMonthlyEventQuota({
+      projectId: scoped.project.id,
+      userId: scoped.project.userId,
+      workspaceId: scoped.project.workspaceId,
+      units: accepted.length,
+    });
+    if (!quota.allowed) {
+      return corsJsonResponse(
+        {
+          error: quota.error || "Monthly event envelope exceeded",
+          code: quota.code || "PLAN_EVENT_ENVELOPE_EXCEEDED",
+          limit: quota.limit,
+          used: quota.used,
+        },
+        429,
+        { ...headers, ...rlHeaders }
+      );
+    }
+
     await ensurePhase4Schema();
     await insertUnifiedEvents(client, scoped.project.id, accepted);
   }

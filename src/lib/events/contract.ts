@@ -9,7 +9,7 @@
  * - Paths are reduced to their pathname; query strings and fragments (which often carry tokens) are dropped.
  * - Free text is passed through the telemetry scrubber before it is stored.
  */
-import { scrubTelemetryText } from "../security/ingest-scrub";
+import { SENSITIVE_KEY_RE, scrubTelemetryText } from "../security/ingest-scrub";
 
 export const UNIFIED_EVENT_KINDS = ["error", "pageview", "download", "revenue", "custom"] as const;
 export type UnifiedEventKind = (typeof UNIFIED_EVENT_KINDS)[number];
@@ -124,6 +124,10 @@ function normalizeProperties(
   const out: Record<string, string | number | boolean> = {};
   for (const [key, raw] of entries) {
     if (!PROPERTY_KEY_RE.test(key)) return { ok: false, error: `property key "${key}" has an invalid format` };
+    if (SENSITIVE_KEY_RE.test(key)) {
+      out[key] = "[REDACTED]";
+      continue;
+    }
     if (typeof raw === "string") {
       if (raw.length > MAX_PROPERTY_STRING_LENGTH) {
         return { ok: false, error: `property "${key}" exceeds ${MAX_PROPERTY_STRING_LENGTH} characters` };
