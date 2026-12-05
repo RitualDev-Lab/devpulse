@@ -30,6 +30,7 @@ import {
   PRESET_THEMES,
 } from "@/lib/layout/css-scoper";
 import { QuickConnectPanel } from "../QuickConnectPanel";
+import { DevpulseManifestGenerator } from "../DevpulseManifestGenerator";
 import { AlertSettingsModal } from "../AlertSettingsModal";
 import { SecurityModal } from "../SecurityModal";
 import { DomainSettingsModal } from "../DomainSettingsModal";
@@ -241,6 +242,14 @@ export function SettingsFullView({ workspace }: { workspace: LoadedWorkspaceRead
 
         {activeTab === "quick_connect" && (
           <div className="space-y-5">
+            <DevpulseManifestGenerator
+              defaultService={project.name}
+              defaultOwner={
+                (typeof workspace.user?.email === "string" && workspace.user.email) ||
+                project.githubRepo?.split("/")[0] ||
+                ""
+              }
+            />
             <QuickConnectPanel
               projectId={project.id}
               projectSlug={project.slug}
