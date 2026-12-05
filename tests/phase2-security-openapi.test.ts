@@ -168,7 +168,7 @@ test("Turnstile verification binds remoteip and strict mode rejects missing IP",
   assert.equal(missingIp.ok, false);
 });
 
-test("scrubTelemetryText redacts PEM keys, URL credentials, and DevPulse scoped keys", () => {
+test("scrubTelemetryText redacts PEM keys, URL credentials, and DevPulse scoped keys in linear time", () => {
   const sample =
     "https://admin:s3cretPass@db.internal/x Bearer dp_live_abc123456789 dp_rw_xyz123456789 -----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----";
   const cleaned = scrubTelemetryText(sample);
@@ -176,6 +176,12 @@ test("scrubTelemetryText redacts PEM keys, URL credentials, and DevPulse scoped 
   assert.equal(cleaned.includes("dp_live_abc123456789"), false);
   assert.equal(cleaned.includes("dp_rw_xyz123456789"), false);
   assert.equal(cleaned.includes("MIIE"), false);
+
+  const adversarialPem = "-----BEGIN PRIVATE KEY-----".repeat(5000);
+  const start = Date.now();
+  const res = scrubTelemetryText(adversarialPem);
+  assert.equal(res, adversarialPem);
+  assert.ok(Date.now() - start < 200);
 });
 
 test("generated OpenAPI 3.1.0 contract matches public/openapi.json with all routes & securitySchemes", () => {

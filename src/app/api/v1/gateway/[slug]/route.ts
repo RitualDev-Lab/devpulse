@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { pageviews, projects } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { buildVisitorId } from "@/lib/analytics/visitor";
+import { buildFallbackDemoProject, DEMO_PROJECT_SLUG, isPublicDemoProject } from "@/lib/security/demo-project";
 import { resolveSafeGatewayTargetUrl } from "@/lib/security/gateway-target";
 import {
   corsJsonResponse,
@@ -29,11 +30,54 @@ export async function GET(
   const version = (req.nextUrl.searchParams.get("ver") || "latest").slice(0, 48);
   const format = (req.nextUrl.searchParams.get("format") || "redirect").toLowerCase();
 
-  const [project] = await db
-    .select()
-    .from(projects)
-    .where(eq(projects.slug, slug))
-    .limit(1);
+  let project:
+    | {
+        id: string;
+        slug: string;
+        npmPackage: string | null;
+        pypiPackage: string | null;
+        rustCrate: string | null;
+        goModule: string | null;
+        dockerImage: string | null;
+        githubRepo: string | null;
+      }
+    | undefined;
+  let isFallbackDemo = false;
+
+  try {
+    const [row] = await db
+      .select({
+        id: projects.id,
+        slug: projects.slug,
+        npmPackage: projects.npmPackage,
+        pypiPackage: projects.pypiPackage,
+        rustCrate: projects.rustCrate,
+        goModule: projects.goModule,
+        dockerImage: projects.dockerImage,
+        githubRepo: projects.githubRepo,
+      })
+      .from(projects)
+      .where(eq(projects.slug, slug))
+      .limit(1);
+    project = row;
+  } catch (err) {
+    console.error("Gateway project lookup error:", err);
+  }
+
+  if (!project && (slug === DEMO_PROJECT_SLUG || slug === "demo") && isPublicDemoProject("demo")) {
+    const fallback = buildFallbackDemoProject();
+    project = {
+      id: fallback.id,
+      slug: fallback.slug,
+      npmPackage: fallback.npmPackage,
+      pypiPackage: fallback.pypiPackage,
+      rustCrate: fallback.rustCrate,
+      goModule: fallback.goModule,
+      dockerImage: fallback.dockerImage,
+      githubRepo: fallback.githubRepo,
+    };
+    isFallbackDemo = true;
+  }
 
   if (!project) {
     return corsJsonResponse({ error: "Project gateway slug not found" }, 404);
@@ -63,23 +107,25 @@ export async function GET(
     : "CLI/CI";
 
   // Non-blocking insert of strictly anonymized gateway adoption event (zero raw IP persisted)
-  try {
-    await db.insert(pageviews).values({
-      id: `gw_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`,
-      projectId: project.id,
-      path: `/gateway/${slug}/${target}@${version}`,
-      referrer: "scarf-zero-pii-gateway",
-      country: country.slice(0, 12),
-      device: "cli",
-      browser: "gateway",
-      sourceType: "cli",
-      eventName: "gateway_adoption",
-      os,
-      appVersion: version,
-      visitorId: anonVisitorId,
-    });
-  } catch {
-    // Redirect must remain available even if telemetry write hits quota
+  if (!isFallbackDemo) {
+    try {
+      await db.insert(pageviews).values({
+        id: `gw_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`,
+        projectId: project.id,
+        path: `/gateway/${slug}/${target}@${version}`,
+        referrer: "scarf-zero-pii-gateway",
+        country: country.slice(0, 12),
+        device: "cli",
+        browser: "gateway",
+        sourceType: "cli",
+        eventName: "gateway_adoption",
+        os,
+        appVersion: version,
+        visitorId: anonVisitorId,
+      });
+    } catch {
+      // Redirect must remain available even if telemetry write hits quota
+    }
   }
 
   if (format === "json") {
