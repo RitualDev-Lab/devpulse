@@ -68,6 +68,23 @@ export interface UnifiedSummary {
 
 const SUMMARY_TOP_LIMIT = 10;
 
+/** True when the unified table has not been created yet (no ingest has run on this database). */
+export function isMissingUnifiedEventsTable(error: unknown): boolean {
+  return error instanceof Error && /no such table: unified_events/.test(error.message);
+}
+
+export function emptyUnifiedSummary(sinceIso: string): UnifiedSummary {
+  return {
+    windowStart: sinceIso,
+    pageviews: 0,
+    uniqueVisitors: 0,
+    topPaths: [],
+    topCustomEvents: [],
+    daily: [],
+    countsByKind: Object.fromEntries(UNIFIED_EVENT_KINDS.map((kind) => [kind, 0])) as Record<UnifiedEventKind, number>,
+  };
+}
+
 /**
  * Read-side summary of the unified data plane since `sinceIso`. Pageview metrics are
  * computed from `kind = 'pageview'` rows only; custom event names are listed separately.

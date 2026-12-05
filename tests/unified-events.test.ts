@@ -180,3 +180,19 @@ test("summary counts pageviews and visitors in the window, scoped per project", 
   assert.equal(summary.countsByKind.error, 1);
   client.close();
 });
+
+test("summary on a database without the unified table is empty, not an error", async () => {
+  const { loadUnifiedSummary, isMissingUnifiedEventsTable, emptyUnifiedSummary } = await import(
+    "../src/lib/events/store"
+  );
+  const bare = createClient({ url: ":memory:" });
+  const since = "2025-05-01T00:00:00.000Z";
+  await assert.rejects(loadUnifiedSummary(bare, "proj_x", since), (error: unknown) =>
+    isMissingUnifiedEventsTable(error)
+  );
+  const empty = emptyUnifiedSummary(since);
+  assert.equal(empty.pageviews, 0);
+  assert.equal(empty.windowStart, since);
+  assert.deepEqual(Object.keys(empty.countsByKind).sort(), ["custom", "download", "error", "pageview", "revenue"]);
+  assert.equal(isMissingUnifiedEventsTable(new Error("SQLITE_ERROR: disk I/O")), false);
+});

@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { client } from "@/db";
-import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { verifyScopedTelemetryApiKey } from "@/lib/security/api-keys";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
-import { loadUnifiedSummary } from "@/lib/events/store";
+import {
+  emptyUnifiedSummary,
+  isMissingUnifiedEventsTable,
+  loadUnifiedSummary,
+  type UnifiedSummary,
+} from "@/lib/events/store";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +25,6 @@ export async function OPTIONS() {
  */
 export async function GET(req: NextRequest) {
   try {
-    await ensurePhase4Schema();
     const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     const rl = await checkRateLimit({
       key: `events-summary:${token ? "key" : getClientIp(req.headers)}`,
@@ -56,7 +59,14 @@ export async function GET(req: NextRequest) {
     const days = Math.floor(daysRaw);
     const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
 
-    const summary = await loadUnifiedSummary(client, projectId, sinceIso);
+    // Read-only: schema setup stays on the write path (POST /api/v1/events) so read-scoped keys never run DDL.
+    let summary: UnifiedSummary;
+    try {
+      summary = await loadUnifiedSummary(client, projectId, sinceIso);
+    } catch (error) {
+      if (!isMissingUnifiedEventsTable(error)) throw error;
+      summary = emptyUnifiedSummary(sinceIso);
+    }
     return NextResponse.json({ projectId, days, ...summary });
   } catch (error) {
     console.error("[events/summary] failed", error);
