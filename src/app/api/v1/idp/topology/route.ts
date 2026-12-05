@@ -8,28 +8,9 @@ import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { getDbForOrganization } from "@/lib/db/tenant-router";
 import { decryptSecret } from "@/lib/security/crypto";
 import { buildServiceTopologySnapshot } from "@/lib/idp/topology";
+import { fetchRepoFileText } from "@/lib/idp/repo-file";
 
 export const dynamic = "force-dynamic";
-
-async function fetchRepoFileText(
-  repoSlug: string,
-  filePath: string,
-  token?: string | null
-): Promise<string | null> {
-  if (!repoSlug.includes("/")) return null;
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github.raw+json",
-    "User-Agent": "DevPulse-IDP-Indexer",
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(
-    `https://api.github.com/repos/${repoSlug}/contents/${filePath.replace(/^\/+/, "")}`,
-    { headers, signal: AbortSignal.timeout(4000) }
-  ).catch(() => null);
-  if (!res || !res.ok) return null;
-  return await res.text().catch(() => null);
-}
 
 /**
  * GET /api/v1/idp/topology?projectId=...&demo=1

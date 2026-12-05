@@ -59,16 +59,13 @@ ecosystems:
 
   const gold = evaluateIdpScorecard({
     manifest,
-    openSsfScore: 8.2,
     criticalCves: 0,
     crashFreeRate: 99.8,
-    hasSlsaProvenance: true,
   });
   assert.equal(gold.grade, "Gold");
 
   const rateLimited = evaluateIdpScorecard({
     manifest,
-    openSsfScore: 0,
     upstreamRateLimited: true,
     lastKnownGrade: "Gold",
   });
