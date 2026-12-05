@@ -17,17 +17,86 @@ export async function pruneExpiredRateLimits(): Promise<number> {
   }
 }
 
+const DEFAULT_DO_RATE_LIMIT_SHARDS = 8;
+
+const SHARDED_HOT_KEY_PREFIXES = [
+  "event:",
+  "loki:",
+  "otlp:",
+  "analytics:",
+  "sentry_env:",
+  "unified:",
+];
+
+function fnv1aHash32(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Computes a sharded Durable Object key and per-shard limit to avoid single-DO 1,000 RPS contention
+ * on high-throughput ingest buckets, while keeping `shards: 1` for strict global quotas.
+ */
+export function resolveShardedRateLimitKey(opts: {
+  key: string;
+  limit: number;
+  shards?: number;
+  shardSeed?: string;
+}): {
+  shardKey: string;
+  shardLimit: number;
+  shardCount: number;
+  shardIndex: number;
+} {
+  const autoShards = SHARDED_HOT_KEY_PREFIXES.some((p) => opts.key.startsWith(p))
+    ? DEFAULT_DO_RATE_LIMIT_SHARDS
+    : 1;
+  const shardCount = Math.max(1, Math.min(64, Math.floor(opts.shards ?? autoShards)));
+  if (shardCount === 1) {
+    return {
+      shardKey: opts.key,
+      shardLimit: Math.max(1, opts.limit),
+      shardCount: 1,
+      shardIndex: 0,
+    };
+  }
+
+  let shardIndex: number;
+  if (opts.shardSeed && opts.shardSeed.trim()) {
+    shardIndex = fnv1aHash32(`${opts.key}:${opts.shardSeed.trim()}`) % shardCount;
+  } else if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    shardIndex = buf[0] % shardCount;
+  } else {
+    shardIndex = 0;
+  }
+
+  return {
+    shardKey: `${opts.key}#s${shardIndex}`,
+    shardLimit: Math.max(1, Math.ceil(opts.limit / shardCount)),
+    shardCount,
+    shardIndex,
+  };
+}
+
 /**
  * Fixed-window rate limiter.
  * Priority on Cloudflare Workers:
  *   1. Native Cloudflare Rate Limiting binding (`CF_INGEST_RATE_LIMIT`) when bound (zero latency).
- *   2. `DEVPULSE_RATE_LIMITER` Durable Object per-key counter (zero Turso DB hits).
+ *   2. Sharded `DEVPULSE_RATE_LIMITER` Durable Object counters (eliminates single-DO 1,000 RPS bottleneck).
  *   3. Turso `rate_limit_counters` SQL fallback for Node/Docker/local dev (fail-closed).
  */
 export async function checkRateLimit(opts: {
   key: string;
   limit: number;
   windowSeconds: number;
+  shards?: number;
+  shardSeed?: string;
 }): Promise<RateLimitResult> {
   const nowSec = Math.floor(Date.now() / 1000);
   const windowBucket = Math.floor(nowSec / opts.windowSeconds);
@@ -54,23 +123,28 @@ export async function checkRateLimit(opts: {
     }
   }
 
-  // 2. Durable Object atomic window counter (eliminates Turso writes on hot ingest paths)
+  // 2. Sharded Durable Object atomic window counter (eliminates Turso writes & 1k RPS DO cap)
   if (cfEnv?.DEVPULSE_RATE_LIMITER) {
     try {
-      const id = cfEnv.DEVPULSE_RATE_LIMITER.idFromName(opts.key);
+      const sharded = resolveShardedRateLimitKey(opts);
+      const id = cfEnv.DEVPULSE_RATE_LIMITER.idFromName(sharded.shardKey);
       const stub = cfEnv.DEVPULSE_RATE_LIMITER.get(id);
       const doRes = await stub.fetch("https://rate-limiter.internal/check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          key: opts.key,
-          limit: opts.limit,
+          key: sharded.shardKey,
+          limit: sharded.shardLimit,
           windowSeconds: opts.windowSeconds,
         }),
       });
       if (doRes.ok) {
         const data = (await doRes.json()) as RateLimitResult;
-        return data;
+        return {
+          ...data,
+          limit: opts.limit,
+          remaining: data.remaining * sharded.shardCount,
+        };
       }
     } catch (err) {
       // Fail closed if DO limiter errors unexpectedly
@@ -152,7 +226,8 @@ export function getClientIp(headers: Headers): string {
  */
 export async function verifyTurnstileToken(
   token: string | null | undefined,
-  remoteIp?: string | null
+  remoteIp?: string | null,
+  options?: { requireRemoteIp?: boolean }
 ): Promise<{ ok: boolean; error?: string }> {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) {
@@ -168,13 +243,22 @@ export async function verifyTurnstileToken(
     };
   }
 
+  const normalizedIp = typeof remoteIp === "string" ? remoteIp.trim() : "";
+  const hasValidIp = Boolean(normalizedIp && normalizedIp !== "unknown" && normalizedIp !== "0.0.0.0");
+  if (options?.requireRemoteIp && !hasValidIp) {
+    return {
+      ok: false,
+      error: "Client IP binding is required for Turnstile verification.",
+    };
+  }
+
   try {
     const formData = new URLSearchParams({
       secret,
       response: token.trim(),
     });
-    if (remoteIp && remoteIp !== "unknown") {
-      formData.set("remoteip", remoteIp);
+    if (hasValidIp) {
+      formData.set("remoteip", normalizedIp);
     }
 
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {

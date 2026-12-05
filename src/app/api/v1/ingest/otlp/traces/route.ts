@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
-import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
@@ -46,6 +46,8 @@ export async function POST(req: NextRequest) {
       key: `otlp:${keyHashPrefix}`,
       limit: 600,
       windowSeconds: 60,
+      shards: 8,
+      shardSeed: getClientIp(req.headers),
     });
     const rlHeaders = buildRateLimitHeaders(rl);
     if (!rl.allowed) {

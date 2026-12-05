@@ -22,6 +22,8 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Verify OpenAPI 3.1 Contract Sync
+        run: npm run openapi:check
       - name: Test
         run: npm test
       - name: SDKs, CLI & <2KB RUM Budget

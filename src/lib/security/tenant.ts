@@ -5,6 +5,7 @@ import { projects } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
+import { canKeySatisfyCapability } from "@/lib/security/key-scopes";
 import { resolveProjectAccess, type OrgRole } from "@/lib/security/rbac";
 import { assertRecordOwnedByTenant, TenantIsolationError } from "@/lib/security/tenant-core";
 
@@ -105,6 +106,18 @@ export async function resolveTenantContext(
       return {
         ok: false,
         response: NextResponse.json({ error: "Invalid telemetry API key" }, { status: 401 }),
+      };
+    }
+    if (!canKeySatisfyCapability(verified.scope, requireWrite ? "ingest" : "read")) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            error: "Forbidden: write-only ingestion keys cannot read workspace telemetry endpoints",
+            code: "WRITE_ONLY_KEY_FORBIDDEN",
+          },
+          { status: 403 }
+        ),
       };
     }
     if (projectId && projectId !== verified.id && projectId !== verified.slug) {

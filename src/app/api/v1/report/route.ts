@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/db";
 import { projects, errorEvents } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { checkRateLimit, getClientIp, verifyTurnstileToken } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit, getClientIp, verifyTurnstileToken } from "@/lib/security/rate-limit";
 import { checkAndReserveStorageQuota, confirmPendingUpload } from "@/lib/storage/quota";
 import { putR2Object } from "@/lib/storage/r2";
 import { dispatchCrashAlerts, resolveDecryptedWebhookConfig } from "@/lib/alerts/webhook";
@@ -64,8 +64,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify Cloudflare Turnstile bot challenge
-    const turnstileCheck = await verifyTurnstileToken(turnstileToken, ip);
+    // Verify Cloudflare Turnstile bot challenge (bound to client remoteip)
+    const turnstileCheck = await verifyTurnstileToken(turnstileToken, ip, {
+      requireRemoteIp: process.env.TURNSTILE_REQUIRE_REMOTE_IP === "true",
+    });
     if (!turnstileCheck.ok) {
       return corsJsonResponse(
         { error: turnstileCheck.error || "Bot verification failed.", code: "TURNSTILE_FAILED" },
@@ -83,10 +85,33 @@ export async function POST(req: NextRequest) {
       return corsJsonResponse({ error: "Project not found." }, 404);
     }
 
+    // Per-slug daily quota prevents rotated-IP floods against a single project's R2/Turso quota
+    const dailySlugLimit = Math.max(
+      10,
+      Number(process.env.DEVPULSE_REPORT_DAILY_QUOTA || 250) || 250
+    );
+    const dailyRl = await checkRateLimit({
+      key: `report_daily:${project.slug.toLowerCase()}`,
+      limit: dailySlugLimit,
+      windowSeconds: 86400,
+      shards: 1,
+    });
+    if (!dailyRl.allowed) {
+      return corsJsonResponse(
+        {
+          error: "Daily public bug-report quota reached for this project slug.",
+          code: "SLUG_DAILY_QUOTA_EXCEEDED",
+          retryAfterSeconds: dailyRl.retryAfterSeconds,
+        },
+        429,
+        buildRateLimitHeaders(dailyRl, { includeRetryAfter: true })
+      );
+    }
+
     const eventId = `err_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const safeErrorName = String(errorName || "UserReportedBug").slice(0, 255);
+    const safeErrorName = scrubTelemetryText(String(errorName || "UserReportedBug")).slice(0, 255);
     const safeMessage = scrubTelemetryText(String(message)).slice(0, 2000);
-    const rawStack = stackTrace ? String(stackTrace) : "";
+    const rawStack = stackTrace ? scrubTelemetryText(String(stackTrace)) : "";
     const payloadBytes = rawStack ? new TextEncoder().encode(rawStack).byteLength : 0;
 
     let storedInlinePreview: string | null = rawStack

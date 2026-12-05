@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { errorEvents, workspaces } from "@/db/schema";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { verifyTelemetryApiKey, hashApiKey } from "@/lib/security/api-keys";
-import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 import { getMaxEventBytes, readBoundedRequestText, reserveAtomicEventQuotaSlot } from "@/lib/validation/event-ingest";
 import { extractSentryKeyFromHeaders, parseSentryEnvelope } from "@/lib/telemetry/sentry-envelope";
@@ -32,6 +32,8 @@ export async function POST(
     key: `sentry_env:${keyHashPrefix}`,
     limit: 500,
     windowSeconds: 60,
+    shards: 8,
+    shardSeed: getClientIp(req.headers),
   });
   const rlHeaders = buildRateLimitHeaders(rl);
   if (!rl.allowed) {

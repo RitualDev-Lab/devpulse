@@ -4,8 +4,8 @@ import { crashIssues, errorEvents, projects, workspaces } from "@/db/schema";
 import { eq, and, desc, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { extractCountryCode } from "@/lib/crashes/impact";
-import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
-import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
+import { hashApiKey, verifyScopedTelemetryApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { isValidProjectR2ObjectKey } from "@/lib/security/ssrf";
@@ -51,17 +51,20 @@ export async function GET(req: NextRequest) {
     let targetProject: { id: string; name: string; slug: string } | null = null;
 
     if (bearerKey) {
-      const verified = await verifyTelemetryApiKey(bearerKey);
-      if (!verified) {
-        return NextResponse.json({ error: "Invalid or revoked telemetry API key" }, { status: 403 });
+      const scoped = await verifyScopedTelemetryApiKey(bearerKey, "read");
+      if (!scoped.ok) {
+        return NextResponse.json(
+          { error: scoped.reason, code: scoped.code },
+          { status: scoped.status }
+        );
       }
-      if (projectParam && verified.id !== projectParam && verified.slug !== projectParam) {
+      if (projectParam && scoped.project.id !== projectParam && scoped.project.slug !== projectParam) {
         return NextResponse.json(
           { error: "Forbidden: API key does not match requested project" },
           { status: 403 }
         );
       }
-      targetProject = { id: verified.id, name: verified.name, slug: verified.slug };
+      targetProject = { id: scoped.project.id, name: scoped.project.name, slug: scoped.project.slug };
     } else {
       const user = await getCurrentUser();
       if (!user) {
@@ -156,7 +159,9 @@ export async function POST(req: NextRequest) {
     const authHeader = req.headers.get("authorization");
     const headerApiKey = authHeader?.replace(/^Bearer\s+/i, "").trim() || "";
 
-    // Enforce API-key rate limit BEFORE reading/parsing JSON when Authorization header is provided
+    const clientIp = getClientIp(req.headers);
+
+    // Enforce sharded API-key rate limit BEFORE reading/parsing JSON when Authorization header is provided
     let headerRl: Awaited<ReturnType<typeof checkRateLimit>> | null = null;
     if (headerApiKey) {
       const keyHashPrefix = (await hashApiKey(headerApiKey)).slice(0, 16);
@@ -164,6 +169,8 @@ export async function POST(req: NextRequest) {
         key: `event:${keyHashPrefix}`,
         limit: 500,
         windowSeconds: 60,
+        shards: 8,
+        shardSeed: clientIp,
       });
       if (!headerRl.allowed) {
         return eventJson(
@@ -215,6 +222,8 @@ export async function POST(req: NextRequest) {
         key: `event:${keyHashPrefix}`,
         limit: 500,
         windowSeconds: 60,
+        shards: 8,
+        shardSeed: clientIp,
       });
 
       if (!rl.allowed) {

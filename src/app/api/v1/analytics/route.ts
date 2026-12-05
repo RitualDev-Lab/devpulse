@@ -4,7 +4,7 @@ import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { projects, pageviews, dailyMetrics, metricsHourly } from "@/db/schema";
 import { eq, or, sql } from "drizzle-orm";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
-import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { verifyScopedTelemetryApiKey } from "@/lib/security/api-keys";
 import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
 import { buildVisitorId } from "@/lib/analytics/visitor";
 import { getCurrentUser } from "@/lib/auth";
@@ -49,9 +49,11 @@ export async function GET(req: NextRequest) {
     const apiKey = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
     let projectId = req.nextUrl.searchParams.get("projectId")?.trim() || "";
     if (apiKey) {
-      const verified = await verifyTelemetryApiKey(apiKey);
-      if (!verified) return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
-      projectId = verified.id;
+      const scoped = await verifyScopedTelemetryApiKey(apiKey, "read");
+      if (!scoped.ok) {
+        return NextResponse.json({ error: scoped.reason, code: scoped.code }, { status: scoped.status });
+      }
+      projectId = scoped.project.id;
     } else {
       if (!projectId) return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
       const user = await getCurrentUser();
@@ -156,11 +158,13 @@ export async function POST(req: NextRequest) {
     const ip = getClientIp(req.headers);
     const userAgent = req.headers.get("user-agent") || "";
 
-    // 1. Per-IP Rate Limit (120 beacons/min) to stop spam/flood abuse
+    // 1. Per-IP sharded Rate Limit (120 beacons/min) to stop spam/flood abuse without 1k RPS DO cap
     const rl = await checkRateLimit({
       key: `analytics:${ip}`,
       limit: 120,
       windowSeconds: 60,
+      shards: 8,
+      shardSeed: ip,
     });
     if (!rl.allowed) {
       return corsJsonResponse(

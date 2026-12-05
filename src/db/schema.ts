@@ -343,6 +343,9 @@ export const telemetryKeys = sqliteTable("telemetry_keys", {
   name: text("name").default("Default Key").notNull(),
   keyPrefix: text("key_prefix").notNull(),
   keyHash: text("key_hash").notNull().unique(),
+  scope: text("scope", { enum: ["ingest_only", "read_write", "defense_write", "admin"] })
+    .default("ingest_only")
+    .notNull(),
   status: text("status", { enum: ["active", "revoked"] }).default("active").notNull(),
   createdByUserId: text("created_by_user_id"),
   lastUsedAt: text("last_used_at"),

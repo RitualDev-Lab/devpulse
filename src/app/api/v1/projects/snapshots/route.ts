@@ -10,7 +10,7 @@ import {
   refreshProjectSnapshots,
 } from "@/lib/dashboard/snapshots";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
-import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { verifyScopedTelemetryApiKey } from "@/lib/security/api-keys";
 import { apiError } from "@/lib/security/api-error";
 
 export const dynamic = "force-dynamic";
@@ -30,11 +30,13 @@ export async function GET(req: NextRequest) {
 
     const bearerKey = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
     if (bearerKey) {
-      const verified = await verifyTelemetryApiKey(bearerKey);
-      if (!verified) return NextResponse.json({ error: "Invalid telemetry API key" }, { status: 401 });
-      const [row] = await db.select().from(projects).where(eq(projects.id, verified.id)).limit(1);
+      const scoped = await verifyScopedTelemetryApiKey(bearerKey, "read");
+      if (!scoped.ok) {
+        return NextResponse.json({ error: scoped.reason, code: scoped.code }, { status: scoped.status });
+      }
+      const [row] = await db.select().from(projects).where(eq(projects.id, scoped.project.id)).limit(1);
       projectRow = row;
-      projectId = verified.id;
+      projectId = scoped.project.id;
     } else if (!projectId) {
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
     } else if (isPublicDemoProject(projectId)) {

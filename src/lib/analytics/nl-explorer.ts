@@ -1,8 +1,10 @@
 /**
- * Safe Natural-Language to Read-Only SQL Compiler & Guardrails
+ * Safe Natural-Language to Read-Only SQL Compiler & AST Guardrails.
  * Translates natural analytical prompts into project-scoped parameterized SELECT SQL
- * and strictly blocks mutating, tautological, or cross-tenant SQL injection attempts.
+ * and enforces structural AST validation via `node-sql-parser` (SQLite dialect).
  */
+
+import { Parser } from "node-sql-parser/build/sqlite";
 
 export interface CompiledNlQuery {
   intentLabel: string;
@@ -13,6 +15,21 @@ export interface CompiledNlQuery {
   description: string;
 }
 
+export interface ValidateSqlOptions {
+  expectedProjectId?: string;
+  maxLimit?: number;
+}
+
+export interface ValidateSqlResult {
+  valid: boolean;
+  reason?: string;
+  limit?: number;
+  table?: string;
+}
+
+export const DEFAULT_EXPLORE_MAX_LIMIT = 50;
+export const DEFAULT_EXPLORE_TIMEOUT_MS = 2500;
+
 const ALLOWED_TELEMETRY_TABLES = new Set([
   "error_events",
   "mcp_tool_calls",
@@ -21,17 +38,224 @@ const ALLOWED_TELEMETRY_TABLES = new Set([
   "pageviews",
 ]);
 
-const FORBIDDEN_SQL_RE =
-  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|EXEC|EXECUTE|GRANT|REVOKE|MERGE|UNION|INTERSECT|EXCEPT|JOIN)\b/i;
+const FORBIDDEN_FUNCTIONS = new Set([
+  "load_extension",
+  "randomblob",
+  "zeroblob",
+  "sqlite_version",
+  "sqlite_source_id",
+  "sqlite_compileoption_get",
+  "sqlite_compileoption_used",
+  "fts5",
+]);
 
-function stripSingleQuotedLiterals(sql: string): string {
-  return sql.replace(/'(?:''|[^'])*'/g, "''");
+const sqliteParser = new Parser();
+
+interface AstNode {
+  type?: string;
+  with?: unknown;
+  distinct?: unknown;
+  into?: unknown;
+  for_update?: unknown;
+  _next?: unknown;
+  set_op?: unknown;
+  from?: Array<{
+    db?: string | null;
+    table?: string | null;
+    as?: string | null;
+    join?: string | null;
+    expr?: unknown;
+  }> | null;
+  columns?: unknown;
+  where?: AstNode | null;
+  groupby?: unknown;
+  having?: AstNode | null;
+  orderby?: unknown;
+  limit?: {
+    seperator?: string;
+    value?: Array<{ type?: string; value?: unknown }>;
+  } | null;
+  operator?: string;
+  left?: AstNode;
+  right?: AstNode;
+  name?: string | { name?: Array<{ value?: string }> };
+  args?: { value?: AstNode[]; expr?: AstNode } | AstNode[];
+  column?: string | { expr?: { value?: string } };
+  table?: string | null;
+  value?: unknown;
+  ast?: unknown;
+  expr?: AstNode;
 }
 
-export function validateReadOnlySelectSql(sql: string): { valid: boolean; reason?: string } {
+function getColumnName(node: AstNode | undefined): string | null {
+  if (!node || node.type !== "column_ref") return null;
+  if (typeof node.column === "string") return node.column.toLowerCase();
+  const exprVal = node.column?.expr?.value;
+  return typeof exprVal === "string" ? exprVal.toLowerCase() : null;
+}
+
+function isStaticProjectScopeValue(
+  node: AstNode | undefined,
+  expectedProjectId?: string
+): boolean {
+  if (!node) return false;
+  if (node.type === "origin" && node.value === "?") {
+    return true;
+  }
+  if (node.type === "single_quote_string" && typeof node.value === "string") {
+    if (!node.value.trim()) return false;
+    return expectedProjectId ? node.value === expectedProjectId : true;
+  }
+  return false;
+}
+
+function isTautologyBinary(node: AstNode): boolean {
+  if (!node.left || !node.right) return false;
+  if (node.left.type === "number" && node.right.type === "number") {
+    return true;
+  }
+  if (
+    node.left.type === "single_quote_string" &&
+    node.right.type === "single_quote_string" &&
+    node.left.value === node.right.value
+  ) {
+    return true;
+  }
+  const lCol = getColumnName(node.left);
+  const rCol = getColumnName(node.right);
+  return Boolean(lCol && rCol && lCol === rCol);
+}
+
+/** Recursively inspects SQLite AST expressions for subqueries, OR bypasses, dangerous calls, and tautologies. */
+function inspectExpressionAst(node: unknown, depth = 0): string | null {
+  if (!node || typeof node !== "object") return null;
+  if (depth > 25) return "SQL expression exceeds maximum AST depth";
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const err = inspectExpressionAst(item, depth + 1);
+      if (err) return err;
+    }
+    return null;
+  }
+
+  const ast = node as AstNode;
+  if (ast.type === "select" || ast.ast) {
+    return "Subqueries are not allowed in read-only explorer queries";
+  }
+  if (ast.type === "binary_expr") {
+    const op = String(ast.operator || "").toUpperCase();
+    if (op === "OR" || op === "||") {
+      return "Boolean OR predicates are not allowed in scoped explorer queries";
+    }
+    if (op === "=" && isTautologyBinary(ast)) {
+      return "Constant or self-referential tautologies are rejected";
+    }
+  }
+  if (ast.type === "function" || ast.type === "aggr_func") {
+    const fnNameRaw =
+      typeof ast.name === "string"
+        ? ast.name
+        : ast.name?.name?.[0]?.value || "";
+    const fnName = fnNameRaw.toLowerCase();
+    if (fnName && FORBIDDEN_FUNCTIONS.has(fnName)) {
+      return `Disallowed SQL function '${fnName}'`;
+    }
+  }
+
+  for (const val of Object.values(ast)) {
+    if (val && typeof val === "object") {
+      const err = inspectExpressionAst(val, depth + 1);
+      if (err) return err;
+    }
+  }
+  return null;
+}
+
+/** Confirms that top-level conjunctive WHERE predicates pin `project_id` to a static value or `?`. */
+function hasConjunctiveProjectScope(
+  whereNode: AstNode | null | undefined,
+  expectedProjectId?: string
+): boolean {
+  if (!whereNode) return false;
+  if (whereNode.type === "binary_expr") {
+    const op = String(whereNode.operator || "").toUpperCase();
+    if (op === "AND") {
+      return (
+        hasConjunctiveProjectScope(whereNode.left, expectedProjectId) ||
+        hasConjunctiveProjectScope(whereNode.right, expectedProjectId)
+      );
+    }
+    if (op === "=") {
+      const leftIsProj = getColumnName(whereNode.left) === "project_id";
+      const rightIsProj = getColumnName(whereNode.right) === "project_id";
+      if (leftIsProj && isStaticProjectScopeValue(whereNode.right, expectedProjectId)) {
+        return true;
+      }
+      if (rightIsProj && isStaticProjectScopeValue(whereNode.left, expectedProjectId)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function validateAstLimit(
+  limitNode: AstNode["limit"],
+  maxLimit: number
+): { ok: true; limit: number } | { ok: false; reason: string } {
+  const values = limitNode?.value;
+  if (!limitNode || !Array.isArray(values) || values.length === 0) {
+    return { ok: false, reason: `Read-only explorer queries must specify an explicit LIMIT <= ${maxLimit}` };
+  }
+  if (values.length > 2) {
+    return { ok: false, reason: "Invalid LIMIT clause" };
+  }
+  // Support `LIMIT <count>` or `LIMIT <offset>, <count>` or `LIMIT <count> OFFSET <offset>`
+  let countNode = values[0];
+  let offsetNode: { type?: string; value?: unknown } | undefined;
+  if (values.length === 2) {
+    const sep = String(limitNode.seperator || "").trim().toLowerCase();
+    if (sep === "offset") {
+      countNode = values[0];
+      offsetNode = values[1];
+    } else {
+      offsetNode = values[0];
+      countNode = values[1];
+    }
+  }
+  if (countNode?.type !== "number" || typeof countNode.value !== "number" || !Number.isInteger(countNode.value)) {
+    return { ok: false, reason: "LIMIT must be a static positive integer" };
+  }
+  if (countNode.value < 1 || countNode.value > maxLimit) {
+    return { ok: false, reason: `LIMIT must be between 1 and ${maxLimit}` };
+  }
+  if (offsetNode) {
+    if (
+      offsetNode.type !== "number" ||
+      typeof offsetNode.value !== "number" ||
+      !Number.isInteger(offsetNode.value) ||
+      offsetNode.value < 0 ||
+      offsetNode.value > 1000
+    ) {
+      return { ok: false, reason: "OFFSET must be an integer between 0 and 1000" };
+    }
+  }
+  return { ok: true, limit: countNode.value };
+}
+
+/**
+ * Parses and validates read-only analytics SQL using SQLite AST inspection
+ * (single SELECT statement, allowlisted table, conjunctive tenant `project_id` scope, bounded LIMIT).
+ */
+export function validateReadOnlySelectSql(
+  sql: string,
+  options: ValidateSqlOptions = {}
+): ValidateSqlResult {
   const trimmed = sql.trim();
   if (!trimmed) return { valid: false, reason: "Empty SQL query" };
-  // Strip single trailing semicolon for validation; forbid mid-query semicolons or SQL comments
+
+  const maxLimit = options.maxLimit ?? DEFAULT_EXPLORE_MAX_LIMIT;
   const withoutTrailingSemi = trimmed.replace(/;+$/, "");
   if (withoutTrailingSemi.includes(";")) {
     return { valid: false, reason: "Multiple SQL statements are not allowed" };
@@ -39,31 +263,91 @@ export function validateReadOnlySelectSql(sql: string): { valid: boolean; reason
   if (/--|\/\*/.test(withoutTrailingSemi)) {
     return { valid: false, reason: "SQL comments are rejected in read-only explorer queries" };
   }
-  if (!/^SELECT\b/i.test(withoutTrailingSemi)) {
+
+  let parsedAst: unknown;
+  try {
+    parsedAst = sqliteParser.astify(withoutTrailingSemi, { database: "sqlite" });
+  } catch {
+    return { valid: false, reason: "SQL failed strict SQLite AST parsing" };
+  }
+
+  if (Array.isArray(parsedAst)) {
+    if (parsedAst.length !== 1) {
+      return { valid: false, reason: "Multiple SQL statements are not allowed" };
+    }
+    parsedAst = parsedAst[0];
+  }
+
+  const ast = parsedAst as AstNode | null;
+  if (!ast || typeof ast !== "object" || ast.type !== "select") {
     return { valid: false, reason: "Only read-only SELECT queries are permitted" };
   }
-  const structureOnly = stripSingleQuotedLiterals(withoutTrailingSemi);
-  if (FORBIDDEN_SQL_RE.test(structureOnly)) {
-    return { valid: false, reason: "Forbidden mutating or administrative SQL keyword detected" };
+  if (ast._next || ast.set_op) {
+    return { valid: false, reason: "Set operations (UNION/INTERSECT/EXCEPT) are not allowed" };
   }
-  if (/\(\s*SELECT\b/i.test(structureOnly)) {
-    return { valid: false, reason: "Subqueries are not allowed in read-only explorer queries" };
+  if (ast.with) {
+    return { valid: false, reason: "CTEs (WITH clauses) are not allowed in explorer queries" };
   }
-  const fromMatch = structureOnly.match(/\bFROM\s+([a-zA-Z_][a-zA-Z0-9_]*)\b/i);
-  if (!fromMatch || !ALLOWED_TELEMETRY_TABLES.has(fromMatch[1].toLowerCase())) {
+  if (ast.into || ast.for_update) {
+    return { valid: false, reason: "SELECT INTO and locking clauses are not allowed" };
+  }
+  if (!Array.isArray(ast.from) || ast.from.length !== 1) {
+    return { valid: false, reason: "Query must target a single allowlisted telemetry table" };
+  }
+
+  const fromEntry = ast.from[0];
+  if (fromEntry.join || fromEntry.expr || fromEntry.db) {
+    return { valid: false, reason: "Joins, subqueries, and cross-database qualifiers are not allowed" };
+  }
+
+  const tableName = String(fromEntry.table || "").toLowerCase();
+  if (!ALLOWED_TELEMETRY_TABLES.has(tableName)) {
     return {
       valid: false,
       reason: "Query must target a single allowlisted telemetry table",
     };
   }
-  // Ensure project_id equality appears outside string literals and without OR bypasses
-  if (!/\bWHERE\b[\s\S]*\bproject_id\s*=\s*(?:''|\?)/i.test(structureOnly)) {
+
+  // Reject top-level wildcard `SELECT *` / `table.*` while preserving aggregate `COUNT(*)`
+  const hasTopLevelWildcard =
+    ast.columns === "*" ||
+    (Array.isArray(ast.columns) &&
+      ast.columns.some(
+        (c) =>
+          c &&
+          typeof c === "object" &&
+          (c as { expr?: AstNode }).expr?.type === "column_ref" &&
+          getColumnName((c as { expr?: AstNode }).expr) === "*"
+      ));
+  if (hasTopLevelWildcard) {
+    return { valid: false, reason: "Wildcard SELECT * is not allowed; select explicit columns" };
+  }
+
+  const colErr = inspectExpressionAst(ast.columns);
+  if (colErr) return { valid: false, reason: colErr };
+
+  const whereErr = inspectExpressionAst(ast.where);
+  if (whereErr) return { valid: false, reason: whereErr };
+
+  const groupErr = inspectExpressionAst(ast.groupby);
+  if (groupErr) return { valid: false, reason: groupErr };
+
+  const havingErr = inspectExpressionAst(ast.having);
+  if (havingErr) return { valid: false, reason: havingErr };
+
+  const orderErr = inspectExpressionAst(ast.orderby);
+  if (orderErr) return { valid: false, reason: orderErr };
+
+  if (!hasConjunctiveProjectScope(ast.where, options.expectedProjectId)) {
     return { valid: false, reason: "All workspace queries must include project_id tenant scoping" };
   }
-  if (/\bOR\b/i.test(structureOnly)) {
-    return { valid: false, reason: "Boolean OR predicates are not allowed in scoped explorer queries" };
+
+  const limitCheck = validateAstLimit(ast.limit, maxLimit);
+  if (!limitCheck.ok) {
+    return { valid: false, reason: limitCheck.reason };
   }
-  return { valid: true };
+
+  return { valid: true, limit: limitCheck.limit, table: tableName };
 }
 
 export function compileNlToSafeSql(prompt: string, projectId: string): CompiledNlQuery {

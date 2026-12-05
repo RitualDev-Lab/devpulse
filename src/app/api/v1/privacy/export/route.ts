@@ -12,6 +12,10 @@ import { desc, eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
+import {
+  buildWriteOnlyKeyForbiddenResponse,
+  extractRequestApiKey,
+} from "@/lib/security/key-scopes";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +24,9 @@ export const dynamic = "force-dynamic";
  * Exports structured project telemetry and configuration metadata as JSON.
  */
 export async function GET(req: NextRequest) {
+  if (extractRequestApiKey(req)) {
+    return buildWriteOnlyKeyForbiddenResponse("privacy_export");
+  }
   const projectId = req.nextUrl.searchParams.get("projectId")?.trim();
   if (!projectId) {
     return NextResponse.json({ error: "projectId query parameter is required" }, { status: 400 });
@@ -90,6 +97,9 @@ export async function GET(req: NextRequest) {
  * Deletes mutable project telemetry (crashes, pageviews, logs) while retaining immutable audit_logs.
  */
 export async function DELETE(req: NextRequest) {
+  if (extractRequestApiKey(req)) {
+    return buildWriteOnlyKeyForbiddenResponse("privacy_export");
+  }
   const projectId = req.nextUrl.searchParams.get("projectId")?.trim();
   const confirm = req.nextUrl.searchParams.get("confirm")?.trim();
 

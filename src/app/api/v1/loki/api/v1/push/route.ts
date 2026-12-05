@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hashApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
-import { buildRateLimitHeaders, checkRateLimit } from "@/lib/security/rate-limit";
+import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
@@ -41,7 +41,13 @@ export async function POST(req: NextRequest) {
     }
 
     const prefix = (await hashApiKey(rawKey)).slice(0, 16);
-    const rl = await checkRateLimit({ key: `loki:${prefix}`, limit: 1200, windowSeconds: 60 });
+    const rl = await checkRateLimit({
+      key: `loki:${prefix}`,
+      limit: 1200,
+      windowSeconds: 60,
+      shards: 8,
+      shardSeed: getClientIp(req.headers),
+    });
     const rlHeaders = buildRateLimitHeaders(rl);
     if (!rl.allowed) {
       return NextResponse.json(

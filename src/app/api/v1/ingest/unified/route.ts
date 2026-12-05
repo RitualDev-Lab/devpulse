@@ -42,10 +42,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const clientIp = getClientIp(req.headers);
   const rl = await checkRateLimit({
-    key: `unified:${getClientIp(req.headers)}`,
+    key: `unified:${clientIp}`,
     limit: 300,
     windowSeconds: 60,
+    shards: 8,
+    shardSeed: clientIp,
   });
   const rlHeaders = buildRateLimitHeaders(rl);
   if (!rl.allowed) {

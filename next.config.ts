@@ -10,6 +10,14 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async rewrites() {
+    return [
+      {
+        source: "/api/v1/badge/:type/:slug",
+        destination: "/api/badge/:type/:slug",
+      },
+    ];
+  },
   async headers() {
     return [
       {

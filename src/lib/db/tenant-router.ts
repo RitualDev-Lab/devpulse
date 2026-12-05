@@ -1,14 +1,26 @@
-import { createClient } from "@libsql/client/web";
+import { createClient, type Client } from "@libsql/client/web";
 import { drizzle } from "drizzle-orm/libsql/web";
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
-import type { db as SharedDbType } from "@/db";
+import type { client as SharedClientType, db as SharedDbType } from "@/db";
 import { tenantDatabases } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
+import {
+  DEFAULT_EXPLORE_MAX_LIMIT,
+  DEFAULT_EXPLORE_TIMEOUT_MS,
+  validateReadOnlySelectSql,
+} from "@/lib/analytics/nl-explorer";
+
+async function getSharedDbAndClient(): Promise<{
+  db: typeof SharedDbType;
+  client: typeof SharedClientType;
+}> {
+  const mod = await import("@/db");
+  return { db: mod.db, client: mod.client };
+}
 
 async function getSharedDb(): Promise<typeof SharedDbType> {
-  const mod = await import("@/db");
-  return mod.db;
+  return (await getSharedDbAndClient()).db;
 }
 
 export type TenantIsolationMode = "shared" | "dedicated_turso" | "postgres_rls";
@@ -24,7 +36,7 @@ export interface TenantDatabaseDescriptor {
 
 const tenantDbCache = new Map<
   string,
-  { db: typeof SharedDbType; mode: TenantIsolationMode; expiresAt: number }
+  { db: typeof SharedDbType; rawClient?: Client; mode: TenantIsolationMode; expiresAt: number }
 >();
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -71,18 +83,22 @@ export async function getTenantDatabaseDescriptor(
  */
 export async function getDbForOrganization(
   organizationId?: string | null
-): Promise<{ db: typeof SharedDbType; isolationMode: TenantIsolationMode }> {
-  const sharedDb = await getSharedDb();
+): Promise<{ db: typeof SharedDbType; rawClient?: Client; isolationMode: TenantIsolationMode }> {
+  const shared = await getSharedDbAndClient();
   if (!organizationId) {
-    return { db: sharedDb, isolationMode: "shared" };
+    return { db: shared.db, rawClient: shared.client, isolationMode: "shared" };
   }
 
   const cached = tenantDbCache.get(organizationId);
   if (cached && cached.expiresAt > Date.now()) {
-    return { db: cached.db, isolationMode: cached.mode };
+    return {
+      db: cached.db,
+      rawClient: cached.rawClient || shared.client,
+      isolationMode: cached.mode,
+    };
   }
 
-  const [row] = await sharedDb
+  const [row] = await shared.db
     .select()
     .from(tenantDatabases)
     .where(eq(tenantDatabases.organizationId, organizationId))
@@ -90,13 +106,18 @@ export async function getDbForOrganization(
 
   if (!row || row.isolationMode !== "dedicated_turso" || row.status !== "active" || !row.tursoDatabaseUrl) {
     const mode = row?.isolationMode || "shared";
-    tenantDbCache.set(organizationId, { db: sharedDb, mode, expiresAt: Date.now() + CACHE_TTL_MS });
-    return { db: sharedDb, isolationMode: mode };
+    tenantDbCache.set(organizationId, {
+      db: shared.db,
+      rawClient: shared.client,
+      mode,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    });
+    return { db: shared.db, rawClient: shared.client, isolationMode: mode };
   }
 
   const token = await decryptSecret(row.tursoAuthTokenEncrypted).catch(() => null);
   if (!token) {
-    return { db: sharedDb, isolationMode: "shared" };
+    return { db: shared.db, rawClient: shared.client, isolationMode: "shared" };
   }
 
   const isolatedClient = createClient({
@@ -107,11 +128,67 @@ export async function getDbForOrganization(
 
   tenantDbCache.set(organizationId, {
     db: isolatedDb,
+    rawClient: isolatedClient,
     mode: "dedicated_turso",
     expiresAt: Date.now() + CACHE_TTL_MS,
   });
 
-  return { db: isolatedDb, isolationMode: "dedicated_turso" };
+  return { db: isolatedDb, rawClient: isolatedClient, isolationMode: "dedicated_turso" };
+}
+
+/**
+ * Executes an AST-validated, project-scoped read-only SQL query against the tenant's isolated DB client
+ * with strict LIMIT clamping and query timeout enforcement.
+ */
+export async function executeReadOnlyTenantSql(params: {
+  organizationId?: string | null;
+  projectId: string;
+  parameterizedSql: string;
+  args: string[];
+  maxLimit?: number;
+  timeoutMs?: number;
+}): Promise<{
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  isolationMode: TenantIsolationMode;
+}> {
+  const maxLimit = params.maxLimit ?? DEFAULT_EXPLORE_MAX_LIMIT;
+  const timeoutMs = params.timeoutMs ?? DEFAULT_EXPLORE_TIMEOUT_MS;
+
+  const check = validateReadOnlySelectSql(params.parameterizedSql, { maxLimit });
+  if (!check.valid) {
+    throw new Error(check.reason || "SQL rejected by AST guardrail");
+  }
+  if (params.args.length === 0 || params.args[0] !== params.projectId) {
+    throw new Error("Tenant query argument must bind the authenticated projectId");
+  }
+
+  const resolved = await getDbForOrganization(params.organizationId);
+  const targetClient = resolved.rawClient || (await getSharedDbAndClient()).client;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      targetClient.execute({
+        sql: params.parameterizedSql,
+        args: params.args,
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Explorer query exceeded ${timeoutMs}ms timeout`)),
+          timeoutMs
+        );
+      }),
+    ]);
+
+    return {
+      columns: [...(result.columns || [])],
+      rows: (result.rows || []).slice(0, maxLimit) as unknown as Array<Record<string, unknown>>,
+      isolationMode: resolved.isolationMode,
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export function isValidLibsqlDatabaseUrl(raw: string): boolean {

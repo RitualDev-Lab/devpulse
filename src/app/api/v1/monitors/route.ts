@@ -12,7 +12,7 @@ import {
   runMonitorCheck,
 } from "@/lib/monitors/checker";
 import { isPublicDemoProject, rejectDemoMutation } from "@/lib/security/demo-project";
-import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { verifyScopedTelemetryApiKey } from "@/lib/security/api-keys";
 
 export const dynamic = "force-dynamic";
 
@@ -21,10 +21,12 @@ export async function GET(req: NextRequest) {
     const apiKey = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
     let projectId = req.nextUrl.searchParams.get("projectId")?.trim() || "";
     if (apiKey) {
-      const verified = await verifyTelemetryApiKey(apiKey);
-      if (!verified) return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
-      if (projectId && projectId !== verified.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      projectId = verified.id;
+      const scoped = await verifyScopedTelemetryApiKey(apiKey, "read");
+      if (!scoped.ok) {
+        return NextResponse.json({ error: scoped.reason, code: scoped.code }, { status: scoped.status });
+      }
+      if (projectId && projectId !== scoped.project.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      projectId = scoped.project.id;
     }
     if (!projectId) {
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });

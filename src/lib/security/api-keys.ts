@@ -1,6 +1,12 @@
 import { db } from "@/db";
 import { projects, telemetryKeys } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
+import {
+  canKeySatisfyCapability,
+  normalizeApiKeyScope,
+  type ApiKeyScope,
+  type KeyRequiredCapability,
+} from "@/lib/security/key-scopes";
 
 export async function hashApiKey(rawKey: string): Promise<string> {
   const data = new TextEncoder().encode(rawKey.trim());
@@ -10,16 +16,29 @@ export async function hashApiKey(rawKey: string): Promise<string> {
     .join("");
 }
 
-export function generateRawTelemetryKey(): { rawKey: string; keyPrefix: string } {
+export function generateRawTelemetryKey(scope: ApiKeyScope = "ingest_only"): {
+  rawKey: string;
+  keyPrefix: string;
+  scope: ApiKeyScope;
+} {
   const bytes = new Uint8Array(20);
   crypto.getRandomValues(bytes);
   const token = Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  const rawKey = `dp_live_${token}`;
+  const prefixTag =
+    scope === "read_write"
+      ? "dp_rw_"
+      : scope === "defense_write"
+        ? "dp_def_"
+        : scope === "admin"
+          ? "dp_adm_"
+          : "dp_live_";
+  const rawKey = `${prefixTag}${token}`;
   return {
     rawKey,
     keyPrefix: rawKey.slice(0, 14) + "...",
+    scope,
   };
 }
 
@@ -44,6 +63,7 @@ export interface VerifiedProjectRecord {
   ingestSampleRateBp: number;
   quotaAlertPercent: number;
   matchedKeyId: string | null;
+  scope: ApiKeyScope;
 }
 
 /**
@@ -102,7 +122,12 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
       .where(eq(telemetryKeys.id, keyRow.id))
       .catch(() => {});
 
-    return { ...proj, matchedKeyId: keyRow.id };
+    const effectiveScope = normalizeApiKeyScope(
+      (keyRow as { scope?: string | null }).scope,
+      trimmed
+    );
+
+    return { ...proj, matchedKeyId: keyRow.id, scope: effectiveScope };
   }
 
   // Legacy project column fallback: allow pre-Phase-7 keys if not revoked, and seed SHA-256 record
@@ -136,6 +161,7 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
 
   // Register SHA-256 hash idempotently
   const newKeyId = `key_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const legacyScope = normalizeApiKeyScope(null, trimmed);
   db.insert(telemetryKeys)
     .values({
       id: newKeyId,
@@ -143,6 +169,7 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
       name: "Primary SDK Key",
       keyPrefix: trimmed.slice(0, 14) + "...",
       keyHash,
+      scope: legacyScope,
       status: "active",
       createdByUserId: legacyProj.userId,
       lastUsedAt: new Date().toISOString(),
@@ -150,7 +177,37 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
     .onConflictDoNothing()
     .catch(() => {});
 
-  return { ...legacyProj, matchedKeyId: newKeyId };
+  return { ...legacyProj, matchedKeyId: newKeyId, scope: legacyScope };
+}
+
+/**
+ * Verifies a telemetry API key and checks whether its assigned scope satisfies `capability`.
+ */
+export async function verifyScopedTelemetryApiKey(
+  rawKey: string,
+  capability: KeyRequiredCapability
+): Promise<
+  | { ok: true; project: VerifiedProjectRecord }
+  | { ok: false; status: 401 | 403; reason: string; code: "INVALID_API_KEY" | "WRITE_ONLY_KEY_FORBIDDEN" }
+> {
+  const project = await verifyTelemetryApiKey(rawKey);
+  if (!project) {
+    return {
+      ok: false,
+      status: 401,
+      reason: "Invalid or revoked API key",
+      code: "INVALID_API_KEY",
+    };
+  }
+  if (!canKeySatisfyCapability(project.scope, capability)) {
+    return {
+      ok: false,
+      status: 403,
+      reason: `API key scope '${project.scope}' cannot access '${capability}' endpoints`,
+      code: "WRITE_ONLY_KEY_FORBIDDEN",
+    };
+  }
+  return { ok: true, project };
 }
 
 export async function ensurePrimaryKeyHashRecorded(params: {

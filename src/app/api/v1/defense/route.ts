@@ -4,7 +4,11 @@ import { auditLogs } from "@/db/schema";
 import { and, desc, eq, like } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
-import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { verifyScopedTelemetryApiKey } from "@/lib/security/api-keys";
+import {
+  buildWriteOnlyKeyForbiddenResponse,
+  extractRequestApiKey,
+} from "@/lib/security/key-scopes";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { scrubTelemetryValue } from "@/lib/security/ingest-scrub";
 
@@ -19,6 +23,9 @@ const ALLOWED_ENGINES = new Set([
 ]);
 
 export async function GET(req: NextRequest) {
+  if (extractRequestApiKey(req)) {
+    return buildWriteOnlyKeyForbiddenResponse("defense_write");
+  }
   const projectId = req.nextUrl.searchParams.get("projectId")?.trim();
   const isDemo = req.nextUrl.searchParams.get("demo") === "1";
 
@@ -128,17 +135,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unsupported RitualDev defense engine" }, { status: 400 });
   }
 
-  const authHeader = req.headers.get("authorization");
-  const bearerKey = authHeader?.replace(/^Bearer\s+/i, "").trim();
+  const bearerKey = extractRequestApiKey(req);
   let projectId = body.projectId?.trim() || "";
   let userId = "system-defense";
   let actorUsername = engine;
 
   if (bearerKey) {
-    const verified = await verifyTelemetryApiKey(bearerKey);
-    if (!verified) return NextResponse.json({ error: "Invalid API key" }, { status: 403 });
-    projectId = verified.id;
-    userId = verified.userId;
+    const scoped = await verifyScopedTelemetryApiKey(bearerKey, "defense_write");
+    if (!scoped.ok) {
+      return NextResponse.json(
+        { error: scoped.reason, code: scoped.code },
+        { status: scoped.status }
+      );
+    }
+    projectId = scoped.project.id;
+    userId = scoped.project.userId;
   } else {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

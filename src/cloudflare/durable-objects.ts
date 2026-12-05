@@ -184,8 +184,20 @@ interface StoredWindowState {
   resetAtEpoch: number;
 }
 
+function hashLimiterStorageSuffix(rawKey?: string): string {
+  const s = (rawKey || "").trim();
+  if (!s) return "";
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `:${(h >>> 0).toString(36)}`;
+}
+
 export class DevPulseRateLimiter {
   private readonly ctx: DurableObjectStateLike;
+  private readonly hotWindows = new Map<string, StoredWindowState>();
 
   constructor(ctx: DurableObjectStateLike) {
     this.ctx = ctx;
@@ -204,28 +216,36 @@ export class DevPulseRateLimiter {
     }
 
     const body = (await request.json().catch(() => ({}))) as {
+      key?: string;
       limit?: number;
       windowSeconds?: number;
     };
     const limit = Math.max(1, Number(body.limit || 500));
     const windowSeconds = Math.max(1, Number(body.windowSeconds || 60));
+    const storageKey = `win${hashLimiterStorageSuffix(body.key)}`;
 
     const nowSec = Math.floor(Date.now() / 1000);
     const windowBucket = Math.floor(nowSec / windowSeconds);
     const resetAtEpoch = (windowBucket + 1) * windowSeconds;
 
-    const current = await this.ctx.storage.get<StoredWindowState>("win");
-    let count = 1;
-    if (current && current.bucket === windowBucket) {
-      count = current.count + 1;
+    let current = this.hotWindows.get(storageKey);
+    if (!current || current.bucket !== windowBucket) {
+      current = await this.ctx.storage.get<StoredWindowState>(storageKey);
     }
 
-    await this.ctx.storage.put<StoredWindowState>("win", {
+    const isSameWindow = Boolean(current && current.bucket === windowBucket);
+    const count = isSameWindow && current ? current.count + 1 : 1;
+    const nextState: StoredWindowState = {
       bucket: windowBucket,
       count,
       resetAtEpoch,
-    });
-    await this.ctx.storage.setAlarm((resetAtEpoch + 5) * 1000);
+    };
+    this.hotWindows.set(storageKey, nextState);
+
+    await this.ctx.storage.put<StoredWindowState>(storageKey, nextState);
+    if (!isSameWindow) {
+      await this.ctx.storage.setAlarm((resetAtEpoch + 5) * 1000);
+    }
 
     const remaining = Math.max(0, limit - count);
     return new Response(
@@ -244,9 +264,15 @@ export class DevPulseRateLimiter {
   }
 
   async alarm(): Promise<void> {
-    const current = await this.ctx.storage.get<StoredWindowState>("win");
     const nowSec = Math.floor(Date.now() / 1000);
-    if (!current || current.resetAtEpoch <= nowSec) {
+    for (const [storageKey, win] of this.hotWindows.entries()) {
+      if (win.resetAtEpoch <= nowSec) {
+        this.hotWindows.delete(storageKey);
+        await this.ctx.storage.delete(storageKey);
+      }
+    }
+    const legacy = await this.ctx.storage.get<StoredWindowState>("win");
+    if (!legacy || legacy.resetAtEpoch <= nowSec) {
       await this.ctx.storage.delete("win");
     }
   }

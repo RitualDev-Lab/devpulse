@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { pageviews, projects } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { buildVisitorId } from "@/lib/analytics/visitor";
-import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { resolveSafeGatewayTargetUrl } from "@/lib/security/gateway-target";
 import {
   corsJsonResponse,
   corsPreflightResponse,
@@ -14,47 +14,6 @@ export const dynamic = "force-dynamic";
 
 export async function OPTIONS() {
   return corsPreflightResponse("GET, OPTIONS");
-}
-
-function resolveSafeTargetUrl(
-  project: typeof projects.$inferSelect,
-  target: string
-): string {
-  switch (target.toLowerCase()) {
-    case "npm":
-      if (project.npmPackage) {
-        return `https://www.npmjs.com/package/${encodeURIComponent(project.npmPackage).replace(/%2F/gi, "/").replace(/^%40/, "@")}`;
-      }
-      break;
-    case "pypi":
-      if (project.pypiPackage) {
-        return `https://pypi.org/project/${encodeURIComponent(project.pypiPackage)}/`;
-      }
-      break;
-    case "crates":
-      if (project.rustCrate) {
-        return `https://crates.io/crates/${encodeURIComponent(project.rustCrate)}`;
-      }
-      break;
-    case "go":
-      if (project.goModule) {
-        return `https://pkg.go.dev/${project.goModule}`;
-      }
-      break;
-    case "docker":
-      if (project.dockerImage) {
-        return project.dockerImage.includes("/")
-          ? `https://hub.docker.com/r/${project.dockerImage}`
-          : `https://hub.docker.com/_/${project.dockerImage}`;
-      }
-      break;
-    case "github":
-      if (project.githubRepo) {
-        return `https://github.com/${project.githubRepo}`;
-      }
-      break;
-  }
-  return `${PUBLIC_APP_URL}/portal/${encodeURIComponent(project.slug)}`;
 }
 
 /**
@@ -80,7 +39,7 @@ export async function GET(
     return corsJsonResponse({ error: "Project gateway slug not found" }, 404);
   }
 
-  const destination = resolveSafeTargetUrl(project, target);
+  const destination = resolveSafeGatewayTargetUrl(project, target);
   const ua = req.headers.get("user-agent") || "unknown";
   const rawIp =
     req.headers.get("cf-connecting-ip") ||

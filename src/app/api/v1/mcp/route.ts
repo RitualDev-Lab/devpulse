@@ -3,7 +3,7 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { mcpToolCalls, projects } from "@/db/schema";
-import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
+import { verifyScopedTelemetryApiKey, verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
@@ -29,9 +29,11 @@ export async function GET(req: NextRequest) {
     const projectId = req.nextUrl.searchParams.get("projectId")?.trim();
     let authorizedProjectId = projectId;
     if (apiKey) {
-      const verified = await verifyTelemetryApiKey(apiKey);
-      if (!verified) return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
-      authorizedProjectId = verified.id;
+      const scoped = await verifyScopedTelemetryApiKey(apiKey, "read");
+      if (!scoped.ok) {
+        return NextResponse.json({ error: scoped.reason, code: scoped.code }, { status: scoped.status });
+      }
+      authorizedProjectId = scoped.project.id;
     } else {
       if (!projectId) return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
       if (!isPublicDemoProject(projectId)) {

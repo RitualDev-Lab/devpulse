@@ -3,15 +3,37 @@ import assert from "node:assert/strict";
 import { compileNlToSafeSql, validateReadOnlySelectSql } from "../src/lib/analytics/nl-explorer";
 import { computeDoraScorecard } from "../src/lib/analytics/dora";
 
-test("compileNlToSafeSql generates project-scoped SELECT queries and blocks SQL injection", () => {
+test("compileNlToSafeSql generates project-scoped SELECT queries and AST guardrail blocks injection", () => {
   const crashQuery = compileNlToSafeSql("show top crash routes this week", "proj_123");
-  assert.equal(validateReadOnlySelectSql(crashQuery.sql).valid, true);
+  assert.equal(validateReadOnlySelectSql(crashQuery.sql, { expectedProjectId: "proj_123" }).valid, true);
+  assert.equal(validateReadOnlySelectSql(crashQuery.parameterizedSql).valid, true);
   assert.match(crashQuery.sql, /WHERE project_id = 'proj_123'/);
 
-  assert.equal(validateReadOnlySelectSql("DROP TABLE projects; SELECT * FROM users").valid, false);
-  assert.equal(validateReadOnlySelectSql("DELETE FROM error_events WHERE project_id = 'p1'").valid, false);
-  assert.equal(validateReadOnlySelectSql("SELECT * FROM projects -- bypass").valid, false);
-  assert.equal(validateReadOnlySelectSql("SELECT * FROM error_events").valid, false); // missing project_id scope
+  const attacks = [
+    "DROP TABLE projects; SELECT * FROM users",
+    "DELETE FROM error_events WHERE project_id = 'p1'",
+    "SELECT * FROM projects -- bypass",
+    "SELECT error_name FROM error_events", // missing project_id scope
+    "SELECT error_name FROM error_events WHERE project_id = 'p1' UNION SELECT email FROM users",
+    "SELECT error_name FROM error_events a JOIN users b ON 1=1 WHERE a.project_id = 'p1' LIMIT 10",
+    "WITH cte AS (SELECT * FROM users) SELECT error_name FROM error_events WHERE project_id = 'p1' LIMIT 10",
+    "SELECT error_name FROM error_events WHERE project_id = 'p1' AND id IN (SELECT id FROM users) LIMIT 10",
+    "SELECT error_name FROM error_events WHERE project_id = 'p1' OR 1=1 LIMIT 10",
+    "SELECT error_name FROM error_events WHERE project_id = 'p1' AND 1=1 LIMIT 10",
+    "SELECT * FROM error_events WHERE project_id = 'p1' LIMIT 10",
+    "SELECT load_extension('evil') FROM error_events WHERE project_id = 'p1' LIMIT 10",
+    "SELECT error_name FROM error_events WHERE project_id = 'p1'", // missing LIMIT
+    "SELECT error_name FROM error_events WHERE project_id = 'p1' LIMIT 500", // LIMIT > 50
+  ];
+  for (const sql of attacks) {
+    assert.equal(validateReadOnlySelectSql(sql).valid, false, `Expected AST rejection for: ${sql}`);
+  }
+  assert.equal(
+    validateReadOnlySelectSql("SELECT error_name FROM error_events WHERE project_id = 'other_proj' LIMIT 10", {
+      expectedProjectId: "proj_123",
+    }).valid,
+    false
+  );
 });
 
 test("computeDoraScorecard scores Elite vs Medium deployments accurately", () => {

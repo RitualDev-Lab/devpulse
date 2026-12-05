@@ -11,6 +11,7 @@ import {
   ensurePrimaryKeyHashRecorded,
   revokeProjectActiveKeys,
 } from "@/lib/security/api-keys";
+import { normalizeApiKeyScope, type ApiKeyScope } from "@/lib/security/key-scopes";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,7 @@ export async function GET(req: NextRequest) {
         name: telemetryKeys.name,
         keyPrefix: telemetryKeys.keyPrefix,
         keyHashPreview: telemetryKeys.keyHash,
+        scope: telemetryKeys.scope,
         status: telemetryKeys.status,
         lastUsedAt: telemetryKeys.lastUsedAt,
         revokedAt: telemetryKeys.revokedAt,
@@ -88,7 +90,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { projectId, action, keyId, name } = body;
+    const { projectId, action, keyId, name, scope: requestedScope } = body;
 
     if (!projectId || !["generate", "rotate", "revoke"].includes(action)) {
       return NextResponse.json({ error: "Invalid projectId or action" }, { status: 400 });
@@ -166,7 +168,10 @@ export async function POST(req: NextRequest) {
       await revokeProjectActiveKeys(projectId);
     }
 
-    const { rawKey, keyPrefix } = generateRawTelemetryKey();
+    const targetScope: ApiKeyScope = normalizeApiKeyScope(
+      typeof requestedScope === "string" ? requestedScope : "ingest_only"
+    );
+    const { rawKey, keyPrefix } = generateRawTelemetryKey(targetScope);
     const keyHash = await hashApiKey(rawKey);
     const newId = `key_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const safeName =
@@ -179,6 +184,7 @@ export async function POST(req: NextRequest) {
       name: safeName,
       keyPrefix,
       keyHash,
+      scope: targetScope,
       status: "active",
       createdByUserId: user.id,
     });
@@ -210,6 +216,7 @@ export async function POST(req: NextRequest) {
         name: safeName,
         keyPrefix,
         keyHashPreview: `${keyHash.slice(0, 12)}...${keyHash.slice(-6)}`,
+        scope: targetScope,
         status: "active",
         createdAt: new Date().toISOString(),
       },

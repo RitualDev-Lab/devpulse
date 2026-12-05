@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
       ingestSampleRateBp: proj.ingestSampleRateBp,
       quotaAlertPercent: proj.quotaAlertPercent,
       matchedKeyId: null,
+      scope: "ingest_only",
     };
 
     const sampleBody = {

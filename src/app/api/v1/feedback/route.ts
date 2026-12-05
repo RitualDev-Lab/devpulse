@@ -3,10 +3,12 @@ import { db } from "@/db";
 import { featureRequests, featureVotes, projects, deployments, statusSubscribers } from "@/db/schema";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
+  buildRateLimitHeaders,
   checkRateLimit,
   getClientIp,
   verifyTurnstileToken,
 } from "@/lib/security/rate-limit";
+import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
@@ -220,14 +222,14 @@ export async function POST(req: NextRequest) {
 
     const projectSlug = String(body.projectSlug || "").trim();
     const projectIdInput = String(body.projectId || "").trim();
-    const title = String(body.title || "").trim().slice(0, 140);
-    const description = String(body.description || "").trim().slice(0, 2000);
+    const title = scrubTelemetryText(String(body.title || "").trim()).slice(0, 140);
+    const description = scrubTelemetryText(String(body.description || "").trim()).slice(0, 2000);
     const categoryRaw = String(body.category || "feature").toLowerCase();
     const category = (["feature", "improvement", "integration", "sdk"].includes(categoryRaw)
       ? categoryRaw
       : "feature") as "feature" | "improvement" | "integration" | "sdk";
     const targetVersion = body.targetVersion ? String(body.targetVersion).trim().slice(0, 40) : null;
-    const authorName = body.authorName ? String(body.authorName).trim().slice(0, 80) : null;
+    const authorName = body.authorName ? scrubTelemetryText(String(body.authorName).trim()).slice(0, 80) : null;
     const authorEmail = body.authorEmail ? String(body.authorEmail).trim().slice(0, 160) : null;
 
     if (!title || title.length < 3 || !description || description.length < 5) {
@@ -245,6 +247,23 @@ export async function POST(req: NextRequest) {
 
     if (!project) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+
+    const dailyLimit = Math.max(10, Number(process.env.DEVPULSE_REPORT_DAILY_QUOTA || 250) || 250);
+    const dailyRl = await checkRateLimit({
+      key: `feedback_daily:${project.slug.toLowerCase()}`,
+      limit: dailyLimit,
+      windowSeconds: 86400,
+      shards: 1,
+    });
+    if (!dailyRl.allowed) {
+      return NextResponse.json(
+        {
+          error: "Daily public feedback quota reached for this project.",
+          code: "SLUG_DAILY_QUOTA_EXCEEDED",
+        },
+        { status: 429, headers: buildRateLimitHeaders(dailyRl, { includeRetryAfter: true }) }
+      );
     }
     if (!project.isPublic) {
       const user = await getCurrentUser();

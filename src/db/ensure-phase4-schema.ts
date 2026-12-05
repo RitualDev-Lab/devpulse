@@ -12,6 +12,7 @@ const MIGRATION_STATEMENTS = [
   `ALTER TABLE mcp_tool_calls ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN attributed_revenue_usd INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE telemetry_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'ingest_only'`,
   `CREATE TABLE IF NOT EXISTS ai_autofix_drafts (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

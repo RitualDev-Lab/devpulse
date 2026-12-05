@@ -5,6 +5,10 @@ import { desc, eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
+import {
+  buildWriteOnlyKeyForbiddenResponse,
+  extractRequestApiKey,
+} from "@/lib/security/key-scopes";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +22,9 @@ function escapeCsv(val: unknown): string {
 
 export async function GET(req: NextRequest) {
   try {
+    if (extractRequestApiKey(req)) {
+      return buildWriteOnlyKeyForbiddenResponse("privacy_export");
+    }
     const projectId = req.nextUrl.searchParams.get("projectId");
     const format = req.nextUrl.searchParams.get("format") === "report" ? "report" : "csv";
     if (!projectId) {

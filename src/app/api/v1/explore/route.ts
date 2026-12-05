@@ -1,49 +1,77 @@
 import { NextRequest, NextResponse } from "next/server";
-import { client } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { resolveProjectAccess } from "@/lib/security/rbac";
-import { compileNlToSafeSql, validateReadOnlySelectSql } from "@/lib/analytics/nl-explorer";
+import {
+  buildWriteOnlyKeyForbiddenResponse,
+  extractRequestApiKey,
+} from "@/lib/security/key-scopes";
+import {
+  compileNlToSafeSql,
+  DEFAULT_EXPLORE_MAX_LIMIT,
+  DEFAULT_EXPLORE_TIMEOUT_MS,
+  validateReadOnlySelectSql,
+} from "@/lib/analytics/nl-explorer";
+import { executeReadOnlyTenantSql } from "@/lib/db/tenant-router";
+import { ExploreRequestSchema } from "@/lib/openapi/schemas";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const body = (await req.json().catch(() => ({}))) as {
-    projectId?: string;
-    prompt?: string;
-    sql?: string;
-    isDemo?: boolean;
-  };
+  // Strictly forbid write-only telemetry/CLI Bearer keys from querying NL-to-SQL
+  if (extractRequestApiKey(req)) {
+    return buildWriteOnlyKeyForbiddenResponse("explore");
+  }
 
-  const projectId = String(body.projectId || "demo").trim();
-  const prompt = String(body.prompt || "").trim();
-  const customSql = String(body.sql || "").trim();
+  const rawBody: unknown = await req.json().catch(() => null);
+  const parsed = ExploreRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return NextResponse.json(
+      {
+        error:
+          issue?.path[0] === "sql"
+            ? "Raw custom SQL execution is disabled. Provide a natural-language 'prompt' instead."
+            : issue?.message || "Invalid NL explorer request payload",
+      },
+      { status: 400 }
+    );
+  }
 
-  if (customSql) {
+  const projectId = (parsed.data.projectId || "demo").trim();
+  const prompt = parsed.data.prompt.trim();
+
+  if (parsed.data.sql) {
     return NextResponse.json(
       {
         error:
           "Raw custom SQL execution is disabled. Provide a natural-language 'prompt' instead.",
       },
-      { status: 400 },
-    );
-  }
-
-  if (!prompt) {
-    return NextResponse.json({ error: "Missing analytical 'prompt'" }, { status: 400 });
-  }
-
-  const compiled = compileNlToSafeSql(prompt, projectId);
-  const targetSql = compiled.sql;
-  const check = validateReadOnlySelectSql(targetSql);
-  if (!check.valid) {
-    return NextResponse.json(
-      { error: check.reason || "Query rejected by SQL guardrail", sql: targetSql },
       { status: 400 }
     );
   }
 
-  if (body.isDemo || projectId === "demo") {
+  const compiled = compileNlToSafeSql(prompt, projectId);
+  const targetSql = compiled.sql;
+  const check = validateReadOnlySelectSql(targetSql, {
+    expectedProjectId: projectId.replace(/[^a-zA-Z0-9_-]/g, ""),
+    maxLimit: DEFAULT_EXPLORE_MAX_LIMIT,
+  });
+  const paramCheck = validateReadOnlySelectSql(compiled.parameterizedSql, {
+    maxLimit: DEFAULT_EXPLORE_MAX_LIMIT,
+  });
+
+  if (!check.valid || !paramCheck.valid) {
+    return NextResponse.json(
+      {
+        error: check.reason || paramCheck.reason || "Query rejected by AST SQL guardrail",
+        sql: targetSql,
+      },
+      { status: 400 }
+    );
+  }
+
+  if (parsed.data.isDemo || projectId === "demo") {
     const demoRows = prompt.toLowerCase().includes("mcp")
       ? [
           { tool_name: "analyze_crash_stack", outcome: "success", total_calls: 1842, avg_duration_ms: 42.1 },
@@ -78,9 +106,13 @@ export async function POST(req: NextRequest) {
   if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   try {
-    const res = await client.execute({
-      sql: compiled.parameterizedSql,
+    const res = await executeReadOnlyTenantSql({
+      organizationId: access.project.organizationId,
+      projectId,
+      parameterizedSql: compiled.parameterizedSql,
       args: compiled.args,
+      maxLimit: DEFAULT_EXPLORE_MAX_LIMIT,
+      timeoutMs: DEFAULT_EXPLORE_TIMEOUT_MS,
     });
     await recordAuditEvent({
       userId: user.id,
@@ -92,7 +124,11 @@ export async function POST(req: NextRequest) {
       resourceType: "analytics_query",
       resourceId: compiled.intentLabel,
       headers: req.headers,
-      metadata: { promptLength: prompt.length, rowCount: res.rows.length },
+      metadata: {
+        promptLength: prompt.length,
+        rowCount: res.rows.length,
+        isolationMode: res.isolationMode,
+      },
     });
     return NextResponse.json({
       source: "live_db",
@@ -100,7 +136,7 @@ export async function POST(req: NextRequest) {
       description: compiled.description,
       sql: targetSql,
       columns: res.columns,
-      rows: res.rows.slice(0, 50),
+      rows: res.rows.slice(0, DEFAULT_EXPLORE_MAX_LIMIT),
     });
   } catch (err) {
     return NextResponse.json(
