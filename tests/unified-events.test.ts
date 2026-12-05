@@ -181,6 +181,50 @@ test("summary counts pageviews and visitors in the window, scoped per project", 
   client.close();
 });
 
+test("summary breaks downloads and revenue down per name, release and currency, scoped per project", async () => {
+  const { loadUnifiedSummary } = await import("../src/lib/events/store");
+  const client = createClient({ url: ":memory:" });
+  await initDb(client as never);
+  await client.execute(`INSERT INTO users (id, github_username) VALUES ('u_b', 'breaker')`);
+  await client.execute(
+    `INSERT INTO projects (id, user_id, name, slug, telemetry_api_key) VALUES ('prj_b', 'u_b', 'B', 'b', 'key_b'), ('prj_c', 'u_b', 'C', 'c', 'key_c')`
+  );
+  const batch = validateUnifiedBatch(
+    [
+      { id: "d1", kind: "download", name: "app.dmg", release: "1.0.0", environment: "prod", occurredAt: "2025-05-31T10:00:00Z" },
+      { id: "d2", kind: "download", name: "app.dmg", release: "1.0.0", occurredAt: "2025-05-31T11:00:00Z" },
+      { id: "d3", kind: "download", name: "app.exe", occurredAt: "2025-05-30T10:00:00Z" },
+      { id: "d4", kind: "download", name: "app.exe", release: "0.9.0", occurredAt: "2025-04-01T10:00:00Z" },
+      { id: "r1", kind: "revenue", name: "pro", amountMinor: 1999, currency: "USD", occurredAt: "2025-05-31T10:00:00Z" },
+      { id: "r2", kind: "revenue", name: "pro", amountMinor: 1999, currency: "USD", occurredAt: "2025-05-31T12:00:00Z" },
+      { id: "r3", kind: "revenue", name: "team", amountMinor: 500, currency: "EUR", occurredAt: "2025-05-30T10:00:00Z" },
+      { id: "r4", kind: "revenue", name: "pro", amountMinor: 900, currency: "EUR", occurredAt: "2025-04-01T10:00:00Z" },
+    ],
+    { now: NOW }
+  ).accepted;
+  await insertUnifiedEvents(client, "prj_b", batch, NOW.toISOString());
+  await insertUnifiedEvents(client, "prj_c", validateUnifiedBatch([{ id: "o1", kind: "download", name: "other.dmg", occurredAt: "2025-05-31T10:00:00Z" }, { id: "o2", kind: "revenue", name: "pro", amountMinor: 1, currency: "USD", occurredAt: "2025-05-31T10:00:00Z" }], { now: NOW }).accepted, NOW.toISOString());
+
+  const summary = await loadUnifiedSummary(client, "prj_b", "2025-05-01T00:00:00.000Z");
+  assert.equal(summary.downloads.total, 3, "old download outside the window is excluded");
+  assert.deepEqual(summary.downloads.byName, [
+    { name: "app.dmg", count: 2 },
+    { name: "app.exe", count: 1 },
+  ]);
+  assert.deepEqual(summary.downloads.byRelease, [{ release: "1.0.0", count: 2 }], "null releases are not listed");
+  assert.deepEqual(summary.downloads.byEnvironment, [{ environment: "prod", count: 1 }]);
+  assert.deepEqual(summary.revenue.byCurrency, [
+    { currency: "USD", count: 2, amountMinor: 3998 },
+    { currency: "EUR", count: 1, amountMinor: 500 },
+  ]);
+  assert.deepEqual(summary.revenue.byName[0], { name: "pro", currency: "USD", count: 2, amountMinor: 3998 });
+  assert.deepEqual(summary.revenue.daily, [
+    { date: "2025-05-30", currency: "EUR", count: 1, amountMinor: 500 },
+    { date: "2025-05-31", currency: "USD", count: 2, amountMinor: 3998 },
+  ]);
+  client.close();
+});
+
 test("summary on a database without the unified table is empty, not an error", async () => {
   const { loadUnifiedSummary, isMissingUnifiedEventsTable, emptyUnifiedSummary } = await import(
     "../src/lib/events/store"

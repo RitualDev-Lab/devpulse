@@ -17,6 +17,7 @@ import { WebAnalyticsCard } from "../widgets/WebAnalyticsCard";
 import { LanguageSdkTabs } from "../LanguageSdkTabs";
 import { ExternalAnalyticsHub } from "../ExternalAnalyticsHub";
 import { EngagementAnalyticsPanel } from "../EngagementAnalyticsPanel";
+import { UnifiedBreakdownPanel } from "../UnifiedBreakdownPanel";
 import { RumWebVitalsPanel } from "../widgets/RumWebVitalsPanel";
 import { NlExplorerPanel } from "../widgets/NlExplorerPanel";
 import { ChartTableToggle } from "../widgets/ChartTableToggle";
@@ -185,6 +186,7 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
         <NlExplorerPanel projectId={project.id} isDemo={isDemo} />
         <RumWebVitalsPanel summary={summary?.webVitals || null} />
         <EngagementAnalyticsPanel projectId={project.id} isDemo={isDemo} />
+        <UnifiedBreakdownPanel projectId={project.id} view="downloads" isDemo={isDemo} />
 
         {/* Custom Event Metrics (trackMetric("active_jobs", 42)) */}
         {(initialData.customMetrics || []).length > 0 && (

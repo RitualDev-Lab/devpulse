@@ -55,6 +55,20 @@ export async function countUnifiedEventsByKind(
   return counts;
 }
 
+export interface UnifiedDownloadBreakdown {
+  total: number;
+  byName: Array<{ name: string; count: number }>;
+  byRelease: Array<{ release: string; count: number }>;
+  byEnvironment: Array<{ environment: string; count: number }>;
+}
+
+export interface UnifiedRevenueBreakdown {
+  /** Totals are per currency. Amounts are integer minor units (e.g. cents); currencies are never summed together. */
+  byCurrency: Array<{ currency: string; count: number; amountMinor: number }>;
+  byName: Array<{ name: string; currency: string; count: number; amountMinor: number }>;
+  daily: Array<{ date: string; currency: string; count: number; amountMinor: number }>;
+}
+
 export interface UnifiedSummary {
   windowStart: string;
   pageviews: number;
@@ -64,6 +78,8 @@ export interface UnifiedSummary {
   topCustomEvents: Array<{ name: string; count: number }>;
   daily: Array<{ date: string; pageviews: number; uniqueVisitors: number }>;
   countsByKind: Record<UnifiedEventKind, number>;
+  downloads: UnifiedDownloadBreakdown;
+  revenue: UnifiedRevenueBreakdown;
 }
 
 const SUMMARY_TOP_LIMIT = 10;
@@ -82,6 +98,8 @@ export function emptyUnifiedSummary(sinceIso: string): UnifiedSummary {
     topCustomEvents: [],
     daily: [],
     countsByKind: Object.fromEntries(UNIFIED_EVENT_KINDS.map((kind) => [kind, 0])) as Record<UnifiedEventKind, number>,
+    downloads: { total: 0, byName: [], byRelease: [], byEnvironment: [] },
+    revenue: { byCurrency: [], byName: [], daily: [] },
   };
 }
 
@@ -94,7 +112,20 @@ export async function loadUnifiedSummary(
   projectId: string,
   sinceIso: string
 ): Promise<UnifiedSummary> {
-  const [totals, paths, customs, daily, countsByKind] = await Promise.all([
+  const [
+    totals,
+    paths,
+    customs,
+    daily,
+    countsByKind,
+    downloadTotals,
+    downloadNames,
+    downloadReleases,
+    downloadEnvironments,
+    revenueByCurrency,
+    revenueByName,
+    revenueDaily,
+  ] = await Promise.all([
     client.execute({
       sql: `SELECT COUNT(*) AS pageviews, COUNT(DISTINCT visitor_id) AS unique_visitors
         FROM unified_events WHERE project_id = ? AND kind = 'pageview' AND occurred_at >= ?`,
@@ -120,6 +151,48 @@ export async function loadUnifiedSummary(
       args: [projectId, sinceIso],
     }),
     countUnifiedEventsByKind(client, projectId, sinceIso),
+    client.execute({
+      sql: `SELECT COUNT(*) AS total FROM unified_events
+        WHERE project_id = ? AND kind = 'download' AND occurred_at >= ?`,
+      args: [projectId, sinceIso],
+    }),
+    client.execute({
+      sql: `SELECT name, COUNT(*) AS total FROM unified_events
+        WHERE project_id = ? AND kind = 'download' AND occurred_at >= ?
+        GROUP BY name ORDER BY total DESC, name ASC LIMIT ?`,
+      args: [projectId, sinceIso, SUMMARY_TOP_LIMIT],
+    }),
+    client.execute({
+      sql: `SELECT release, COUNT(*) AS total FROM unified_events
+        WHERE project_id = ? AND kind = 'download' AND occurred_at >= ? AND release IS NOT NULL
+        GROUP BY release ORDER BY total DESC, release ASC LIMIT ?`,
+      args: [projectId, sinceIso, SUMMARY_TOP_LIMIT],
+    }),
+    client.execute({
+      sql: `SELECT environment, COUNT(*) AS total FROM unified_events
+        WHERE project_id = ? AND kind = 'download' AND occurred_at >= ? AND environment IS NOT NULL
+        GROUP BY environment ORDER BY total DESC, environment ASC LIMIT ?`,
+      args: [projectId, sinceIso, SUMMARY_TOP_LIMIT],
+    }),
+    client.execute({
+      sql: `SELECT currency, COUNT(*) AS total, COALESCE(SUM(amount_minor), 0) AS amount
+        FROM unified_events WHERE project_id = ? AND kind = 'revenue' AND occurred_at >= ?
+        GROUP BY currency ORDER BY amount DESC, currency ASC`,
+      args: [projectId, sinceIso],
+    }),
+    client.execute({
+      sql: `SELECT name, currency, COUNT(*) AS total, COALESCE(SUM(amount_minor), 0) AS amount
+        FROM unified_events WHERE project_id = ? AND kind = 'revenue' AND occurred_at >= ?
+        GROUP BY name, currency ORDER BY amount DESC, name ASC, currency ASC LIMIT ?`,
+      args: [projectId, sinceIso, SUMMARY_TOP_LIMIT],
+    }),
+    client.execute({
+      sql: `SELECT substr(occurred_at, 1, 10) AS day, currency, COUNT(*) AS total,
+          COALESCE(SUM(amount_minor), 0) AS amount
+        FROM unified_events WHERE project_id = ? AND kind = 'revenue' AND occurred_at >= ?
+        GROUP BY day, currency ORDER BY day ASC, currency ASC`,
+      args: [projectId, sinceIso],
+    }),
   ]);
 
   const row = totals.rows[0];
@@ -135,5 +208,33 @@ export async function loadUnifiedSummary(
       uniqueVisitors: Number(r.unique_visitors),
     })),
     countsByKind,
+    downloads: {
+      total: Number(downloadTotals.rows[0]?.total ?? 0),
+      byName: downloadNames.rows.map((r) => ({ name: String(r.name), count: Number(r.total) })),
+      byRelease: downloadReleases.rows.map((r) => ({ release: String(r.release), count: Number(r.total) })),
+      byEnvironment: downloadEnvironments.rows.map((r) => ({
+        environment: String(r.environment),
+        count: Number(r.total),
+      })),
+    },
+    revenue: {
+      byCurrency: revenueByCurrency.rows.map((r) => ({
+        currency: String(r.currency),
+        count: Number(r.total),
+        amountMinor: Number(r.amount),
+      })),
+      byName: revenueByName.rows.map((r) => ({
+        name: String(r.name),
+        currency: String(r.currency),
+        count: Number(r.total),
+        amountMinor: Number(r.amount),
+      })),
+      daily: revenueDaily.rows.map((r) => ({
+        date: String(r.day),
+        currency: String(r.currency),
+        count: Number(r.total),
+        amountMinor: Number(r.amount),
+      })),
+    },
   };
 }
