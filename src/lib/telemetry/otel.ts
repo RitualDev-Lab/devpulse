@@ -50,15 +50,28 @@ export function formatTraceparent(traceId: string, spanId: string): string {
   return `00-${traceId}-${spanId}-01`;
 }
 
+const MAX_METRIC_SERIES = 1000;
+const MAX_METRIC_LABEL_VALUE_LENGTH = 64;
+
 export class PrometheusRegistry {
   private readonly counters = new Map<string, number>();
 
+  /**
+   * Increments a counter. Distinct label sets are capped at MAX_METRIC_SERIES; anything beyond
+   * that folds into one overflow series so caller-controlled labels cannot grow memory forever.
+   */
   public inc(name: string, labels: Record<string, string> = {}, delta = 1): void {
     const labelStr = Object.entries(labels)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${k}="${String(v).replace(/["\\\n]/g, "_")}"`)
+      .map(([k, v]) => {
+        const value = String(v).slice(0, MAX_METRIC_LABEL_VALUE_LENGTH).replace(/["\\\n]/g, "_");
+        return `${k}="${value}"`;
+      })
       .join(",");
-    const key = labelStr ? `${name}{${labelStr}}` : name;
+    let key = labelStr ? `${name}{${labelStr}}` : name;
+    if (!this.counters.has(key) && this.counters.size >= MAX_METRIC_SERIES) {
+      key = `${name}{overflow="true"}`;
+    }
     this.counters.set(key, (this.counters.get(key) || 0) + delta);
   }
 

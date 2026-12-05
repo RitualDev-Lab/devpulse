@@ -218,10 +218,29 @@ Migrating from **OSSInsight**? Use the interactive converter at [`devpulse.ritua
 Query downloads, crashes, and upload source maps straight from your terminal (`cli/bin/devpulse.js`):
 
 ```bash
+npx @ritualdev-lab/devpulse-cli login          # hidden prompt; verifies the key, stores it (0600) under ~/.config/devpulse
 npx @ritualdev-lab/devpulse-cli status ritual-core
-export DEVPULSE_API_KEY=YOUR_API_KEY   # keeps the key out of shell history
 npx @ritualdev-lab/devpulse-cli crashes --project ritual-core --tail
 npx @ritualdev-lab/devpulse-cli upload-sourcemaps --release v1.0.0 --dir ./dist
+npx @ritualdev-lab/devpulse-cli logout        # removes the stored key
+```
+
+Keys resolve in this order: `--key`, `DEVPULSE_API_KEY` (or `DEVPULSE_TOKEN`), then the stored login. Prefer `login` or an environment variable; `--key` lands in shell history.
+
+### Release gate in CI
+
+`.github/actions/release-gate` fails the job unless the SLO gate passes. On pull requests, pass `github-token` to post or update a sticky comment with the verdict, crash-free rate, burn rate, and CLI status. The job needs `pull-requests: write` for that comment:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+steps:
+  - uses: RitualDev-Lab/devpulse/.github/actions/release-gate@main
+    with:
+      api-key: ${{ secrets.DEVPULSE_API_KEY }}
+      release: ${{ github.sha }}
+      github-token: ${{ github.token }}
 ```
 
 ---

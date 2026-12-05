@@ -11,6 +11,7 @@ import { decryptSecret } from "@/lib/security/crypto";
 import { sendTransactionalEmail } from "@/lib/alerts/email";
 import { apiError } from "@/lib/security/api-error";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { mintUnsubscribeToken, resolveUnsubscribeToken } from "@/lib/status/unsubscribe-token";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ function isValidEmail(email: string): boolean {
 
 /**
  * GET /api/v1/status/subscribe
- *  - ?token=... -> one-click email unsubscribe link
+ *  - ?token=... -> legacy unsubscribe links; redirects to the confirmation page (never unsubscribes on GET)
  *  - ?projectId=... -> returns public active subscriber count
  */
 export async function GET(req: NextRequest) {
@@ -29,25 +30,9 @@ export async function GET(req: NextRequest) {
     const projectId = req.nextUrl.searchParams.get("projectId")?.trim();
 
     if (token) {
-      const [sub] = await db
-        .select()
-        .from(statusSubscribers)
-        .where(eq(statusSubscribers.unsubscribeToken, token))
-        .limit(1);
-
-      if (!sub) {
-        return NextResponse.json({ error: "Invalid or expired unsubscribe token" }, { status: 404 });
-      }
-
-      await db
-        .update(statusSubscribers)
-        .set({ isActive: false })
-        .where(eq(statusSubscribers.id, sub.id));
-
-      return new NextResponse(
-        `<!doctype html><html><body style="font-family:system-ui;background:#09090b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;"><div style="max-width:420px;padding:24px;border:1px solid #27272a;border-radius:16px;background:#18181b;"><h2 style="margin:0 0 8px;">Unsubscribed</h2><p style="color:#a1a1aa;font-size:14px;">You will no longer receive uptime incident notifications from this DevPulse status page.</p></div></body></html>`,
-        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
-      );
+      const target = new URL("/api/v1/status/unsubscribe", req.nextUrl.origin);
+      target.searchParams.set("token", token);
+      return NextResponse.redirect(target, 302);
     }
 
     if (!projectId) {
@@ -121,7 +106,7 @@ export async function POST(req: NextRequest) {
     const token = crypto.randomUUID().replace(/-/g, "");
     const id = `ssub_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
 
-    await db
+    const [subscriber] = await db
       .insert(statusSubscribers)
       .values({
         id,
@@ -136,12 +121,14 @@ export async function POST(req: NextRequest) {
           isActive: true,
           unsubscribeToken: token,
         },
-      });
+      })
+      .returning({ id: statusSubscribers.id, unsubscribeToken: statusSubscribers.unsubscribeToken });
 
     // Best-effort welcome email when project owner configured transactional email
     if (project.emailApiKeyEncrypted || process.env.RESEND_API_KEY) {
       const emailKey = await decryptSecret(project.emailApiKeyEncrypted).catch(() => null);
-      const unsubUrl = `${PUBLIC_APP_URL}/api/v1/status/subscribe?token=${token}`;
+      const unsubToken = await mintUnsubscribeToken(subscriber);
+      const unsubUrl = `${PUBLIC_APP_URL}/api/v1/status/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
       await sendTransactionalEmail({
         to: email,
         subject: `[${project.name}] Subscribed to Status Updates`,
@@ -169,10 +156,17 @@ export async function DELETE(req: NextRequest) {
     if (!token) {
       return NextResponse.json({ error: "Missing unsubscribe token" }, { status: 400 });
     }
+    const resolution = await resolveUnsubscribeToken(token);
+    if (resolution.status !== "ok") {
+      return NextResponse.json(
+        { error: resolution.status === "expired" ? "Unsubscribe token expired" : "Invalid unsubscribe token" },
+        { status: resolution.status === "expired" ? 410 : 404 }
+      );
+    }
     await db
       .update(statusSubscribers)
       .set({ isActive: false })
-      .where(eq(statusSubscribers.unsubscribeToken, token));
+      .where(eq(statusSubscribers.id, resolution.subscriber.id));
     return NextResponse.json({ success: true });
   } catch (err: any) {
     return apiError(err, "Failed to unsubscribe", 500);

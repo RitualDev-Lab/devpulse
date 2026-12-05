@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { buildVisitorId } from "@/lib/analytics/visitor";
 import { buildFallbackDemoProject, DEMO_PROJECT_ID, DEMO_PROJECT_SLUG, isPublicDemoProject } from "@/lib/security/demo-project";
 import { resolveSafeGatewayTargetUrl } from "@/lib/security/gateway-target";
+import { buildRateLimitHeaders, checkPublicRouteRateLimit } from "@/lib/security/rate-limit";
 import {
   corsJsonResponse,
   corsPreflightResponse,
@@ -12,6 +13,9 @@ import {
 } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
+
+const MAX_SLUG_LENGTH = 100;
+const MAX_TARGET_LENGTH = 64;
 
 export async function OPTIONS() {
   return corsPreflightResponse("GET, OPTIONS");
@@ -26,7 +30,27 @@ export async function GET(
   context: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await context.params;
+  if (slug.length > MAX_SLUG_LENGTH) {
+    return corsJsonResponse({ error: "Project gateway slug not found" }, 404);
+  }
+
+  const rl = await checkPublicRouteRateLimit(req.headers, {
+    scope: "gateway",
+    limit: 60,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return corsJsonResponse(
+      { error: "Gateway rate limit exceeded" },
+      429,
+      buildRateLimitHeaders(rl)
+    );
+  }
+
   const target = (req.nextUrl.searchParams.get("target") || "github").trim();
+  if (target.length > MAX_TARGET_LENGTH) {
+    return corsJsonResponse({ error: `target must be at most ${MAX_TARGET_LENGTH} characters` }, 400);
+  }
   const version = (req.nextUrl.searchParams.get("ver") || "latest").slice(0, 48);
   const format = (req.nextUrl.searchParams.get("format") || "redirect").toLowerCase();
 

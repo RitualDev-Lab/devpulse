@@ -24,7 +24,7 @@ export function getAlertInteractiveSecret(overrideSecret?: string): string {
   ).trim();
 }
 
-async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await globalThis.crypto.subtle.importKey(
     "raw",

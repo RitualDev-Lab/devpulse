@@ -4,6 +4,10 @@ import { projects, errorEvents } from "@/db/schema";
 import { eq, count, and } from "drizzle-orm";
 import { enqueueProjectSnapshotRefresh, readProjectSnapshots } from "@/lib/dashboard/snapshots";
 import { REGISTRY_ADAPTERS } from "@/lib/integrations/registry-adapter";
+import { checkPublicRouteRateLimit } from "@/lib/security/rate-limit";
+
+const MAX_SLUG_LENGTH = 100;
+const MAX_TYPE_LENGTH = 32;
 
 interface BadgeRouteParams {
   params: Promise<{
@@ -63,10 +67,41 @@ function generateSvgBadge(rawLabel: string, rawValue: string, rawColor: string):
 </svg>`;
 }
 
-export async function GET(_req: NextRequest, { params }: BadgeRouteParams) {
+export async function GET(req: NextRequest, { params }: BadgeRouteParams) {
   try {
     const { type, slug } = await params;
     const cleanSlug = slug.replace(/\.svg$/i, "");
+
+    if (cleanSlug.length > MAX_SLUG_LENGTH || type.length > MAX_TYPE_LENGTH) {
+      return new NextResponse(generateSvgBadge("devpulse", "not found", "#71717a"), {
+        status: 404,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; sandbox",
+          "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=600",
+        },
+      });
+    }
+
+    const rl = await checkPublicRouteRateLimit(req.headers, {
+      scope: "badge",
+      limit: 300,
+      windowSeconds: 60,
+      resource: cleanSlug,
+    });
+    if (!rl.allowed) {
+      return new NextResponse(generateSvgBadge("devpulse", "rate limited", "#71717a"), {
+        status: 429,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; sandbox",
+          "Cache-Control": "no-store",
+          "Retry-After": String(rl.retryAfterSeconds),
+        },
+      });
+    }
 
     let project = null;
     try {

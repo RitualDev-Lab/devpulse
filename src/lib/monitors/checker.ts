@@ -6,6 +6,7 @@ import { decryptSecret } from "@/lib/security/crypto";
 import { buildDowntimeEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
 import { validatePublicUrl, validateResolvedPublicUrl } from "@/lib/security/ssrf";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { mintUnsubscribeToken } from "@/lib/status/unsubscribe-token";
 import { createOrUpdateMonitorIncident } from "@/lib/incidents/engine";
 
 export function isValidPublicMonitorUrl(rawUrl: string): { valid: boolean; reason?: string; normalized?: string } {
@@ -211,15 +212,16 @@ async function persistCheckResult(
           errorMessage,
         });
         await Promise.allSettled(
-          subscribers.map((sub) =>
-            sendTransactionalEmail({
+          subscribers.map(async (sub) => {
+            const unsubToken = await mintUnsubscribeToken(sub);
+            return sendTransactionalEmail({
               to: sub.email,
               subject: `[Status Update] ${project.name}: ${monitor.name} Disruption Detected`,
-              html: `${baseHtml}<p style="font-size:12px;color:#71717a;margin-top:16px;"><a href="${PUBLIC_APP_URL}/api/v1/status/subscribe?token=${encodeURIComponent(sub.unsubscribeToken)}">Unsubscribe from ${project.name} status notifications</a></p>`,
+              html: `${baseHtml}<p style="font-size:12px;color:#71717a;margin-top:16px;"><a href="${PUBLIC_APP_URL}/api/v1/status/unsubscribe?token=${encodeURIComponent(unsubToken)}">Unsubscribe from ${project.name} status notifications</a></p>`,
               provider: project.emailProvider,
               apiKey: emailKey,
-            })
-          )
+            });
+          })
         );
       }
   }

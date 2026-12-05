@@ -16,6 +16,17 @@ function stripPort(hostHeader: string): string {
   return hostHeader.split(":")[0].trim().toLowerCase();
 }
 
+// Top-level segments the app serves. Anything else is bucketed as "other" so metric labels stay bounded.
+const KNOWN_ROUTE_GROUPS = new Set([
+  "/", "/api", "/dashboard", "/portal", "/report", "/pulse", "/auth", "/embed",
+  "/trust", "/privacy", "/docs", "/accessibility", "/ossinsight-alternative",
+]);
+
+function routeGroup(pathname: string): string {
+  const first = `/${pathname.split("/")[1] ?? ""}`;
+  return KNOWN_ROUTE_GROUPS.has(first) ? first : "other";
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const requestId = extractOrCreateRequestId(request.headers);
@@ -27,7 +38,7 @@ export function proxy(request: NextRequest) {
     traceId,
     requestId.replace(/[^0-9a-f]/g, "").padEnd(16, "0").slice(0, 16)
   );
-  devpulseMetrics.inc("devpulse_proxy_requests_total", { pathname: pathname.slice(0, 64) });
+  devpulseMetrics.inc("devpulse_proxy_requests_total", { route_group: routeGroup(pathname) });
   const attachCorrelation = (res: NextResponse) => {
     res.headers.set("X-Request-Id", requestId);
     res.headers.set("traceparent", traceparent);

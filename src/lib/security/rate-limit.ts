@@ -222,6 +222,25 @@ export function getClientIp(headers: Headers): string {
 }
 
 /**
+ * Shared per-caller limiter for public, unauthenticated routes (gateway, ping, badge).
+ * Keys on the client IP, optionally narrowed by a resource key so one busy resource cannot starve others.
+ */
+export async function checkPublicRouteRateLimit(
+  headers: Headers,
+  opts: { scope: string; limit: number; windowSeconds: number; resource?: string }
+): Promise<RateLimitResult> {
+  const ip = getClientIp(headers);
+  const resource = opts.resource?.trim();
+  return checkRateLimit({
+    key: `${opts.scope}:${ip}${resource ? `:${resource}` : ""}`,
+    limit: opts.limit,
+    windowSeconds: opts.windowSeconds,
+    shards: 4,
+    shardSeed: ip,
+  });
+}
+
+/**
  * Verifies a Cloudflare Turnstile token via challenges.cloudflare.com/turnstile/v0/siteverify.
  */
 export async function verifyTurnstileToken(

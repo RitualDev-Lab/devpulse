@@ -1,8 +1,13 @@
 import { NextRequest } from "next/server";
 import { processHeartbeatPing } from "@/lib/monitors/heartbeat";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
+import { buildRateLimitHeaders, checkPublicRouteRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
+
+const MAX_MONITOR_KEY_LENGTH = 128;
+const MAX_MESSAGE_LENGTH = 500;
+const MAX_BODY_LENGTH = 8192;
 
 export async function OPTIONS() {
   return corsPreflightResponse("GET, POST, OPTIONS");
@@ -18,16 +23,46 @@ async function handlePing(
     if (!cleanKey) {
       return corsJsonResponse({ error: "Missing monitorKey" }, 400);
     }
+    if (cleanKey.length > MAX_MONITOR_KEY_LENGTH) {
+      return corsJsonResponse({ error: "Heartbeat monitor not found" }, 404);
+    }
+
+    const rl = await checkPublicRouteRateLimit(req.headers, {
+      scope: "ping",
+      limit: 120,
+      windowSeconds: 60,
+      resource: cleanKey,
+    });
+    if (!rl.allowed) {
+      return corsJsonResponse(
+        { error: "Heartbeat ping rate limit exceeded" },
+        429,
+        buildRateLimitHeaders(rl)
+      );
+    }
 
     let stateParam = (req.nextUrl.searchParams.get("state") || "finish").toLowerCase();
     let durationMs: number | null = null;
     let message: string | null = req.nextUrl.searchParams.get("message");
 
     if (req.method === "POST") {
-      const body = await req.json().catch(() => ({}));
+      const raw = await req.text();
+      if (raw.length > MAX_BODY_LENGTH) {
+        return corsJsonResponse({ error: "Heartbeat payload too large" }, 413);
+      }
+      const body = (() => {
+        try {
+          return JSON.parse(raw || "{}") ?? {};
+        } catch {
+          return {};
+        }
+      })();
       if (typeof body.state === "string") stateParam = body.state.toLowerCase();
       if (typeof body.durationMs === "number") durationMs = body.durationMs;
       if (typeof body.message === "string") message = body.message;
+    }
+    if (message && message.length > MAX_MESSAGE_LENGTH) {
+      message = message.slice(0, MAX_MESSAGE_LENGTH);
     }
 
     const normalizedState =

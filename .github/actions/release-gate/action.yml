@@ -22,6 +22,10 @@ inputs:
     description: "DevPulse API base URL"
     required: false
     default: "https://devpulse.ritualdev.in"
+  github-token:
+    description: "Token used to post or update the SLO result comment on pull requests (pass github.token with pull-requests: write). Leave empty to skip the comment."
+    required: false
+    default: ""
 
 outputs:
   passed:
@@ -48,23 +52,59 @@ runs:
         GATE_MIN_CRASH_FREE: ${{ inputs.min-crash-free }}
         GATE_MAX_BURN_RATE: ${{ inputs.max-burn-rate }}
         GATE_ENDPOINT: ${{ inputs.endpoint }}
+        GATE_VERDICT_FILE: ${{ runner.temp }}/devpulse-release-gate.json
       run: |
         ARGS=(release gate --min-crash-free "$GATE_MIN_CRASH_FREE" --max-burn-rate "$GATE_MAX_BURN_RATE" --endpoint "$GATE_ENDPOINT" --json)
         if [ -n "$GATE_RELEASE" ]; then
           ARGS+=(--release "$GATE_RELEASE")
         fi
-        # Keep the CLI exit status: a failed request must fail the gate, not be swallowed.
+        # Keep the CLI exit status. The verdict is enforced by the final step so the PR comment can still be posted.
         set +e
         OUT=$(npx -y @ritualdev-lab/devpulse-cli "${ARGS[@]}")
         CLI_STATUS=$?
         set -e
         echo "$OUT"
+        printf '%s' "$OUT" > "$GATE_VERDICT_FILE"
         # Only an explicit passed === true verdict from a successful run passes. Missing or unparseable output fails closed.
         PASSED=$(echo "$OUT" | node -e "let d=null; try { d=JSON.parse(require('fs').readFileSync(0,'utf8')); } catch {} console.log(String(Boolean(d && d.passed === true && $CLI_STATUS === 0)))")
         CFR=$(echo "$OUT" | node -e "let d=null; try { d=JSON.parse(require('fs').readFileSync(0,'utf8')); } catch {} console.log(d && typeof d.crashFreeRate === 'number' ? d.crashFreeRate : 'unknown')")
         echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
         echo "crash_free_rate=$CFR" >> "$GITHUB_OUTPUT"
+        echo "cli_status=$CLI_STATUS" >> "$GITHUB_OUTPUT"
+
+    - name: Post SLO result to pull request
+      if: always() && github.event_name == 'pull_request' && inputs.github-token != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GATE_VERDICT_FILE: ${{ runner.temp }}/devpulse-release-gate.json
+        GATE_CLI_STATUS: ${{ steps.gate.outputs.cli_status }}
+        GATE_RELEASE: ${{ inputs.release }}
+        GATE_MIN_CRASH_FREE: ${{ inputs.min-crash-free }}
+        GATE_MAX_BURN_RATE: ${{ inputs.max-burn-rate }}
+      run: |
+        BODY_FILE="$RUNNER_TEMP/devpulse-release-gate-comment.md"
+        node "$GITHUB_ACTION_PATH/render-comment.js" > "$BODY_FILE"
+        MARKER='<!-- devpulse-release-gate -->'
+        # Update the existing sticky comment when present so reruns do not spam the PR.
+        COMMENT_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --jq ".[] | select(.body | contains(\"$MARKER\")) | .id" | head -n 1)
+        if [ -n "$COMMENT_ID" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" -F body=@"$BODY_FILE" > /dev/null
+        else
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@"$BODY_FILE" > /dev/null
+        fi
+
+    - name: Enforce release gate verdict
+      if: always()
+      shell: bash
+      env:
+        PASSED: ${{ steps.gate.outputs.passed }}
+        CFR: ${{ steps.gate.outputs.crash_free_rate }}
+        MIN_CRASH_FREE: ${{ inputs.min-crash-free }}
+      run: |
         if [ "$PASSED" != "true" ]; then
-          echo "::error::DevPulse Release Gate failed (CLI exit ${CLI_STATUS}): crash-free rate=${CFR} (threshold=${GATE_MIN_CRASH_FREE}%)"
+          echo "::error::DevPulse Release Gate failed: crash-free rate=${CFR} (threshold=${MIN_CRASH_FREE}%). See the job summary or PR comment for the reasons."
           exit 1
         fi

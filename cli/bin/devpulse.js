@@ -11,8 +11,9 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { compileSymCacheFromFile } = require("../lib/symcache");
+const { readCredentials, writeCredentials, deleteCredentials, resolveApiKey, isWellFormedKey, readSecret, credentialsPath } = require("../lib/credentials");
 
-const DEFAULT_HOST = process.env.DEVPULSE_HOST || "https://devpulse.ritualdev.in";
+const DEFAULT_HOST = process.env.DEVPULSE_HOST || readCredentials()?.endpoint || "https://devpulse.ritualdev.in";
 const DEFAULT_SLUG = process.env.DEVPULSE_PROJECT || "ritual-core";
 
 function fetchJson(url) {
@@ -78,7 +79,7 @@ async function handleStatus(slug) {
 async function handleCrashes(rawArgs) {
   const { flags, positional } = parseArgs(rawArgs);
   const slug = flags.project || positional[0] || DEFAULT_SLUG;
-  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN;
+  const apiKey = resolveApiKey(flags.key);
   const host = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
   const limit = Math.min(100, Math.max(1, Number(flags.limit || 20)));
   const status = flags.status || "all";
@@ -86,7 +87,7 @@ async function handleCrashes(rawArgs) {
   const jsonMode = flags.json === "true" || flags.json === true;
 
   if (!apiKey) {
-    console.error("❌ Authentication required: pass --key <telemetryApiKey> or set DEVPULSE_API_KEY.");
+    console.error("❌ Authentication required: run `devpulse login`, pass --key <telemetryApiKey>, or set DEVPULSE_API_KEY.");
     process.exit(1);
   }
 
@@ -238,7 +239,7 @@ function collectUploadableArtifacts(dir, baseDir, acc = []) {
 async function handleUploadSourcemaps(rawArgs) {
   printHeader();
   const flags = parseFlags(rawArgs);
-  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN;
+  const apiKey = resolveApiKey(flags.key);
   const release = flags.release;
   const targetDir = path.resolve(flags.dir || "./dist");
   const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
@@ -307,14 +308,14 @@ async function handleUploadSourcemaps(rawArgs) {
 async function handleReleaseGate(rawArgs) {
   const sub = rawArgs[0] === "gate" ? rawArgs.slice(1) : rawArgs;
   const flags = parseFlags(sub);
-  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN;
+  const apiKey = resolveApiKey(flags.key);
   const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
   const minCrashFree = Number(flags["min-crash-free"] || "99.5");
   const maxBurnRate = Number(flags["max-burn-rate"] || "14.4");
   const jsonMode = flags.json === "true" || flags.json === true;
 
   if (!apiKey) {
-    console.error("❌ Authentication required: pass --key <telemetryApiKey> or set DEVPULSE_API_KEY.");
+    console.error("❌ Authentication required: run `devpulse login`, pass --key <telemetryApiKey>, or set DEVPULSE_API_KEY.");
     process.exit(1);
   }
 
@@ -378,11 +379,11 @@ async function handleDoctor(rawArgs) {
   printHeader();
   const flags = parseFlags(rawArgs);
   const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
-  const apiKey = flags.key || process.env.DEVPULSE_API_KEY || process.env.DEVPULSE_TOKEN || "";
+  const apiKey = resolveApiKey(flags.key);
   let failed = !apiKey;
   console.log("🩺 Running DevPulse Environment Doctor...\n");
   console.log(`   • Target Endpoint : ${endpoint}`);
-  console.log(`   • Telemetry Key   : ${apiKey ? apiKey.slice(0, 12) + "..." : "❌ Missing (set DEVPULSE_API_KEY)"}`);
+  console.log(`   • Telemetry Key   : ${apiKey ? apiKey.slice(0, 12) + "..." : "❌ Missing (run devpulse login or set DEVPULSE_API_KEY)"}`);
   console.log(`   • Node Runtime    : ${process.version}`);
 
   // Authenticated read of the same endpoint `crashes` uses: checks reachability and the key together.
@@ -416,6 +417,54 @@ async function handleDoctor(rawArgs) {
   if (failed) process.exitCode = 1;
 }
 
+async function handleLogin(rawArgs) {
+  printHeader();
+  const { flags } = parseArgs(rawArgs);
+  const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
+  console.log(`🔐 Logging in to ${endpoint}`);
+  console.log("   Paste your project telemetry key (dp_live_...). Input is hidden; piped stdin also works.\n");
+
+  let key = "";
+  try {
+    key = (await readSecret("   Telemetry key: ")).trim();
+  } catch (err) {
+    console.error(`❌ ${err.message}`);
+    process.exit(1);
+  }
+  if (!isWellFormedKey(key)) {
+    console.error("❌ That does not look like a DevPulse telemetry key. Nothing was saved.");
+    process.exit(1);
+  }
+
+  // Verify against the authenticated read endpoint before storing anything.
+  try {
+    const res = await fetch(`${endpoint}/api/v1/event?limit=1`, {
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) {
+      console.error(`❌ Key rejected by ${endpoint} (HTTP ${res.status}). Nothing was saved.`);
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error(`❌ Could not verify the key (${err.message}). Nothing was saved.`);
+    process.exit(1);
+  }
+
+  const file = writeCredentials({ apiKey: key, endpoint });
+  console.log(`\n✅ Logged in. Key stored at ${file}`);
+  console.log("   Commands now use it automatically. Run `devpulse logout` to remove it.\n");
+}
+
+function handleLogout() {
+  printHeader();
+  if (deleteCredentials()) {
+    console.log(`✅ Removed stored key (${credentialsPath()}).\n`);
+  } else {
+    console.log("No stored login found.\n");
+  }
+}
+
 function handleInit() {
   printHeader();
   console.log("🚀 Quickstart Configuration (Zero-Leak Sovereign Telemetry):\n");
@@ -433,6 +482,8 @@ function handleHelp() {
   console.log("Usage: devpulse <command> [options]\n");
   console.log("Commands:");
   console.log("  \x1b[36minit\x1b[0m                      Print SDK setup & CI quickstart");
+  console.log("  \x1b[36mlogin\x1b[0m             [flags] Store a telemetry key locally (hidden prompt; --endpoint)");
+  console.log("  \x1b[36mlogout\x1b[0m                   Remove the stored telemetry key");
   console.log("  \x1b[36mdoctor\x1b[0m            [flags] Verify CLI keys, runtime & edge reachability");
   console.log("  \x1b[36mstatus\x1b[0m            [slug]  Print package downloads, release status & badges");
   console.log("  \x1b[36mcrashes\x1b[0m           [slug]  Stream live crashes (--key, --project, --tail, --json)");
@@ -442,7 +493,7 @@ function handleHelp() {
   console.log("      --key <apiKey>          Project telemetry API key (or DEVPULSE_API_KEY)");
   console.log("      --release <version>     Release version tag (e.g. v1.4.2)");
   console.log("      --dir <distDir>         Build output directory (default: ./dist)");
-  console.log("      Keys: prefer DEVPULSE_API_KEY (or DEVPULSE_TOKEN) over --key, which lands in shell history.");
+  console.log("      Keys: run `devpulse login` once. Otherwise use DEVPULSE_API_KEY (or DEVPULSE_TOKEN); --key lands in shell history.");
   console.log("  \x1b[36mhelp\x1b[0m                      Display this help manual\n");
   console.log("Examples:");
   console.log("  $ npx @ritualdev-lab/devpulse-cli doctor --key dp_live_xxx");
@@ -456,6 +507,12 @@ const targetSlug = args[1] || DEFAULT_SLUG;
 switch (command) {
   case "init":
     handleInit();
+    break;
+  case "login":
+    handleLogin(args.slice(1));
+    break;
+  case "logout":
+    handleLogout();
     break;
   case "doctor":
     handleDoctor(args.slice(1));
