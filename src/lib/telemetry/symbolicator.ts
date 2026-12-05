@@ -4,6 +4,57 @@
  * back to original source files, line numbers, columns, symbols, and code frames.
  */
 
+export const MAX_EDGE_INLINE_SOURCEMAP_BYTES = 5 * 1024 * 1024; // 5 MiB per artifact inside 128 MB isolate
+export const MAX_EDGE_TOTAL_SOURCEMAP_BYTES = 16 * 1024 * 1024; // 16 MiB cumulative cap per request
+
+export function getMaxEdgeInlineSourceMapBytes(): number {
+  const configured = Number(process.env.MAX_EDGE_INLINE_SOURCEMAP_BYTES);
+  if (Number.isFinite(configured) && configured >= 64 * 1024 && configured <= 25 * 1024 * 1024) {
+    return Math.floor(configured);
+  }
+  return MAX_EDGE_INLINE_SOURCEMAP_BYTES;
+}
+
+export function isHeavyNativeBinaryArtifact(filePath: string): boolean {
+  const lower = filePath.toLowerCase();
+  return (
+    (lower.endsWith(".dwarf") ||
+      lower.endsWith(".dsym") ||
+      lower.endsWith(".so") ||
+      lower.endsWith(".pdb") ||
+      lower.endsWith(".wasm")) &&
+    !lower.endsWith(".symcache.json")
+  );
+}
+
+/**
+ * Separates source-map artifacts into V8-safe inline candidates (<= 5 MiB and <= 16 MiB total,
+ * excluding uncompiled native DWARF/dSYM binaries) vs heavy artifacts that must offload out of
+ * 128 MB Workers isolates (to CLI pre-compiled SymCache v1 or external symbolicator container).
+ */
+export function partitionSourceMapsByEdgeBudget<
+  T extends { filePath: string; sizeBytes?: number | null },
+>(
+  maps: T[],
+  maxInlineBytes: number = getMaxEdgeInlineSourceMapBytes(),
+  maxTotalBytes: number = MAX_EDGE_TOTAL_SOURCEMAP_BYTES
+): { inlineMaps: T[]; offloadMaps: T[] } {
+  const inlineMaps: T[] = [];
+  const offloadMaps: T[] = [];
+  let runningBytes = 0;
+
+  for (const m of maps) {
+    const size = Math.max(0, Number(m.sizeBytes || 0));
+    if (isHeavyNativeBinaryArtifact(m.filePath) || size > maxInlineBytes || runningBytes + size > maxTotalBytes) {
+      offloadMaps.push(m);
+      continue;
+    }
+    runningBytes += size;
+    inlineMaps.push(m);
+  }
+  return { inlineMaps, offloadMaps };
+}
+
 export interface SourceMapV3 {
   version: number;
   file?: string;

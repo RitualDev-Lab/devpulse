@@ -7,6 +7,9 @@ import { resolveProjectAccess } from "@/lib/security/rbac";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { checkAndReserveStorageQuota } from "@/lib/storage/quota";
 import { putR2Object } from "@/lib/storage/r2";
+import { getCloudflareEnv } from "@/lib/cloudflare/env";
+import { processDeferredResymbolication } from "@/lib/ingest/processors";
+import { getMaxEdgeInlineSourceMapBytes } from "@/lib/telemetry/symbolicator";
 import { isPublicDemoProject, rejectDemoMutation } from "@/lib/security/demo-project";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 
@@ -141,8 +144,40 @@ export async function POST(req: NextRequest) {
         sizeBytes,
       });
 
+      const requiresOffload = sizeBytes > getMaxEdgeInlineSourceMapBytes();
+      const cfEnv = getCloudflareEnv();
+      let resymbolicationQueued = false;
+      if (!requiresOffload) {
+        if (cfEnv?.DEVPULSE_INGEST_QUEUE) {
+          await cfEnv.DEVPULSE_INGEST_QUEUE.send(
+            {
+              kind: "resymbolicate_release",
+              projectId: targetProject.id,
+              version,
+              requestedAt: new Date().toISOString(),
+            },
+            { contentType: "json" }
+          ).catch(() => {});
+          resymbolicationQueued = true;
+        } else {
+          await processDeferredResymbolication({
+            projectId: targetProject.id,
+            version,
+          }).catch(() => {});
+        }
+      }
+
       return corsJsonResponse(
-        { success: true, mapId, r2ObjectKey: objectKey, version, filePath, sizeBytes },
+        {
+          success: true,
+          mapId,
+          r2ObjectKey: objectKey,
+          version,
+          filePath,
+          sizeBytes,
+          requiresOffload,
+          resymbolicationQueued,
+        },
         201
       );
     }

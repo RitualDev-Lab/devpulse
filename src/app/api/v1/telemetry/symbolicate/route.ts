@@ -8,8 +8,11 @@ import { resolveUserStorageContext } from "@/lib/storage/quota";
 import { getR2ObjectText } from "@/lib/storage/r2";
 import {
   extractStackTraceFromR2Payload,
+  MAX_EDGE_TOTAL_SOURCEMAP_BYTES,
+  partitionSourceMapsByEdgeBudget,
   symbolicateStackTrace,
 } from "@/lib/telemetry/symbolicator";
+import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
 
 export const dynamic = "force-dynamic";
 
@@ -140,21 +143,65 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { inlineMaps, offloadMaps } = partitionSourceMapsByEdgeBudget(mapRows);
+
     const artifacts = (
       await Promise.all(
-        mapRows.map(async (m) => {
+        inlineMaps.map(async (m) => {
           const content = await getR2ObjectText(storageCtx.credentials!, m.r2ObjectKey);
           return content ? { filePath: m.filePath, content } : null;
         })
       )
     ).filter((x): x is { filePath: string; content: string } => x !== null);
 
-    const result = symbolicateStackTrace(stackTrace, artifacts);
+    let result = symbolicateStackTrace(stackTrace, artifacts);
+
+    // Optional remote container offload when >5 MB maps or raw DWARF artifacts are present
+    const offloadEndpointRaw = process.env.DEVPULSE_OFFLOAD_SYMBOLICATION_URL?.trim();
+    let offloadAttempted = false;
+    if (offloadMaps.length > 0 && offloadEndpointRaw) {
+      try {
+        const safeUrl = assertSafePublicHttpsUrl(offloadEndpointRaw);
+        offloadAttempted = true;
+        const offRes = await fetch(safeUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(process.env.DEVPULSE_OFFLOAD_TOKEN
+              ? { Authorization: `Bearer ${process.env.DEVPULSE_OFFLOAD_TOKEN}` }
+              : {}),
+          },
+          body: JSON.stringify({
+            projectId,
+            version,
+            stackTrace: result.decodedTrace || stackTrace,
+            r2Keys: offloadMaps.map((m) => m.r2ObjectKey),
+          }),
+          signal: AbortSignal.timeout(4000),
+        });
+        if (offRes.ok) {
+          const remoteJson = (await offRes.json()) as Partial<typeof result>;
+          if (remoteJson.decodedTrace && typeof remoteJson.symbolicatedCount === "number") {
+            result = { ...result, ...remoteJson } as typeof result;
+          }
+        }
+      } catch {
+        // Offload best-effort; isolate stays protected from OOM either way
+      }
+    }
 
     return NextResponse.json({
       ...result,
       version: version || mapRows[0]?.version || null,
       availableMapsCount: mapRows.length,
+      offloadRequired: offloadMaps.length > 0,
+      offloadAttempted,
+      edgeBudgetBytes: MAX_EDGE_TOTAL_SOURCEMAP_BYTES,
+      skippedOversizedMaps: offloadMaps.map((m) => ({
+        filePath: m.filePath,
+        sizeBytes: m.sizeBytes,
+        reason: "Exceeds 5 MiB V8 isolate inline budget or raw native binary (compile via CLI SymCache)",
+      })),
     });
   } catch (err: any) {
     console.error("POST /api/v1/telemetry/symbolicate error:", err);

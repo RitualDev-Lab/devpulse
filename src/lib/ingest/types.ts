@@ -6,6 +6,7 @@ import type { NormalizedLogEntry } from "@/lib/logs/loki-parser";
 export interface CrashEventQueueMessage {
   kind: "crash_event";
   eventId: string;
+  idempotencyKey?: string;
   project: VerifiedProjectRecord;
   body: Record<string, unknown>;
   validated: ValidatedEventSchemaResult;
@@ -17,6 +18,7 @@ export interface CrashEventQueueMessage {
 export interface OtlpTracesQueueMessage {
   kind: "otlp_traces";
   projectId: string;
+  idempotencyKey?: string;
   traces: NormalizedTraceSummary[];
   receivedAt: string;
 }
@@ -24,6 +26,7 @@ export interface OtlpTracesQueueMessage {
 export interface LokiLogsQueueMessage {
   kind: "loki_logs";
   projectId: string;
+  idempotencyKey?: string;
   entries: NormalizedLogEntry[];
   receivedAt: string;
 }
@@ -36,8 +39,28 @@ export interface SnapshotRefreshQueueMessage {
   requestedAt: string;
 }
 
+export interface R2ClaimCheckQueueMessage {
+  kind: "r2_claim_check";
+  claimId: string;
+  idempotencyKey?: string;
+  originalKind: "crash_event" | "otlp_traces" | "loki_logs";
+  projectId: string;
+  r2Key: string;
+  payloadBytes: number;
+  receivedAt: string;
+}
+
+export interface ResymbolicateReleaseQueueMessage {
+  kind: "resymbolicate_release";
+  projectId: string;
+  version: string;
+  requestedAt: string;
+}
+
 export type DevPulseIngestQueueMessage =
   | CrashEventQueueMessage
   | OtlpTracesQueueMessage
   | LokiLogsQueueMessage
-  | SnapshotRefreshQueueMessage;
+  | SnapshotRefreshQueueMessage
+  | R2ClaimCheckQueueMessage
+  | ResymbolicateReleaseQueueMessage;

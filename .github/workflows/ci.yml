@@ -139,6 +139,10 @@ jobs:
         run: npm run build:cf
       - name: Validate Wrangler Worker Bundle (Dry-Run)
         run: npx wrangler deploy --dry-run --outdir /tmp/wrangler-dist --env production
+      - name: Build & Verify Lightweight Ingest Worker (< 500 KiB gzip)
+        run: |
+          npm run build:ingest
+          npx wrangler deploy --dry-run --config workers/ingest/wrangler.toml --env production
       - name: Workers Runtime Smoke Test (workerd preview)
         run: |
           npx wrangler dev --port 8787 \

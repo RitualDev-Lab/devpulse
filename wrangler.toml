@@ -26,6 +26,10 @@ binding = "ASSETS"
 [observability]
 enabled = true
 
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01
+
 upload_source_maps = true
 
 [triggers]
@@ -65,6 +69,12 @@ max_batch_timeout = 2
 max_retries = 5
 dead_letter_queue = "devpulse-ingest-dlq"
 
+[[queues.consumers]]
+queue = "devpulse-ingest-dlq"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 2
+
 [[analytics_engine_datasets]]
 binding = "DEVPULSE_AE"
 dataset = "devpulse_telemetry"
@@ -94,6 +104,10 @@ binding = "ASSETS"
 
 [env.staging.observability]
 enabled = true
+
+[env.staging.observability.traces]
+enabled = true
+head_sampling_rate = 0.01
 
 [env.staging.triggers]
 crons = ["0 */6 * * *"]
@@ -132,6 +146,12 @@ max_batch_timeout = 2
 max_retries = 5
 dead_letter_queue = "devpulse-ingest-staging-dlq"
 
+[[env.staging.queues.consumers]]
+queue = "devpulse-ingest-staging-dlq"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 2
+
 [[env.staging.analytics_engine_datasets]]
 binding = "DEVPULSE_AE"
 dataset = "devpulse_telemetry_staging"
@@ -157,6 +177,10 @@ binding = "ASSETS"
 
 [env.production.observability]
 enabled = true
+
+[env.production.observability.traces]
+enabled = true
+head_sampling_rate = 0.01
 
 [env.production.triggers]
 crons = ["0 */6 * * *"]
@@ -193,6 +217,12 @@ max_batch_size = 50
 max_batch_timeout = 2
 max_retries = 5
 dead_letter_queue = "devpulse-ingest-dlq"
+
+[[env.production.queues.consumers]]
+queue = "devpulse-ingest-dlq"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 2
 
 [[env.production.analytics_engine_datasets]]
 binding = "DEVPULSE_AE"

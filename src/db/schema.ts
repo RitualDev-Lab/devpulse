@@ -209,6 +209,8 @@ export const errorEvents = sqliteTable("error_events", {
   githubIssueUrl: text("github_issue_url"),
   githubPrNumber: integer("github_pr_number"),
   githubPrUrl: text("github_pr_url"),
+  pendingSymbolication: integer("pending_symbolication", { mode: "boolean" }).default(false).notNull(),
+  symbolicatedTrace: text("symbolicated_trace"),
   createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
 
@@ -923,5 +925,26 @@ export const metricsHourly = sqliteTable("metrics_hourly", {
   sourceType: text("source_type").default("web").notNull(),
   hits: integer("hits").default(0).notNull(),
   updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+export const ingestIdempotency = sqliteTable("ingest_idempotency", {
+  idempotencyKey: text("idempotency_key").primaryKey(),
+  projectId: text("project_id").notNull(),
+  kind: text("kind").notNull(),
+  eventId: text("event_id"),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+export const ingestDeadLetters = sqliteTable("ingest_dead_letters", {
+  id: text("id").primaryKey(),
+  queueName: text("queue_name").notNull(),
+  messageId: text("message_id"),
+  kind: text("kind").notNull(),
+  projectId: text("project_id"),
+  r2ArchiveKey: text("r2_archive_key"),
+  payloadBytes: integer("payload_bytes").default(0).notNull(),
+  summary: text("summary"),
+  receivedAt: text("received_at"),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
 

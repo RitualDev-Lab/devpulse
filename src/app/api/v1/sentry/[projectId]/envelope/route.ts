@@ -5,6 +5,8 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { verifyTelemetryApiKey, hashApiKey } from "@/lib/security/api-keys";
 import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
+import { getCloudflareEnv } from "@/lib/cloudflare/env";
+import { extractIdempotencyKey, tryClaimIngestIdempotency } from "@/lib/ingest/claim-check";
 import { getMaxEventBytes, readBoundedRequestText, reserveAtomicEventQuotaSlot } from "@/lib/validation/event-ingest";
 import { extractSentryKeyFromHeaders, parseSentryEnvelope } from "@/lib/telemetry/sentry-envelope";
 import { computeSemanticGroupKey } from "@/lib/crashes/impact";
@@ -54,6 +56,21 @@ export async function POST(
   if (!parsed.ok) {
     return corsJsonResponse({ error: parsed.error }, 400);
   }
+
+  const envelopeEventId = parsed.events[0]?.eventId || `sen_${Date.now()}`;
+  const idempotencyKey = extractIdempotencyKey(req.headers, envelopeEventId);
+  if (idempotencyKey) {
+    const claimed = await tryClaimIngestIdempotency({
+      idempotencyKey,
+      projectId: project.id,
+      kind: "sentry_envelope",
+      eventId: envelopeEventId,
+    });
+    if (!claimed.fresh) {
+      return corsJsonResponse({ id: envelopeEventId, deduplicated: true, ingested: 0 }, 200);
+    }
+  }
+  void getCloudflareEnv();
 
   if (project.workspaceId) {
     const wsId = project.workspaceId;

@@ -58,10 +58,24 @@ export interface RateLimitBindingLike {
   limit: (options: { key: string }) => Promise<{ success: boolean }>;
 }
 
+export interface QueueMessageLike<T = unknown> {
+  id?: string;
+  body: T;
+  ack: () => void;
+  retry: () => void;
+}
+
+export interface QueueBatchLike<T = unknown> {
+  queue?: string;
+  messages: Array<QueueMessageLike<T>>;
+}
+
 export interface DevPulseCloudflareEnv {
   ASSETS?: { fetch: (req: Request) => Promise<Response> };
   DEVPULSE_R2?: R2BucketLike;
   DEVPULSE_INGEST_QUEUE?: QueueLike;
+  DEVPULSE_INGEST_DLQ?: QueueLike;
+  DEVPULSE_INGEST?: { fetch: (req: Request) => Promise<Response> };
   DEVPULSE_AE?: AnalyticsEngineDatasetLike;
   DEVPULSE_LIVE_ROOM?: DurableObjectNamespaceLike;
   DEVPULSE_RATE_LIMITER?: DurableObjectNamespaceLike;

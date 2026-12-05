@@ -1,6 +1,7 @@
 import type {
   CloudflareExecutionCtxLike,
   DevPulseCloudflareEnv,
+  QueueBatchLike,
 } from "@/lib/cloudflare/env";
 import type { DevPulseIngestQueueMessage } from "@/lib/ingest/types";
 
@@ -195,20 +196,18 @@ export async function handleScheduledCron(
 }
 
 export async function handleIngestQueue(
-  batch: {
-    queue?: string;
-    messages: Array<{
-      id?: string;
-      body: DevPulseIngestQueueMessage;
-      ack: () => void;
-      retry: () => void;
-    }>;
-  },
+  batch: QueueBatchLike<DevPulseIngestQueueMessage>,
   env: DevPulseCloudflareEnv,
   ctx: CloudflareExecutionCtxLike
 ): Promise<void> {
   attachWorkerContext(env, ctx);
   // Lazy import after attachWorkerContext so src/db/index.ts sees TURSO_DATABASE_URL & TURSO_AUTH_TOKEN from env.
-  const { processIngestQueueBatch } = await import("@/lib/ingest/processors");
+  const { processDeadLetterQueueBatch, processIngestQueueBatch } = await import(
+    "@/lib/ingest/processors"
+  );
+  if (typeof batch.queue === "string" && batch.queue.endsWith("-dlq")) {
+    await processDeadLetterQueueBatch(batch.queue, batch.messages, env);
+    return;
+  }
   await processIngestQueueBatch(batch.messages, env);
 }

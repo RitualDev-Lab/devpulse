@@ -1,0 +1,145 @@
+# Standalone Lightweight Edge Ingestion & Queue Worker (`devpulse-ingest`)
+# Keeps ingestion cold-starts well below 500 KiB gzipped and isolates hot beacons from OpenNext.
+# Build + Budget Check: `npm run build:ingest`
+
+name = "devpulse-ingest"
+main = "dist/worker.js"
+compatibility_date = "2025-03-01"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01
+
+[vars]
+R2_BUCKET_NAME = "devpulse-storage"
+DEVPULSE_QUEUE_CLAIM_THRESHOLD_BYTES = "61440"
+MAX_EDGE_INLINE_SOURCEMAP_BYTES = "5242880"
+
+[[services]]
+binding = "DEVPULSE_WEB"
+service = "devpulse"
+
+[[r2_buckets]]
+binding = "DEVPULSE_R2"
+bucket_name = "devpulse-storage"
+
+[[ratelimits]]
+name = "CF_INGEST_RATE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 1000, period = 60 }
+
+[[queues.producers]]
+queue = "devpulse-ingest"
+binding = "DEVPULSE_INGEST_QUEUE"
+
+[[analytics_engine_datasets]]
+binding = "DEVPULSE_AE"
+dataset = "devpulse_telemetry"
+
+[[durable_objects.bindings]]
+name = "DEVPULSE_LIVE_ROOM"
+class_name = "DevPulseLiveRoom"
+script_name = "devpulse"
+
+[[durable_objects.bindings]]
+name = "DEVPULSE_RATE_LIMITER"
+class_name = "DevPulseRateLimiter"
+script_name = "devpulse"
+
+[env.staging]
+name = "devpulse-ingest-staging"
+
+[env.staging.vars]
+R2_BUCKET_NAME = "devpulse-storage-staging"
+NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
+DEVPULSE_QUEUE_CLAIM_THRESHOLD_BYTES = "61440"
+MAX_EDGE_INLINE_SOURCEMAP_BYTES = "5242880"
+
+[env.staging.observability]
+enabled = true
+
+[env.staging.observability.traces]
+enabled = true
+head_sampling_rate = 0.01
+
+[[env.staging.services]]
+binding = "DEVPULSE_WEB"
+service = "devpulse-staging"
+
+[[env.staging.r2_buckets]]
+binding = "DEVPULSE_R2"
+bucket_name = "devpulse-storage-staging"
+
+[[env.staging.ratelimits]]
+name = "CF_INGEST_RATE_LIMIT"
+namespace_id = "1002"
+simple = { limit = 1000, period = 60 }
+
+[[env.staging.queues.producers]]
+queue = "devpulse-ingest-staging"
+binding = "DEVPULSE_INGEST_QUEUE"
+
+[[env.staging.analytics_engine_datasets]]
+binding = "DEVPULSE_AE"
+dataset = "devpulse_telemetry_staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "DEVPULSE_LIVE_ROOM"
+class_name = "DevPulseLiveRoom"
+script_name = "devpulse-staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "DEVPULSE_RATE_LIMITER"
+class_name = "DevPulseRateLimiter"
+script_name = "devpulse-staging"
+
+[env.production]
+name = "devpulse-ingest"
+
+[env.production.vars]
+R2_BUCKET_NAME = "devpulse-storage"
+NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
+DEVPULSE_QUEUE_CLAIM_THRESHOLD_BYTES = "61440"
+MAX_EDGE_INLINE_SOURCEMAP_BYTES = "5242880"
+
+[env.production.observability]
+enabled = true
+
+[env.production.observability.traces]
+enabled = true
+head_sampling_rate = 0.01
+
+[[env.production.services]]
+binding = "DEVPULSE_WEB"
+service = "devpulse"
+
+[[env.production.r2_buckets]]
+binding = "DEVPULSE_R2"
+bucket_name = "devpulse-storage"
+
+[[env.production.ratelimits]]
+name = "CF_INGEST_RATE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 1000, period = 60 }
+
+[[env.production.queues.producers]]
+queue = "devpulse-ingest"
+binding = "DEVPULSE_INGEST_QUEUE"
+
+[[env.production.analytics_engine_datasets]]
+binding = "DEVPULSE_AE"
+dataset = "devpulse_telemetry"
+
+[[env.production.durable_objects.bindings]]
+name = "DEVPULSE_LIVE_ROOM"
+class_name = "DevPulseLiveRoom"
+script_name = "devpulse"
+
+[[env.production.durable_objects.bindings]]
+name = "DEVPULSE_RATE_LIMITER"
+class_name = "DevPulseRateLimiter"
+script_name = "devpulse"

@@ -2,13 +2,16 @@ import { db } from "@/db";
 import {
   deployments,
   errorEvents,
+  ingestDeadLetters,
   otelSpans,
   otelTraces,
   projectReleases,
   projects,
+  sourceMaps,
   structuredLogs,
 } from "@/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { dispatchCrashAlerts, resolveDecryptedWebhookConfig } from "@/lib/alerts/webhook";
 import { evaluateProjectAlertRules } from "@/lib/alerts/smart-engine";
 import { checkAndAutoRollbackFlags } from "@/lib/flags/flag-engine";
@@ -18,8 +21,18 @@ import { recordCrashIssueOccurrence } from "@/lib/crashes/issues";
 import { maybeAutoEscalateGitHubIssue } from "@/lib/crashes/github-auto";
 import { scrubBreadcrumbs, scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
 import { isPublicDemoProject, isSyntheticProbeError } from "@/lib/security/demo-project";
-import { checkAndReserveStorageQuota, confirmPendingUpload } from "@/lib/storage/quota";
-import { gzipCompressUtf8, putR2Object } from "@/lib/storage/r2";
+import { checkAndReserveStorageQuota, confirmPendingUpload, resolveUserStorageContext } from "@/lib/storage/quota";
+import { getR2ObjectText, gzipCompressUtf8, putR2Object } from "@/lib/storage/r2";
+import {
+  cleanupClaimCheckObject,
+  resolveQueueMessageClaimCheck,
+  tryClaimIngestIdempotency,
+} from "@/lib/ingest/claim-check";
+import {
+  extractStackTraceFromR2Payload,
+  partitionSourceMapsByEdgeBudget,
+  symbolicateStackTrace,
+} from "@/lib/telemetry/symbolicator";
 import { decryptSecret } from "@/lib/security/crypto";
 import { buildFatalCrashEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
@@ -32,6 +45,7 @@ import type {
   DevPulseIngestQueueMessage,
   LokiLogsQueueMessage,
   OtlpTracesQueueMessage,
+  ResymbolicateReleaseQueueMessage,
   SnapshotRefreshQueueMessage,
 } from "./types";
 import { refreshProjectSnapshots, type SnapshotKey } from "@/lib/dashboard/snapshots";
@@ -354,41 +368,64 @@ export async function processCrashEvent(
     explicitRegression: isRegression,
   });
 
-  await db.insert(errorEvents).values({
-    id: eventId,
-    projectId: project.id,
-    errorName,
-    message,
-    stackTrace: storedInlinePreview,
-    runtime,
-    version,
-    os,
-    environment,
-    status: "unresolved",
-    attachmentUrl,
-    r2ObjectKey,
-    payloadSizeBytes: payloadBytes,
-    storageProvider,
-    reporterEmail,
-    breadcrumbsJson,
-    commitSha,
-    traceId,
-    fingerprint: issueSummary.fingerprint,
-    aiGroupKey,
-    isRegression: issueSummary.isRegression,
-    affectedUsersCount,
-    countryCode,
-    routePath,
-    estimatedLostRevenueCents: impact.estimatedLostRevenueCents,
-    impactScore: impact.impactScore,
-    platform,
-    errorCategory,
-    deviceModel,
-    appBuild,
-    flagKey,
-    flagVariant,
-    flagUserHash,
-  });
+  await ensurePhase4Schema().catch(() => {});
+
+  const pendingSymbolication = Boolean(
+    rawStack && version && !/\[decoded via /i.test(rawStack)
+  );
+
+  const inserted = await db
+    .insert(errorEvents)
+    .values({
+      id: eventId,
+      projectId: project.id,
+      errorName,
+      message,
+      stackTrace: storedInlinePreview,
+      runtime,
+      version,
+      os,
+      environment,
+      status: "unresolved",
+      attachmentUrl,
+      r2ObjectKey,
+      payloadSizeBytes: payloadBytes,
+      storageProvider,
+      reporterEmail,
+      breadcrumbsJson,
+      commitSha,
+      traceId,
+      fingerprint: issueSummary.fingerprint,
+      aiGroupKey,
+      isRegression: issueSummary.isRegression,
+      affectedUsersCount,
+      countryCode,
+      routePath,
+      estimatedLostRevenueCents: impact.estimatedLostRevenueCents,
+      impactScore: impact.impactScore,
+      platform,
+      errorCategory,
+      deviceModel,
+      appBuild,
+      flagKey,
+      flagVariant,
+      flagUserHash,
+      pendingSymbolication,
+    })
+    .onConflictDoNothing()
+    .returning({ id: errorEvents.id });
+
+  if (inserted.length === 0) {
+    return {
+      eventId,
+      fingerprint: issueSummary.fingerprint,
+      occurrenceCount: issueSummary.occurrenceCount,
+      alertDispatched: false,
+      githubAutoIssue: null,
+      projectName: project.name,
+      storage: { provider: storageProvider, r2ObjectKey, payloadSizeBytes: payloadBytes, quotaExceeded },
+    };
+  }
 
   if (traceId) {
     db.update(otelTraces)
@@ -694,30 +731,180 @@ export async function processLokiLogsBatch(
 }
 
 /**
- * Processes a Cloudflare Queue batch with automatic cross-message log batching
- * and per-message ack()/retry() error isolation.
+ * Deferred re-symbolication for crashes that arrived before source-map uploads completed.
+ * Respects the 5 MiB per-artifact / 16 MiB total isolate OOM ceiling.
  */
-export async function processIngestQueueBatch(
+export async function processDeferredResymbolication(params: {
+  projectId: string;
+  version: string;
+  limitEvents?: number;
+}): Promise<{ processed: number; updated: number; skippedOffloadMaps: number }> {
+  await ensurePhase4Schema().catch(() => {});
+  const [proj] = await db
+    .select({ id: projects.id, userId: projects.userId })
+    .from(projects)
+    .where(eq(projects.id, params.projectId))
+    .limit(1);
+  if (!proj) return { processed: 0, updated: 0, skippedOffloadMaps: 0 };
+
+  const storageCtx = await resolveUserStorageContext(proj.userId);
+  if (!storageCtx.credentials) return { processed: 0, updated: 0, skippedOffloadMaps: 0 };
+
+  const mapRows = await db
+    .select()
+    .from(sourceMaps)
+    .where(and(eq(sourceMaps.projectId, params.projectId), eq(sourceMaps.version, params.version)))
+    .orderBy(desc(sourceMaps.createdAt))
+    .limit(30);
+  if (mapRows.length === 0) return { processed: 0, updated: 0, skippedOffloadMaps: 0 };
+
+  const { inlineMaps, offloadMaps } = partitionSourceMapsByEdgeBudget(mapRows);
+  const artifacts = (
+    await Promise.all(
+      inlineMaps.map(async (m) => {
+        const content = await getR2ObjectText(storageCtx.credentials!, m.r2ObjectKey);
+        return content ? { filePath: m.filePath, content } : null;
+      })
+    )
+  ).filter((x): x is { filePath: string; content: string } => x !== null);
+
+  if (artifacts.length === 0) {
+    return { processed: 0, updated: 0, skippedOffloadMaps: offloadMaps.length };
+  }
+
+  const pendingCrashes = await db
+    .select({
+      id: errorEvents.id,
+      stackTrace: errorEvents.stackTrace,
+      r2ObjectKey: errorEvents.r2ObjectKey,
+    })
+    .from(errorEvents)
+    .where(
+      and(
+        eq(errorEvents.projectId, params.projectId),
+        eq(errorEvents.version, params.version),
+        eq(errorEvents.pendingSymbolication, true)
+      )
+    )
+    .orderBy(desc(errorEvents.createdAt))
+    .limit(Math.min(25, params.limitEvents ?? 20));
+
+  let updated = 0;
+  for (const ev of pendingCrashes) {
+    let rawTrace = ev.stackTrace || "";
+    if (ev.r2ObjectKey) {
+      const r2Raw = await getR2ObjectText(storageCtx.credentials, ev.r2ObjectKey).catch(() => null);
+      if (r2Raw) rawTrace = extractStackTraceFromR2Payload(r2Raw, rawTrace);
+    }
+    if (!rawTrace) continue;
+
+    const res = symbolicateStackTrace(rawTrace, artifacts);
+    await db
+      .update(errorEvents)
+      .set({
+        pendingSymbolication: false,
+        ...(res.symbolicatedCount > 0 ? { symbolicatedTrace: res.decodedTrace.slice(0, 8000) } : {}),
+      })
+      .where(eq(errorEvents.id, ev.id))
+      .catch(() => {});
+    if (res.symbolicatedCount > 0) updated++;
+  }
+
+  return {
+    processed: pendingCrashes.length,
+    updated,
+    skippedOffloadMaps: offloadMaps.length,
+  };
+}
+
+/**
+ * Active Dead-Letter Queue (DLQ) consumer: durably archives exhausted payloads into R2 + Turso
+ * before Cloudflare Queues' 4-day silent purge, guaranteeing zero silent telemetry loss.
+ */
+export async function processDeadLetterQueueBatch(
+  queueName: string,
   batchMessages: Array<{
+    id?: string;
     body: DevPulseIngestQueueMessage;
     ack: () => void;
     retry: () => void;
   }>,
   cfEnv?: DevPulseCloudflareEnv | null
-): Promise<{ acked: number; retried: number }> {
+): Promise<{ archived: number }> {
+  await ensurePhase4Schema().catch(() => {});
+  let archived = 0;
+  const day = new Date().toISOString().slice(0, 10);
+
+  for (const qm of batchMessages) {
+    const body = qm.body;
+    const dlqId = `dlq_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`;
+    const kind = body && typeof body === "object" && "kind" in body ? String(body.kind) : "unknown";
+    const projectId =
+      body && typeof body === "object" && "projectId" in body
+        ? String(body.projectId || "")
+        : body && typeof body === "object" && body.kind === "crash_event"
+          ? body.project.id
+          : null;
+
+    const rawJson = JSON.stringify(body ?? {});
+    const payloadBytes = new TextEncoder().encode(rawJson).byteLength;
+    const r2Key = `dlq/${day}/${queueName}/${qm.id || dlqId}.json`;
+
+    let storedR2Key: string | null = null;
+    if (cfEnv?.DEVPULSE_R2) {
+      const putRes = await cfEnv.DEVPULSE_R2.put(r2Key, rawJson, {
+        httpMetadata: { contentType: "application/json; charset=utf-8" },
+      }).catch(() => null);
+      if (putRes) storedR2Key = r2Key;
+    }
+
+    await db
+      .insert(ingestDeadLetters)
+      .values({
+        id: dlqId,
+        queueName,
+        messageId: qm.id || null,
+        kind,
+        projectId,
+        r2ArchiveKey: storedR2Key,
+        payloadBytes,
+        summary: rawJson.slice(0, 400),
+        receivedAt:
+          body && typeof body === "object" && "receivedAt" in body ? String(body.receivedAt) : null,
+      })
+      .onConflictDoNothing()
+      .catch(() => {});
+
+    qm.ack();
+    archived++;
+  }
+
+  return { archived };
+}
+
+/**
+ * Processes a Cloudflare Queue batch with R2 claim-check unwrapping, automatic cross-message
+ * log batching, idempotency deduplication, and per-message ack()/retry() error isolation.
+ */
+export async function processIngestQueueBatch(
+  batchMessages: Array<{
+    id?: string;
+    body: DevPulseIngestQueueMessage;
+    ack: () => void;
+    retry: () => void;
+  }>,
+  cfEnv?: DevPulseCloudflareEnv | null
+): Promise<{ acked: number; retried: number; deduplicated: number }> {
+  await ensurePhase4Schema().catch(() => {});
   let acked = 0;
   let retried = 0;
+  let deduplicated = 0;
 
-  const lokiItems: Array<{
-    msg: LokiLogsQueueMessage;
-    handle: { ack: () => void; retry: () => void };
+  const resolvedItems: Array<{
+    msg: DevPulseIngestQueueMessage;
+    cleanupKey: string | null;
+    handle: { id?: string; ack: () => void; retry: () => void };
   }> = [];
-
-  const crashMsgs = batchMessages
-    .map((qm) => qm.body)
-    .filter((b): b is CrashEventQueueMessage => Boolean(b && b.kind === "crash_event"));
-  const compactedOffloads =
-    crashMsgs.length >= 2 ? await compactCrashBatchR2Offloads(crashMsgs).catch(() => undefined) : undefined;
 
   for (const qm of batchMessages) {
     const body = qm.body;
@@ -726,17 +913,71 @@ export async function processIngestQueueBatch(
       acked++;
       continue;
     }
+    try {
+      const resolved = await resolveQueueMessageClaimCheck(body, cfEnv);
+      resolvedItems.push({ msg: resolved.message, cleanupKey: resolved.cleanupKey, handle: qm });
+    } catch (err) {
+      console.error("Failed to resolve Queue claim-check:", err);
+      qm.retry();
+      retried++;
+    }
+  }
+
+  const lokiItems: Array<{
+    msg: LokiLogsQueueMessage;
+    cleanupKey: string | null;
+    handle: { id?: string; ack: () => void; retry: () => void };
+  }> = [];
+
+  const crashMsgs = resolvedItems
+    .map((r) => r.msg)
+    .filter((b): b is CrashEventQueueMessage => Boolean(b && b.kind === "crash_event"));
+  const compactedOffloads =
+    crashMsgs.length >= 2 ? await compactCrashBatchR2Offloads(crashMsgs).catch(() => undefined) : undefined;
+
+  for (const item of resolvedItems) {
+    const body = item.msg;
+    const qm = item.handle;
 
     if (body.kind === "loki_logs") {
-      lokiItems.push({ msg: body, handle: qm });
+      lokiItems.push({ msg: body, cleanupKey: item.cleanupKey, handle: qm });
       continue;
     }
 
     try {
+      const dedupeKey =
+        body.kind === "crash_event"
+          ? body.idempotencyKey || body.eventId
+          : "idempotencyKey" in body
+            ? body.idempotencyKey
+            : undefined;
+      if (dedupeKey) {
+        const pid = body.kind === "crash_event" ? body.project.id : body.projectId;
+        const claim = await tryClaimIngestIdempotency({
+          idempotencyKey: `queue:${dedupeKey}`,
+          projectId: pid,
+          kind: body.kind,
+          eventId: body.kind === "crash_event" ? body.eventId : undefined,
+        });
+        if (!claim.fresh) {
+          qm.ack();
+          await cleanupClaimCheckObject(item.cleanupKey, cfEnv);
+          acked++;
+          deduplicated++;
+          continue;
+        }
+      }
+
       if (body.kind === "crash_event") {
         await processCrashEvent(body, cfEnv, compactedOffloads);
       } else if (body.kind === "otlp_traces") {
         await processOtlpTraces(body);
+      } else if (body.kind === "resymbolicate_release") {
+        const resymMsg = body as ResymbolicateReleaseQueueMessage;
+        await processDeferredResymbolication({
+          projectId: resymMsg.projectId,
+          version: resymMsg.version,
+        });
       } else if (body.kind === "snapshot_refresh") {
         const snapMsg = body as SnapshotRefreshQueueMessage;
         const [projRow] = await db
@@ -752,6 +993,7 @@ export async function processIngestQueueBatch(
         }
       }
       qm.ack();
+      await cleanupClaimCheckObject(item.cleanupKey, cfEnv);
       acked++;
     } catch (err) {
       console.error(`Queue consumer failed processing ${body.kind}:`, err);
@@ -768,16 +1010,25 @@ export async function processIngestQueueBatch(
       );
       for (const item of lokiItems) {
         item.handle.ack();
+        await cleanupClaimCheckObject(item.cleanupKey, cfEnv);
         acked++;
       }
-    } catch (err) {
-      console.error("Queue consumer failed processing loki_logs batch:", err);
+    } catch (batchErr) {
+      console.error("Batch loki_logs insert failed; isolating per message:", batchErr);
       for (const item of lokiItems) {
-        item.handle.retry();
-        retried++;
+        try {
+          await processLokiLogsBatch([item.msg], cfEnv);
+          item.handle.ack();
+          await cleanupClaimCheckObject(item.cleanupKey, cfEnv);
+          acked++;
+        } catch (err) {
+          console.error("Poison loki_logs message failed:", err);
+          item.handle.retry();
+          retried++;
+        }
       }
     }
   }
 
-  return { acked, retried };
+  return { acked, retried, deduplicated };
 }

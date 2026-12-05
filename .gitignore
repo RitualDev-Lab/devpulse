@@ -42,6 +42,7 @@ local.db*
 .open-next/
 .worker-next/
 .wrangler/
+workers/ingest/dist/
 
 # typescript
 *.tsbuildinfo

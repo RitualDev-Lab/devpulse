@@ -12,6 +12,7 @@ import { refreshAllProjectSnapshots } from "@/lib/dashboard/snapshots";
 import { pruneExpiredRateLimits } from "@/lib/security/rate-limit";
 import { pruneExpiredPendingUploads } from "@/lib/storage/quota";
 import { purgeExpiredTelemetryForAllTiers, syncR2RetentionLifecycle } from "@/lib/retention/worker";
+import { rollupAnalyticsEngineToLongTermStorage } from "@/lib/retention/ae-rollup";
 import { apiError } from "@/lib/security/api-error";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,7 @@ async function handleSync(req: NextRequest) {
       prunedPendingUploads,
       retentionSummary,
       r2LifecycleSummary,
+      aeRollupSummary,
     ] = await Promise.all([
       syncAllProjects({ offset, limit }),
       refreshAllProjectSnapshots(limit).catch(() => ({ refreshed: 0, projectIds: [] })),
@@ -75,6 +77,14 @@ async function handleSync(req: NextRequest) {
         byTier: {},
       })),
       syncR2RetentionLifecycle().catch(() => ({ applied: false })),
+      rollupAnalyticsEngineToLongTermStorage({ limitProjects: limit }).catch(() => ({
+        day: new Date().toISOString().slice(0, 10),
+        source: "turso_daily_aggregation" as const,
+        projectsRolledUp: 0,
+        tursoRowsUpserted: 0,
+        r2ArchiveKey: null,
+        retentionHorizonDays: 365 as const,
+      })),
     ]);
 
     // Dispatch weekly maintainer digest for projects opted into digestEnabled (>7 days since lastDigestSentAt)
@@ -116,6 +126,7 @@ async function handleSync(req: NextRequest) {
         prunedPendingUploads,
         retentionSummary,
         r2LifecycleSummary,
+        aeRollupSummary,
       },
       digestsSent,
       details: results,

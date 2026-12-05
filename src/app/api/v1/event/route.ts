@@ -13,6 +13,11 @@ import { apiError } from "@/lib/security/api-error";
 import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
 import { processCrashEvent } from "@/lib/ingest/processors";
 import { shouldSampleEvent } from "@/lib/ingest/sampling";
+import {
+  extractIdempotencyKey,
+  sendQueueMessageWithClaimCheck,
+  tryClaimIngestIdempotency,
+} from "@/lib/ingest/claim-check";
 import type { CrashEventQueueMessage } from "@/lib/ingest/types";
 import {
   corsJsonResponse,
@@ -269,6 +274,39 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const eventId = `err_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const idempotencyKey =
+      extractIdempotencyKey(
+        req.headers,
+        typeof body.eventId === "string"
+          ? body.eventId
+          : typeof body.event_id === "string"
+            ? body.event_id
+            : typeof body.idempotencyKey === "string"
+              ? body.idempotencyKey
+              : null
+      ) || undefined;
+
+    if (idempotencyKey) {
+      const claimed = await tryClaimIngestIdempotency({
+        idempotencyKey,
+        projectId: project.id,
+        kind: "crash_event",
+        eventId,
+      });
+      if (!claimed.fresh) {
+        return eventJson(
+          {
+            success: true,
+            deduplicated: true,
+            eventId,
+            project: project.name,
+          },
+          202
+        );
+      }
+    }
+
     // Enforce Workspace Monthly Event Cap atomically (awaited conditional increment prevents concurrency race)
     if (project.workspaceId) {
       const workspaceId = project.workspaceId;
@@ -316,7 +354,6 @@ export async function POST(req: NextRequest) {
       attachmentUrl = rawAttachment.trim();
     }
 
-    const eventId = `err_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const countryCode = extractCountryCode(req.headers, body);
     const runtime = String(body.runtime || "node").slice(0, 50);
     const environment = String(body.environment || "production").slice(0, 50);
@@ -340,6 +377,7 @@ export async function POST(req: NextRequest) {
     const queueMsg: CrashEventQueueMessage = {
       kind: "crash_event",
       eventId,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       project,
       body: body as Record<string, unknown>,
       validated: validatedSchema.value,
@@ -357,11 +395,16 @@ export async function POST(req: NextRequest) {
 
     const forceSync = req.nextUrl.searchParams.get("sync") === "1";
     if (cfEnv?.DEVPULSE_INGEST_QUEUE && !forceSync) {
-      await cfEnv.DEVPULSE_INGEST_QUEUE.send(queueMsg, { contentType: "json" });
+      const enqueueRes = await sendQueueMessageWithClaimCheck({
+        queue: cfEnv.DEVPULSE_INGEST_QUEUE,
+        message: queueMsg,
+        cfEnv,
+      });
       return eventJson(
         {
           success: true,
           queued: true,
+          claimChecked: enqueueRes.claimChecked,
           eventId,
           project: project.name,
         },

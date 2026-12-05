@@ -5,6 +5,10 @@ import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
 import { processOtlpTraces } from "@/lib/ingest/processors";
+import {
+  extractIdempotencyKey,
+  sendQueueMessageWithClaimCheck,
+} from "@/lib/ingest/claim-check";
 import { readBoundedRequestText } from "@/lib/validation/event-ingest";
 import type { OtlpTracesQueueMessage } from "@/lib/ingest/types";
 
@@ -116,18 +120,30 @@ export async function POST(req: NextRequest) {
       cfEnv
     );
 
+    const idempotencyKey =
+      extractIdempotencyKey(req.headers, traces[0]?.traceId || null) || undefined;
     const queueMsg: OtlpTracesQueueMessage = {
       kind: "otlp_traces",
       projectId: project.id,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       traces: traces.slice(0, 20),
       receivedAt: new Date().toISOString(),
     };
 
     const forceSync = req.nextUrl.searchParams.get("sync") === "1";
     if (cfEnv?.DEVPULSE_INGEST_QUEUE && !forceSync) {
-      await cfEnv.DEVPULSE_INGEST_QUEUE.send(queueMsg, { contentType: "json" });
+      const enqueueRes = await sendQueueMessageWithClaimCheck({
+        queue: cfEnv.DEVPULSE_INGEST_QUEUE,
+        message: queueMsg,
+        cfEnv,
+      });
       return NextResponse.json(
-        { partialSuccess: { rejectedSpans: 0 }, queued: true, queuedTraces: queueMsg.traces.length },
+        {
+          partialSuccess: { rejectedSpans: 0 },
+          queued: true,
+          claimChecked: enqueueRes.claimChecked,
+          queuedTraces: queueMsg.traces.length,
+        },
         { status: 202, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }

@@ -5,6 +5,10 @@ import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { getCloudflareEnv, writeAnalyticsEngineBatch } from "@/lib/cloudflare/env";
 import { processLokiLogsBatch } from "@/lib/ingest/processors";
+import {
+  extractIdempotencyKey,
+  sendQueueMessageWithClaimCheck,
+} from "@/lib/ingest/claim-check";
 import { readBoundedRequestBytes, readBoundedRequestText } from "@/lib/validation/event-ingest";
 import { decodeLokiPushProtobuf, LokiBinaryLimitError } from "@/lib/logs/loki-protobuf";
 import type { LokiLogsQueueMessage } from "@/lib/ingest/types";
@@ -149,16 +153,22 @@ export async function POST(req: NextRequest) {
       cfEnv
     );
 
+    const idempotencyKey = extractIdempotencyKey(req.headers, headerTraceId || null) || undefined;
     const queueMsg: LokiLogsQueueMessage = {
       kind: "loki_logs",
       projectId: project.id,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       entries,
       receivedAt: new Date().toISOString(),
     };
 
     const forceSync = req.nextUrl.searchParams.get("sync") === "1";
     if (cfEnv?.DEVPULSE_INGEST_QUEUE && !forceSync) {
-      await cfEnv.DEVPULSE_INGEST_QUEUE.send(queueMsg, { contentType: "json" });
+      await sendQueueMessageWithClaimCheck({
+        queue: cfEnv.DEVPULSE_INGEST_QUEUE,
+        message: queueMsg,
+        cfEnv,
+      });
       return new NextResponse(null, { status: 204, headers: { ...CORS_HEADERS, ...rlHeaders } });
     }
 
