@@ -72,44 +72,8 @@ export interface VerifiedProjectRecord {
  * in telemetry_keys. Falls back to legacy projects.telemetry_api_key only when not revoked,
  * transparently registering its SHA-256 hash.
  */
-export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedProjectRecord | null> {
-  const trimmed = rawKey.trim();
-  if (!trimmed) return null;
-
-  await ensurePhase4Schema().catch(() => {});
-  const keyHash = await hashApiKey(trimmed);
-
-  let keyRow: { id: string; projectId: string; status: string; scope?: string | null } | undefined;
+async function selectVerifiedProjectBase(whereClause: ReturnType<typeof eq>): Promise<Omit<VerifiedProjectRecord, "matchedKeyId" | "scope"> | null> {
   try {
-    const [row] = await db
-      .select({
-        id: telemetryKeys.id,
-        projectId: telemetryKeys.projectId,
-        status: telemetryKeys.status,
-        scope: telemetryKeys.scope,
-      })
-      .from(telemetryKeys)
-      .where(eq(telemetryKeys.keyHash, keyHash))
-      .limit(1);
-    keyRow = row;
-  } catch {
-    const [row] = await db
-      .select({
-        id: telemetryKeys.id,
-        projectId: telemetryKeys.projectId,
-        status: telemetryKeys.status,
-      })
-      .from(telemetryKeys)
-      .where(eq(telemetryKeys.keyHash, keyHash))
-      .limit(1);
-    keyRow = row;
-  }
-
-  if (keyRow) {
-    if (keyRow.status === "revoked") {
-      return null;
-    }
-
     const [proj] = await db
       .select({
         id: projects.id,
@@ -133,9 +97,89 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
         quotaAlertPercent: projects.quotaAlertPercent,
       })
       .from(projects)
-      .where(eq(projects.id, keyRow.projectId))
+      .where(whereClause)
       .limit(1);
+    return proj || null;
+  } catch {
+    try {
+      const [minimal] = await db
+        .select({
+          id: projects.id,
+          userId: projects.userId,
+          organizationId: projects.organizationId,
+          workspaceId: projects.workspaceId,
+          name: projects.name,
+          slug: projects.slug,
+        })
+        .from(projects)
+        .where(whereClause)
+        .limit(1);
+      if (!minimal) return null;
+      return {
+        ...minimal,
+        discordWebhookUrl: null,
+        slackWebhookUrl: null,
+        telegramBotToken: null,
+        telegramChatId: null,
+        genericWebhookUrl: null,
+        pagerdutyRoutingKey: null,
+        opsgenieApiKeyEncrypted: null,
+        teamsWebhookUrl: null,
+        notificationEmail: null,
+        emailProvider: null,
+        emailApiKeyEncrypted: null,
+        ingestSampleRateBp: 10000,
+        quotaAlertPercent: 80,
+      };
+    } catch {
+      return null;
+    }
+  }
+}
 
+export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedProjectRecord | null> {
+  const trimmed = rawKey.trim();
+  if (!trimmed) return null;
+
+  await ensurePhase4Schema().catch(() => {});
+  const keyHash = await hashApiKey(trimmed);
+
+  let keyRow: { id: string; projectId: string; status: string; scope?: string | null } | undefined;
+  try {
+    const [row] = await db
+      .select({
+        id: telemetryKeys.id,
+        projectId: telemetryKeys.projectId,
+        status: telemetryKeys.status,
+        scope: telemetryKeys.scope,
+      })
+      .from(telemetryKeys)
+      .where(eq(telemetryKeys.keyHash, keyHash))
+      .limit(1);
+    keyRow = row;
+  } catch {
+    try {
+      const [row] = await db
+        .select({
+          id: telemetryKeys.id,
+          projectId: telemetryKeys.projectId,
+          status: telemetryKeys.status,
+        })
+        .from(telemetryKeys)
+        .where(eq(telemetryKeys.keyHash, keyHash))
+        .limit(1);
+      keyRow = row;
+    } catch {
+      keyRow = undefined;
+    }
+  }
+
+  if (keyRow) {
+    if (keyRow.status === "revoked") {
+      return null;
+    }
+
+    const proj = await selectVerifiedProjectBase(eq(projects.id, keyRow.projectId));
     if (!proj) return null;
 
     // Best-effort lastUsedAt stamp
@@ -153,32 +197,7 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
   }
 
   // Legacy project column fallback: allow pre-Phase-7 keys if not revoked, and seed SHA-256 record
-  const [legacyProj] = await db
-    .select({
-      id: projects.id,
-      userId: projects.userId,
-      organizationId: projects.organizationId,
-      workspaceId: projects.workspaceId,
-      name: projects.name,
-      slug: projects.slug,
-      discordWebhookUrl: projects.discordWebhookUrl,
-      slackWebhookUrl: projects.slackWebhookUrl,
-      telegramBotToken: projects.telegramBotToken,
-      telegramChatId: projects.telegramChatId,
-      genericWebhookUrl: projects.genericWebhookUrl,
-      pagerdutyRoutingKey: projects.pagerdutyRoutingKey,
-      opsgenieApiKeyEncrypted: projects.opsgenieApiKeyEncrypted,
-      teamsWebhookUrl: projects.teamsWebhookUrl,
-      notificationEmail: projects.notificationEmail,
-      emailProvider: projects.emailProvider,
-      emailApiKeyEncrypted: projects.emailApiKeyEncrypted,
-      ingestSampleRateBp: projects.ingestSampleRateBp,
-      quotaAlertPercent: projects.quotaAlertPercent,
-    })
-    .from(projects)
-    .where(eq(projects.telemetryApiKey, trimmed))
-    .limit(1);
-
+  const legacyProj = await selectVerifiedProjectBase(eq(projects.telemetryApiKey, trimmed));
   if (!legacyProj) return null;
 
   // Register SHA-256 hash idempotently
@@ -212,6 +231,18 @@ export async function verifyScopedTelemetryApiKey(
   | { ok: true; project: VerifiedProjectRecord }
   | { ok: false; status: 401 | 403; reason: string; code: "INVALID_API_KEY" | "WRITE_ONLY_KEY_FORBIDDEN" }
 > {
+  const normalizedPrefixScope = normalizeApiKeyScope(null, rawKey);
+  if (
+    (rawKey.trim().startsWith("dp_live_") || rawKey.trim().startsWith("dp_pub_")) &&
+    !canKeySatisfyCapability(normalizedPrefixScope, capability)
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      reason: `API key scope '${normalizedPrefixScope}' cannot access '${capability}' endpoints`,
+      code: "WRITE_ONLY_KEY_FORBIDDEN",
+    };
+  }
   const project = await verifyTelemetryApiKey(rawKey);
   if (!project) {
     return {
