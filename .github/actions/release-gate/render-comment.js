@@ -4,6 +4,7 @@
 //   GATE_CLI_STATUS    CLI exit status
 //   GATE_RELEASE       requested release input (may be empty)
 //   GATE_MIN_CRASH_FREE, GATE_MAX_BURN_RATE  thresholds requested by the workflow
+/* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require("fs");
 
 const MARKER = "<!-- devpulse-release-gate -->";
