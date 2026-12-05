@@ -5,6 +5,7 @@ import { projects, telemetryKeys } from "@/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import {
   generateRawTelemetryKey,
   hashApiKey,
@@ -32,6 +33,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    await ensurePhase4Schema();
     // Backfill legacy project telemetry key hash once if no rows recorded yet
     const existingKeys = await db
       .select()
@@ -95,6 +97,8 @@ export async function POST(req: NextRequest) {
     if (!projectId || !["generate", "rotate", "revoke"].includes(action)) {
       return NextResponse.json({ error: "Invalid projectId or action" }, { status: 400 });
     }
+
+    await ensurePhase4Schema();
 
     const access = await resolveProjectAccess(String(projectId), user);
     if (!access || !access.canManageSecurity) {

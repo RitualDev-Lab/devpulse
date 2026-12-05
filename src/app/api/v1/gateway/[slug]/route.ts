@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { pageviews, projects } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { buildVisitorId } from "@/lib/analytics/visitor";
-import { buildFallbackDemoProject, DEMO_PROJECT_SLUG, isPublicDemoProject } from "@/lib/security/demo-project";
+import { buildFallbackDemoProject, DEMO_PROJECT_ID, DEMO_PROJECT_SLUG, isPublicDemoProject } from "@/lib/security/demo-project";
 import { resolveSafeGatewayTargetUrl } from "@/lib/security/gateway-target";
 import {
   corsJsonResponse,
@@ -64,7 +64,7 @@ export async function GET(
     console.error("Gateway project lookup error:", err);
   }
 
-  if (!project && (slug === DEMO_PROJECT_SLUG || slug === "demo") && isPublicDemoProject("demo")) {
+  if (!project && (slug === DEMO_PROJECT_SLUG || slug === "demo") && isPublicDemoProject(DEMO_PROJECT_ID)) {
     const fallback = buildFallbackDemoProject();
     project = {
       id: fallback.id,

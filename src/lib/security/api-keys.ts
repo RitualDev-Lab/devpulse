@@ -1,4 +1,5 @@
 import { db } from "@/db";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { projects, telemetryKeys } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import {
@@ -75,13 +76,34 @@ export async function verifyTelemetryApiKey(rawKey: string): Promise<VerifiedPro
   const trimmed = rawKey.trim();
   if (!trimmed) return null;
 
+  await ensurePhase4Schema().catch(() => {});
   const keyHash = await hashApiKey(trimmed);
 
-  const [keyRow] = await db
-    .select()
-    .from(telemetryKeys)
-    .where(eq(telemetryKeys.keyHash, keyHash))
-    .limit(1);
+  let keyRow: { id: string; projectId: string; status: string; scope?: string | null } | undefined;
+  try {
+    const [row] = await db
+      .select({
+        id: telemetryKeys.id,
+        projectId: telemetryKeys.projectId,
+        status: telemetryKeys.status,
+        scope: telemetryKeys.scope,
+      })
+      .from(telemetryKeys)
+      .where(eq(telemetryKeys.keyHash, keyHash))
+      .limit(1);
+    keyRow = row;
+  } catch {
+    const [row] = await db
+      .select({
+        id: telemetryKeys.id,
+        projectId: telemetryKeys.projectId,
+        status: telemetryKeys.status,
+      })
+      .from(telemetryKeys)
+      .where(eq(telemetryKeys.keyHash, keyHash))
+      .limit(1);
+    keyRow = row;
+  }
 
   if (keyRow) {
     if (keyRow.status === "revoked") {
