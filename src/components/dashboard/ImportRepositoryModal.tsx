@@ -641,7 +641,7 @@ export function ImportRepositoryModal({
                       type="text"
                       value={rustCrate}
                       onChange={(e) => setRustCrate(e.target.value)}
-                      placeholder="e.g., devpulse-rs"
+                      placeholder="e.g., devpulse-sdk"
                       className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white placeholder-zinc-600"
                     />
                   </div>
@@ -749,7 +749,7 @@ export function ImportRepositoryModal({
                 ))}
               </ul>
               <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-[10px] text-cyan-300 overflow-x-auto">
-                npx @ritualdev/pulse init --project {scanResult.project?.slug || "app"}
+                npx @ritualdev-lab/devpulse-cli init --project {scanResult.project?.slug || "app"}
               </div>
             </div>
           )}

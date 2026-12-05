@@ -71,6 +71,12 @@ export function WidgetSkeleton({
   );
 }
 
+export interface ListeningIndicatorState {
+  active: boolean;
+  transport?: "websocket" | "polling" | "connecting" | "idle";
+  label?: string;
+}
+
 /**
  * Standardized actionable empty state with interactive 1-click SDK verification and clipboard snippet copy.
  */
@@ -85,6 +91,7 @@ export function ActionableEmptyState({
   secondaryLabel,
   onSecondaryAction,
   statusBanner,
+  listeningIndicator,
 }: {
   icon?: React.ReactNode;
   title: string;
@@ -96,6 +103,7 @@ export function ActionableEmptyState({
   secondaryLabel?: string;
   onSecondaryAction?: () => void;
   statusBanner?: string | null;
+  listeningIndicator?: ListeningIndicatorState;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -116,6 +124,30 @@ export function ActionableEmptyState({
         <h3 className="text-sm font-bold text-white">{title}</h3>
         <p className="text-xs text-zinc-400 leading-relaxed">{description}</p>
       </div>
+
+      {listeningIndicator?.active && !statusBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="empty-state-listening-indicator"
+          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-950/70 border border-indigo-500/35 text-xs text-indigo-200 mx-auto"
+        >
+          <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400" />
+          </span>
+          <span className="font-medium">
+            {listeningIndicator.label || "Listening for first event…"}
+          </span>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900/90 border border-zinc-700 text-cyan-300">
+            {listeningIndicator.transport === "websocket"
+              ? "WebSocket"
+              : listeningIndicator.transport === "connecting"
+              ? "Connecting WS"
+              : "Poll Fallback"}
+          </span>
+        </div>
+      )}
 
       {statusBanner && (
         <div className="max-w-md mx-auto px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 font-medium">

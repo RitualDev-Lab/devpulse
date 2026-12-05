@@ -102,7 +102,9 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
   const [service, setService] = useState("all");
   const [timeWindow, setTimeWindow] = useState<"all" | "15m" | "1h" | "24h" | "7d">("all");
   const [liveTail, setLiveTail] = useState(false);
+  const [tailPaused, setTailPaused] = useState(false);
   const [tailHoverPaused, setTailHoverPaused] = useState(false);
+  const [a11yTailAnnouncement, setA11yTailAnnouncement] = useState("");
   const [piiScrubEnabled, setPiiScrubEnabled] = useState(true);
   const [saveName, setSaveName] = useState("");
 
@@ -172,10 +174,12 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
     return () => clearTimeout(t);
   }, [loadLogs]);
 
+  const isStreamPaused = tailPaused || tailHoverPaused;
+
   const liveTransport = useDevPulseLiveStream<StructuredLogRow>({
     projectId: project.id,
     channel: "logs",
-    enabled: liveTail && !tailHoverPaused,
+    enabled: liveTail && !isStreamPaused,
     isDemo,
     onMessage: useCallback(
       (evt) => {
@@ -197,12 +201,42 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
   });
 
   useEffect(() => {
-    if (!liveTail || tailHoverPaused || liveTransport !== "polling") return;
+    if (!liveTail || isStreamPaused || liveTransport !== "polling") return;
     const iv = setInterval(() => {
       void loadLogs();
     }, 3000);
     return () => clearInterval(iv);
-  }, [liveTail, tailHoverPaused, liveTransport, loadLogs]);
+  }, [liveTail, isStreamPaused, liveTransport, loadLogs]);
+
+  const togglePauseLiveTail = useCallback(() => {
+    if (!liveTail) {
+      setLiveTail(true);
+      setTailPaused(false);
+      setA11yTailAnnouncement("Live tail started. Press P at any time to pause.");
+      return;
+    }
+    setTailPaused((prev) => {
+      const next = !prev;
+      setA11yTailAnnouncement(next ? "Live tail paused." : "Live tail resumed.");
+      return next;
+    });
+  }, [liveTail]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key !== "p" && e.key !== "P") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      togglePauseLiveTail();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [togglePauseLiveTail]);
 
   const handleSaveQuery = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,23 +302,56 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
             </Link>
             <button
               type="button"
-              onClick={() => setLiveTail((prev) => !prev)}
+              onClick={() => {
+                setLiveTail((prev) => {
+                  const next = !prev;
+                  if (!next) setTailPaused(false);
+                  setA11yTailAnnouncement(next ? "Live tail started." : "Live tail stopped.");
+                  return next;
+                });
+              }}
+              aria-pressed={liveTail}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
                 liveTail
                   ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
                   : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200"
               }`}
             >
-              {liveTail ? <Pause className="w-3.5 h-3.5" /> : <Radio className="w-3.5 h-3.5 text-emerald-400" />}
+              {liveTail && !isStreamPaused ? (
+                <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" aria-hidden="true" />
+              ) : (
+                <Radio className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              )}
               <span>
                 {!liveTail
                   ? "Start Live Tail"
+                  : isStreamPaused
+                  ? "Live Tail Paused"
                   : liveTransport === "websocket"
                   ? "Live Tail (WS)"
                   : liveTransport === "connecting"
                   ? "Connecting WS..."
                   : "Live Tail On (3s)"}
               </span>
+            </button>
+            <button
+              type="button"
+              data-testid="pause-live-tail-toggle"
+              onClick={togglePauseLiveTail}
+              aria-pressed={liveTail ? tailPaused : false}
+              aria-keyshortcuts="p"
+              title="Pause or resume 3s Loki Live Tail (keyboard shortcut: P)"
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                liveTail && tailPaused
+                  ? "bg-amber-500/20 border-amber-500/40 text-amber-200"
+                  : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200"
+              }`}
+            >
+              <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{liveTail && tailPaused ? "Resume Live Tail" : "Pause Live Tail"}</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-700 font-mono text-[10px] text-zinc-400">
+                P
+              </kbd>
             </button>
             {!isDemo && (
               <button
@@ -495,16 +562,31 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
           </div>
         </div>
 
-        {/* Logs Stream with Extracted JSON Fields */}
+        {/* Logs Stream with Extracted JSON Fields (aria-live="off" prevents SR flooding during 3s polling) */}
         <div
+          aria-live="off"
           onMouseEnter={() => { if (liveTail) setTailHoverPaused(true); }}
           onMouseLeave={() => { if (liveTail) setTailHoverPaused(false); }}
           className="rounded-2xl bg-zinc-900/90 border border-zinc-800 overflow-hidden"
         >
-          {liveTail && tailHoverPaused && (
-            <div className="px-4 py-1.5 bg-amber-950/50 border-b border-amber-500/30 text-[11px] text-amber-200 flex items-center justify-between">
-              <span>Live Tail paused while inspecting rows — move pointer away to resume polling</span>
-              <span className="font-mono text-[10px]">PAUSED</span>
+          {liveTail && isStreamPaused && (
+            <div className="px-4 py-1.5 bg-amber-950/50 border-b border-amber-500/30 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+              <span>
+                {tailPaused
+                  ? "Live Tail paused — press P or Resume Live Tail to continue streaming"
+                  : "Live Tail paused while inspecting rows — move pointer away to resume"}
+              </span>
+              {tailPaused ? (
+                <button
+                  type="button"
+                  onClick={togglePauseLiveTail}
+                  className="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-100 hover:bg-amber-500/30"
+                >
+                  RESUME (P)
+                </button>
+              ) : (
+                <span className="font-mono text-[10px]">PAUSED</span>
+              )}
             </div>
           )}
           {loading && logs.length === 0 ? (
@@ -620,6 +702,9 @@ export function LogsFullView({ workspace }: { workspace: LoadedWorkspaceReady })
               }}
             />
           )}
+        </div>
+        <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="logs-tail-a11y-status">
+          {a11yTailAnnouncement}
         </div>
       </div>
     </WorkspaceShell>

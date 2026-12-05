@@ -257,10 +257,10 @@ export function FlagsFullView({ workspace }: { workspace: LoadedWorkspaceReady }
     }
   };
 
-  const sdkCode = `import { DevPulse } from "@ritualdev/devpulse";
-const pulse = new DevPulse({ apiKey: "${maskApiKey(project.telemetryApiKey, "YOUR_API_KEY")}" }).init();
+  const sdkCode = `import { DevPulseClient } from "@ritualdev-lab/devpulse-js";
+const pulse = new DevPulseClient({ apiKey: "${maskApiKey(project.telemetryApiKey, "YOUR_API_KEY")}" }).init();
 
-if (await pulse.flag("new-checkout", { userId: "usr_123" })) {
+if (await pulse.flag("new-checkout", "usr_123")) {
   const variant = await pulse.getFlagVariant("new-checkout", "usr_123"); // "control" | "treatment"
   renderCheckoutV2(variant);
 }`;

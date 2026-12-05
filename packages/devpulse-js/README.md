@@ -1,19 +1,19 @@
-# @ritualdev/devpulse
+# @ritualdev-lab/devpulse-js
 
 Official zero-dependency telemetry SDK for **DevPulse**:
 
 - Automatic **Breadcrumbs** (`http` fetch calls, `console.error`, DOM clicks)
 - **Offline Retry Queue** with exponential backoff
 - **Release Health & Commit Attribution** (`release`, `commitSha`, session heartbeats)
-- **Source Map Uploader CLI** (`devpulse-sdk upload-sourcemaps`)
+- **Source Map & SymCache CLI** (`@ritualdev-lab/devpulse-cli`)
 
 ## Quick Start
 ```bash
-npm install @ritualdev/devpulse
+npm install @ritualdev-lab/devpulse-js
 ```
 
 ```ts
-import { init, addBreadcrumb, captureException, trackEvent } from "@ritualdev/devpulse";
+import { init, addBreadcrumb, captureException, trackEvent } from "@ritualdev-lab/devpulse-js";
 
 init({
   apiKey: "dp_live_...",
@@ -27,5 +27,5 @@ trackEvent("app_launch");
 
 ## Upload Source Maps
 ```bash
-npx devpulse-sdk upload-sourcemaps --key dp_live_... --release v1.2.0 --dir ./dist
+npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key dp_live_... --release v1.2.0 --dir ./dist
 ```

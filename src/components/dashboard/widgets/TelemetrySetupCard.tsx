@@ -36,8 +36,8 @@ export function TelemetrySetupCard({ apiKey }: TelemetrySetupCardProps) {
     web: { file: "devpulse-browser.ts", code: getWebAppSnippet(k) },
     mobile: {
       file: "mobile-telemetry.ts",
-      code: `// React Native (@ritualdev/devpulse) or Flutter (devpulse_flutter)
-import { DevPulseClient } from "@ritualdev/devpulse";
+      code: `// React Native (@ritualdev-lab/devpulse-js) or Flutter (devpulse_flutter)
+import { DevPulseClient } from "@ritualdev-lab/devpulse-js";
 
 const pulse = new DevPulseClient({
   apiKey: "${k}",

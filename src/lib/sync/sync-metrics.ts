@@ -1,6 +1,14 @@
 import { db } from "@/db";
 import { projects, dailyMetrics, projectConnectors } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import { getCloudflareEnv } from "@/lib/cloudflare/env";
+import {
+  createConcurrencyLimiter,
+  REGISTRY_SOCKET_CONCURRENCY,
+  SYNC_QUEUE_BATCH_SIZE,
+} from "@/lib/sync/concurrency";
+import type { RegistrySyncShardQueueMessage } from "@/lib/ingest/types";
+import { fetchGroupedRegistryStats, isGroupedEcosystem } from "@/lib/integrations/grouped-registries";
 import { refreshDailyDeltas } from "@/lib/sync/refresh-daily-deltas";
 import { fetchNpmStats } from "@/lib/integrations/npm";
 import { fetchPyPiStats } from "@/lib/integrations/pypi";
@@ -40,21 +48,22 @@ export interface SyncResult {
   errors: string[];
 }
 
-const PROJECT_BATCH_CONCURRENCY = 4;
+const PROJECT_BATCH_CONCURRENCY = REGISTRY_SOCKET_CONCURRENCY;
 
-async function syncSingleProject(
+export async function syncSingleProject(
   proj: typeof projects.$inferSelect,
   todayStr: string
 ): Promise<SyncResult> {
   const syncedSources: string[] = [];
   const errors: string[] = [];
+  const limit = createConcurrencyLimiter(REGISTRY_SOCKET_CONCURRENCY);
 
-  const tasks: Array<Promise<void>> = [];
+  const tasks: Array<() => Promise<void>> = [];
 
   // 1. npm
   if (proj.npmPackage) {
     tasks.push(
-      (async () => {
+      async () => {
         try {
           const npmToken = await decryptSecret(proj.npmTokenEncrypted).catch(() => null);
           const npmStats = await fetchNpmStats(proj.npmPackage!, npmToken);
@@ -88,14 +97,14 @@ async function syncSingleProject(
         } catch (err: any) {
           errors.push(`npm: ${err?.message || "Failed to fetch npm stats"}`);
         }
-      })()
+      }
     );
   }
 
   // 2. PyPI
   if (proj.pypiPackage) {
     tasks.push(
-      (async () => {
+      async () => {
         try {
           const pypiStats = await fetchPyPiStats(proj.pypiPackage!);
           if (!pypiStats) return;
@@ -127,14 +136,14 @@ async function syncSingleProject(
         } catch (err: any) {
           errors.push(`pypi: ${err?.message || "Failed to fetch PyPI stats"}`);
         }
-      })()
+      }
     );
   }
 
   // 3. Rust Crates.io
   if (proj.rustCrate) {
     tasks.push(
-      (async () => {
+      async () => {
         try {
           const rustStats = await fetchRustCrateStats(proj.rustCrate!);
           if (!rustStats) return;
@@ -164,14 +173,14 @@ async function syncSingleProject(
         } catch (err: any) {
           errors.push(`crates: ${err?.message || "Failed to fetch Rust crate stats"}`);
         }
-      })()
+      }
     );
   }
 
   // 4. Docker Hub
   if (proj.dockerImage) {
     tasks.push(
-      (async () => {
+      async () => {
         try {
           const dockerStats = await fetchDockerRepoStats(proj.dockerImage!);
           if (!dockerStats) {
@@ -204,13 +213,13 @@ async function syncSingleProject(
         } catch (err: any) {
           errors.push(`docker: ${err?.message || "Failed to fetch Docker Hub stats"}`);
         }
-      })()
+      }
     );
   }
 
   // 5. Git Host (GitHub, GitLab, Bitbucket, Codeberg/Gitea)
   tasks.push(
-    (async () => {
+    async () => {
       try {
         const gitConns = await db
           .select()
@@ -310,13 +319,13 @@ async function syncSingleProject(
       } catch (err: any) {
         errors.push(`git: ${err?.message || "Failed to fetch Git host stats"}`);
       }
-    })()
+    }
   );
 
   // 6. Go Module
   if (proj.goModule) {
     tasks.push(
-      (async () => {
+      async () => {
         try {
           const goStats = await fetchGoModuleStats(proj.goModule!);
           if (!goStats) return;
@@ -345,14 +354,14 @@ async function syncSingleProject(
         } catch (err: any) {
           errors.push(`go: ${err?.message || "Failed to fetch Go module stats"}`);
         }
-      })()
+      }
     );
   }
 
   // 7. VS Code Marketplace
   if (proj.vscodeExtension) {
     tasks.push(
-      (async () => {
+      async () => {
         try {
           const vsStats = await fetchVsCodeStats(proj.vscodeExtension!);
           if (!vsStats) return;
@@ -384,14 +393,14 @@ async function syncSingleProject(
         } catch (err: any) {
           errors.push(`vscode: ${err?.message || "Failed to fetch VS Code stats"}`);
         }
-      })()
+      }
     );
   }
 
   // 8. MCP Server Registry
   if (proj.mcpServerName) {
     tasks.push(
-      (async () => {
+      async () => {
         try {
           const mcpStats = await fetchMcpStats(proj.mcpServerName!, proj.githubRepo);
           if (!mcpStats) return;
@@ -428,22 +437,23 @@ async function syncSingleProject(
         } catch (err: any) {
           errors.push(`mcp: ${err?.message || "Failed to fetch MCP stats"}`);
         }
-      })()
+      }
     );
   }
 
-  await Promise.allSettled(tasks);
+  await Promise.allSettled(tasks.map((fn) => limit(fn)));
 
-  // Sync Tier-1 & monorepo package connectors into daily_metrics
+  // Sync Tier-1 + Grouped 41-registry & monorepo package connectors into daily_metrics (p-limit(4) safe)
   const extraPkgSecurityTargets: Array<{ system: DepsDevSystem; pkg: string; label: string }> = [];
   try {
     const pkgConns = await db
       .select()
       .from(projectConnectors)
       .where(and(eq(projectConnectors.projectId, proj.id), eq(projectConnectors.category, "package")))
-      .limit(15);
+      .limit(41);
 
-    const tier1Tasks = pkgConns.map(async (conn) => {
+    const tier1Tasks = pkgConns.map((conn) =>
+      limit(async () => {
       const provider = normalizeRegistryProvider(conn.provider);
       const id = (conn.identifier || "").trim();
       if (!provider || !id) return;
@@ -601,17 +611,38 @@ async function syncSingleProject(
           }
           break;
         }
-        default:
+        default: {
+          if (isGroupedEcosystem(provider)) {
+            const s = await fetchGroupedRegistryStats(provider, id, conn.targetUrl);
+            if (s) {
+              const metricType =
+                s.metricLabel === "pulls"
+                  ? "pulls"
+                  : s.metricLabel === "stars" || s.metricLabel === "likes"
+                    ? "stars"
+                    : s.metricLabel === "downloads"
+                      ? "downloads"
+                      : "versions";
+              await upsertPoint(provider, metricType, todayStr, s.metricValue ?? 0, {
+                version: s.latestVersion,
+                metricLabel: s.metricLabel,
+                secondaryLabel: s.secondaryLabel || null,
+                secondaryValue: s.secondaryValue || null,
+              });
+              syncedSources.push(`${provider}:${id}`);
+            }
+          }
           break;
+        }
       }
-    });
+    }));
 
     await Promise.allSettled(tier1Tasks);
   } catch (err: any) {
     errors.push(`tier1 connectors: ${err?.message || "Sync failed"}`);
   }
 
-  // Check deps.dev for newly discovered security advisories across linked packages
+  // Check deps.dev for newly discovered security advisories across linked packages (bounded <= 4 sockets)
   const securityChecks: Array<{ system: DepsDevSystem; pkg: string; label: string }> = [
     ...extraPkgSecurityTargets,
   ];
@@ -623,10 +654,12 @@ async function syncSingleProject(
   if (securityChecks.length > 0) {
     try {
       const summaries = await Promise.all(
-        securityChecks.map(async (item) => ({
-          ...item,
-          summary: await fetchDepsDevSummary(item.system, item.pkg).catch(() => null),
-        }))
+        securityChecks.map((item) =>
+          limit(async () => ({
+            ...item,
+            summary: await fetchDepsDevSummary(item.system, item.pkg).catch(() => null),
+          }))
+        )
       );
       const flagged = summaries.filter((s) => s.summary && s.summary.advisoryCount > 0);
       if (flagged.length > 0) {
@@ -666,25 +699,108 @@ async function syncSingleProject(
   };
 }
 
+export interface ShardedSyncSummary {
+  results: SyncResult[];
+  queued: boolean;
+  shardsEnqueued: number;
+  maxBatchSize: number;
+  concurrencyLimit: number;
+}
+
 /**
- * Syncs multi-registry metrics across projects using bounded concurrency & optional cursor pagination
- * so Cloudflare Workers wall-clock and subrequest quotas are respected cleanly.
+ * Synchronizes a bounded slice of project IDs (used inside Queue shard consumers).
  */
-export async function syncAllProjects(options?: {
+export async function syncProjectBatchByIds(
+  projectIds: string[],
+  todayStr = new Date().toISOString().split("T")[0]
+): Promise<SyncResult[]> {
+  if (projectIds.length === 0) return [];
+  const rows = await db
+    .select()
+    .from(projects)
+    .where(inArray(projects.id, projectIds.slice(0, SYNC_QUEUE_BATCH_SIZE)));
+  const limit = createConcurrencyLimiter(PROJECT_BATCH_CONCURRENCY);
+  const settled = await Promise.allSettled(rows.map((proj) => limit(() => syncSingleProject(proj, todayStr))));
+  return settled.map((outcome, j) =>
+    outcome.status === "fulfilled"
+      ? outcome.value
+      : {
+          projectId: rows[j].id,
+          projectName: rows[j].name,
+          syncedSources: [],
+          errors: [String(outcome.reason || "Unexpected sync error")],
+        }
+  );
+}
+
+/**
+ * Fans out multi-registry sync across bounded Queue shards (max_batch_size = 5, p-limit(4))
+ * when DEVPULSE_INGEST_QUEUE is bound, or runs bounded shards inline in local/CI environments.
+ */
+export async function syncAllProjectsSharded(options?: {
   offset?: number;
   limit?: number;
-}): Promise<SyncResult[]> {
+  batchSize?: number;
+  useQueue?: boolean;
+}): Promise<ShardedSyncSummary> {
   const offset = Math.max(0, Number(options?.offset || 0));
-  const limit = Math.min(50, Math.max(1, Number(options?.limit || 20)));
+  const limitCount = Math.min(50, Math.max(1, Number(options?.limit || 20)));
+  const maxBatchSize = Math.min(
+    SYNC_QUEUE_BATCH_SIZE,
+    Math.max(1, Number(options?.batchSize || SYNC_QUEUE_BATCH_SIZE))
+  );
 
-  const batchProjects = await db.select().from(projects).limit(limit).offset(offset);
-  const results: SyncResult[] = [];
+  const batchProjects = await db.select().from(projects).limit(limitCount).offset(offset);
   const todayStr = new Date().toISOString().split("T")[0];
+  const shards: Array<Array<typeof projects.$inferSelect>> = [];
+  for (let i = 0; i < batchProjects.length; i += maxBatchSize) {
+    shards.push(batchProjects.slice(i, i + maxBatchSize));
+  }
 
-  for (let i = 0; i < batchProjects.length; i += PROJECT_BATCH_CONCURRENCY) {
-    const chunk = batchProjects.slice(i, i + PROJECT_BATCH_CONCURRENCY);
+  const cfEnv = options?.useQueue !== false ? getCloudflareEnv() : null;
+  if (cfEnv?.DEVPULSE_INGEST_QUEUE && shards.length > 0) {
+    try {
+      const requestedAt = new Date().toISOString();
+      const msgs = shards.map((shard, shardIndex) => ({
+        body: {
+          kind: "registry_sync_shard",
+          shardIndex,
+          totalShards: shards.length,
+          projectIds: shard.map((p) => p.id),
+          todayStr,
+          requestedAt,
+        } satisfies RegistrySyncShardQueueMessage,
+        contentType: "json" as const,
+      }));
+
+      for (let i = 0; i < msgs.length; i += maxBatchSize) {
+        const sub = msgs.slice(i, i + maxBatchSize);
+        if (typeof cfEnv.DEVPULSE_INGEST_QUEUE.sendBatch === "function") {
+          await cfEnv.DEVPULSE_INGEST_QUEUE.sendBatch(sub);
+        } else {
+          for (const m of sub) {
+            await cfEnv.DEVPULSE_INGEST_QUEUE.send(m.body, { contentType: "json" });
+          }
+        }
+      }
+
+      return {
+        results: [],
+        queued: true,
+        shardsEnqueued: shards.length,
+        maxBatchSize,
+        concurrencyLimit: PROJECT_BATCH_CONCURRENCY,
+      };
+    } catch {
+      // Fall through to inline p-limit(4) execution if Queue send fails
+    }
+  }
+
+  const results: SyncResult[] = [];
+  const concurrencyLimiter = createConcurrencyLimiter(PROJECT_BATCH_CONCURRENCY);
+  for (const chunk of shards) {
     const settled = await Promise.allSettled(
-      chunk.map((proj) => syncSingleProject(proj, todayStr))
+      chunk.map((proj) => concurrencyLimiter(() => syncSingleProject(proj, todayStr)))
     );
     for (let j = 0; j < settled.length; j++) {
       const outcome = settled[j];
@@ -701,5 +817,23 @@ export async function syncAllProjects(options?: {
     }
   }
 
-  return results;
+  return {
+    results,
+    queued: false,
+    shardsEnqueued: 0,
+    maxBatchSize,
+    concurrencyLimit: PROJECT_BATCH_CONCURRENCY,
+  };
+}
+
+/**
+ * Syncs multi-registry metrics across projects inline using bounded concurrency & optional cursor pagination
+ * so Cloudflare Workers wall-clock and subrequest quotas are respected cleanly.
+ */
+export async function syncAllProjects(options?: {
+  offset?: number;
+  limit?: number;
+}): Promise<SyncResult[]> {
+  const summary = await syncAllProjectsSharded({ ...options, useQueue: false });
+  return summary.results;
 }

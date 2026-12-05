@@ -31,7 +31,7 @@ export const STACK_PRESETS: Record<StackPresetId, StackPresetDefinition> = {
     ],
     snippetTitle: "Next.js / Browser SDK + Pageview Beacon",
     buildSnippet: (apiKey) =>
-      `npm i @ritualdev/devpulse\n\nimport { DevPulse } from "@ritualdev/devpulse";\nconst pulse = new DevPulse({ apiKey: "${apiKey}", release: "v1.0.0" });\npulse.trackPageview({ path: window.location.pathname });`,
+      `npm install @ritualdev-lab/devpulse-js @ritualdev-lab/devpulse-next\n\nimport { init, trackEvent } from "@ritualdev-lab/devpulse-js";\ninit({ apiKey: "${apiKey}", release: "v1.0.0" });\ntrackEvent("pageview", { path: window.location.pathname });`,
   },
   package: {
     id: "package",
@@ -47,7 +47,7 @@ export const STACK_PRESETS: Record<StackPresetId, StackPresetDefinition> = {
     ],
     snippetTitle: "CLI / Node / Python Package Telemetry",
     buildSnippet: (apiKey) =>
-      `npm i @ritualdev/devpulse   # or: pip install devpulse-sdk\n\nimport { DevPulse } from "@ritualdev/devpulse";\nconst pulse = new DevPulse({ apiKey: "${apiKey}", runtime: "cli" });\npulse.trackEvent("cli_run", { sourceType: "cli" });`,
+      `npm install @ritualdev-lab/devpulse-js   # or: pip install devpulse-sdk\n\nimport { init, trackEvent } from "@ritualdev-lab/devpulse-js";\ninit({ apiKey: "${apiKey}", runtime: "cli" });\ntrackEvent("cli_run", { sourceType: "cli" });`,
   },
   desktop: {
     id: "desktop",
@@ -63,7 +63,7 @@ export const STACK_PRESETS: Record<StackPresetId, StackPresetDefinition> = {
     ],
     snippetTitle: "Electron / Rust DWARF + Source Maps CI",
     buildSnippet: (apiKey, slug) =>
-      `# 1. Track desktop heartbeat:\ncurl -X POST ${PUBLIC_APP_URL}/api/v1/analytics -H "Content-Type: application/json" -d '{"apiKey":"${apiKey}","sourceType":"desktop","eventName":"app_launch","os":"Windows 11"}'\n\n# 2. Upload Rust .dwarf.json / JS .map:\nnpx @ritualdev/pulse upload-sourcemaps --key ${apiKey} --release v1.0.0 --dir ./dist # (${slug})`,
+      `# 1. Track desktop heartbeat:\ncurl -X POST ${PUBLIC_APP_URL}/api/v1/analytics -H "Content-Type: application/json" -d '{"apiKey":"${apiKey}","sourceType":"desktop","eventName":"app_launch","os":"Windows 11"}'\n\n# 2. Upload Rust .dwarf.json / SymCache / JS .map:\nnpx @ritualdev-lab/devpulse-cli upload-sourcemaps --key ${apiKey} --release v1.0.0 --dir ./dist # (${slug})`,
   },
   mcp: {
     id: "mcp",
@@ -79,7 +79,7 @@ export const STACK_PRESETS: Record<StackPresetId, StackPresetDefinition> = {
     ],
     snippetTitle: "MCP Tool Call Telemetry & Errors",
     buildSnippet: (apiKey) =>
-      `import { DevPulse } from "@ritualdev/devpulse";\nconst pulse = new DevPulse({ apiKey: "${apiKey}", runtime: "mcp-server" });\npulse.captureException(err, { breadcrumbs: [{ category: "mcp.tool", message: "search_docs" }] });`,
+      `import { init, addBreadcrumb, captureException } from "@ritualdev-lab/devpulse-js";\ninit({ apiKey: "${apiKey}", runtime: "mcp-server" });\naddBreadcrumb({ category: "custom", level: "info", message: "mcp.tool:search_docs" });\ncaptureException(err);`,
   },
 };
 

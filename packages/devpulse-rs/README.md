@@ -1,6 +1,11 @@
-# devpulse-rs
+# devpulse-sdk
 
 Official Rust telemetry, crash reporting, custom metrics, and release-health SDK for DevPulse (`https://devpulse.ritualdev.in`).
+
+## Installation
+```bash
+cargo add devpulse-sdk
+```
 
 ## Features
 - **Panic Hook**: Automatic `std::panic::set_hook` capture including backtraces & breadcrumbs.
@@ -10,7 +15,7 @@ Official Rust telemetry, crash reporting, custom metrics, and release-health SDK
 
 ## Quickstart
 ```rust
-use devpulse_rs::{DevPulseClient, DevPulseConfig};
+use devpulse_sdk::{DevPulseClient, DevPulseConfig};
 
 fn main() {
     let pulse = DevPulseClient::new(DevPulseConfig {

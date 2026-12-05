@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "devpulse-py"
+name = "devpulse-sdk"
 version = "1.0.0"
 description = "Official zero-dependency DevPulse Python SDK with breadcrumbs, offline retries, release health, and source-map uploads."
 readme = "README.md"

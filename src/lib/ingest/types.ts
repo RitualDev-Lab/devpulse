@@ -57,10 +57,20 @@ export interface ResymbolicateReleaseQueueMessage {
   requestedAt: string;
 }
 
+export interface RegistrySyncShardQueueMessage {
+  kind: "registry_sync_shard";
+  shardIndex: number;
+  totalShards: number;
+  projectIds: string[];
+  todayStr: string;
+  requestedAt: string;
+}
+
 export type DevPulseIngestQueueMessage =
   | CrashEventQueueMessage
   | OtlpTracesQueueMessage
   | LokiLogsQueueMessage
   | SnapshotRefreshQueueMessage
   | R2ClaimCheckQueueMessage
-  | ResymbolicateReleaseQueueMessage;
+  | ResymbolicateReleaseQueueMessage
+  | RegistrySyncShardQueueMessage;

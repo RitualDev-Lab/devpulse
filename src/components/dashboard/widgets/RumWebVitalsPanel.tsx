@@ -41,7 +41,7 @@ export function RumWebVitalsPanel({ summary }: { summary?: RumWebVitalsSummary |
             <span>Real User Monitoring (RUM) &amp; Core Web Vitals</span>
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            p50 / p75 / p95 quantiles for LCP, INP, CLS &amp; TTFB streamed automatically by <code className="text-cyan-300">@ritualdev/devpulse</code> ({summary?.sampleCount || 0} samples).
+            p50 / p75 / p95 quantiles for LCP, INP, CLS &amp; TTFB streamed automatically by <code className="text-cyan-300">@ritualdev-lab/devpulse-js</code> ({summary?.sampleCount || 0} samples).
           </p>
         </div>
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { syncAllProjects } from "@/lib/sync/sync-metrics";
+import { syncAllProjectsSharded } from "@/lib/sync/sync-metrics";
 import { runDueUptimeChecks } from "@/lib/monitors/checker";
 import { checkOverdueCronHeartbeats } from "@/lib/monitors/heartbeat";
 import { db } from "@/db";
@@ -48,7 +48,7 @@ async function handleSync(req: NextRequest) {
 
     const startedAt = new Date().toISOString();
     const [
-      results,
+      syncSummary,
       snapshotSummary,
       uptimeSummary,
       heartbeatSummary,
@@ -60,7 +60,11 @@ async function handleSync(req: NextRequest) {
       r2LifecycleSummary,
       aeRollupSummary,
     ] = await Promise.all([
-      syncAllProjects({ offset, limit }),
+      syncAllProjectsSharded({
+        offset,
+        limit,
+        useQueue: req.nextUrl.searchParams.get("direct") !== "1",
+      }),
       refreshAllProjectSnapshots(limit).catch(() => ({ refreshed: 0, projectIds: [] })),
       runDueUptimeChecks().catch((e) => {
         console.error("Uptime check failed:", e);
@@ -115,7 +119,13 @@ async function handleSync(req: NextRequest) {
       startedAt,
       completedAt,
       cursor: { offset, limit },
-      projectsSynced: results.length,
+      projectsSynced: syncSummary.results.length,
+      syncSharding: {
+        queued: syncSummary.queued,
+        shardsEnqueued: syncSummary.shardsEnqueued,
+        maxBatchSize: syncSummary.maxBatchSize,
+        concurrencyLimit: syncSummary.concurrencyLimit,
+      },
       snapshotSummary,
       uptimeSummary,
       heartbeatSummary,
@@ -129,7 +139,7 @@ async function handleSync(req: NextRequest) {
         aeRollupSummary,
       },
       digestsSent,
-      details: results,
+      details: syncSummary.results,
     });
   } catch (err: any) {
     console.error("Cron sync error:", err);

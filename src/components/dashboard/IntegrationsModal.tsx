@@ -157,7 +157,7 @@ export function IntegrationsModal({
             </label>
             <input
               type="text"
-              placeholder="e.g. @ritualdev/pulse or express"
+              placeholder="e.g. @ritualdev-lab/devpulse-js or express"
               value={npm}
               onChange={(e) => setNpm(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-600 focus:outline-none focus:border-indigo-500 font-mono text-xs"

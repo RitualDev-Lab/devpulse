@@ -254,8 +254,8 @@ export function ExternalAnalyticsHub({
   data-project="${writeToken}"
   data-endpoint="${PUBLIC_APP_URL}/pulse/e"></script>
 
-<!-- Or install @ritualdev/devpulse for auto Web Vitals (LCP, CLS, TTFB) + Errors: -->
-<!-- npm i @ritualdev/devpulse && init({ apiKey: "${sdkKey}" }) -->`
+<!-- Or install @ritualdev-lab/devpulse-js for auto Web Vitals (LCP, CLS, TTFB) + Errors: -->
+<!-- npm install @ritualdev-lab/devpulse-js && init({ apiKey: "${sdkKey}" }) -->`
       : `# Cron / systemd heartbeat on OCI Compute (Oracle Linux), AWS EC2, Docker, or VPS
 CPU_LOAD=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo "0.42")
 curl -s -X POST "${PUBLIC_APP_URL}/api/v1/analytics" \\

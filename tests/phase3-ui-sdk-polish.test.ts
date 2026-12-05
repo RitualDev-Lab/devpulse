@@ -155,11 +155,14 @@ test("RUM tracker script stays under 2 KB brotli budget and scoped SDK manifests
   const nextPkg = JSON.parse(fs.readFileSync(path.join(root, "packages/devpulse-next/package.json"), "utf8"));
   assert.equal(nextPkg.name, "@ritualdev-lab/devpulse-next");
 
+  const mcpPkg = JSON.parse(fs.readFileSync(path.join(root, "packages/devpulse-mcp/package.json"), "utf8"));
+  assert.equal(mcpPkg.name, "@ritualdev-lab/devpulse-mcp");
+
   const pyproject = fs.readFileSync(path.join(root, "packages/devpulse-py/pyproject.toml"), "utf8");
-  assert.match(pyproject, /name\s*=\s*"devpulse-py"/);
+  assert.match(pyproject, /name\s*=\s*"devpulse-sdk"/);
 
   const cargoToml = fs.readFileSync(path.join(root, "packages/devpulse-rs/Cargo.toml"), "utf8");
-  assert.match(cargoToml, /name\s*=\s*"devpulse-rs"/);
+  assert.match(cargoToml, /name\s*=\s*"devpulse-sdk"/);
   assert.match(cargoToml, /RitualDev-Lab\/devpulse/);
 
   const goMod = fs.readFileSync(path.join(root, "packages/devpulse-go/go.mod"), "utf8");

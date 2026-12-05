@@ -1,4 +1,4 @@
-use devpulse_rs::{redact_pii, DevPulseClient, DevPulseConfig};
+use devpulse_sdk::{redact_pii, DevPulseClient, DevPulseConfig};
 
 #[test]
 fn scrubs_emails_and_tokens() {

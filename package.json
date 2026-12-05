@@ -1,5 +1,5 @@
 {
-  "name": "@ritualdev/pulse",
+  "name": "@ritualdev-lab/devpulse",
   "version": "1.0.0",
   "description": "DevPulse - Unified Developer Headquarters & Telemetry Engine",
   "bin": {

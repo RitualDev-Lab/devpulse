@@ -45,10 +45,12 @@ import type {
   DevPulseIngestQueueMessage,
   LokiLogsQueueMessage,
   OtlpTracesQueueMessage,
+  RegistrySyncShardQueueMessage,
   ResymbolicateReleaseQueueMessage,
   SnapshotRefreshQueueMessage,
 } from "./types";
 import { refreshProjectSnapshots, type SnapshotKey } from "@/lib/dashboard/snapshots";
+import { syncProjectBatchByIds } from "@/lib/sync/sync-metrics";
 
 const R2_OFFLOAD_THRESHOLD_BYTES = 4096;
 const MAX_TURSO_PREVIEW_CHARS = 2000;
@@ -952,7 +954,12 @@ export async function processIngestQueueBatch(
             ? body.idempotencyKey
             : undefined;
       if (dedupeKey) {
-        const pid = body.kind === "crash_event" ? body.project.id : body.projectId;
+        const pid =
+          body.kind === "crash_event"
+            ? body.project.id
+            : "projectId" in body
+              ? body.projectId
+              : "global";
         const claim = await tryClaimIngestIdempotency({
           idempotencyKey: `queue:${dedupeKey}`,
           projectId: pid,
@@ -978,6 +985,9 @@ export async function processIngestQueueBatch(
           projectId: resymMsg.projectId,
           version: resymMsg.version,
         });
+      } else if (body.kind === "registry_sync_shard") {
+        const shardMsg = body as RegistrySyncShardQueueMessage;
+        await syncProjectBatchByIds(shardMsg.projectIds, shardMsg.todayStr);
       } else if (body.kind === "snapshot_refresh") {
         const snapMsg = body as SnapshotRefreshQueueMessage;
         const [projRow] = await db

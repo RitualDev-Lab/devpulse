@@ -107,7 +107,7 @@ pub fn redact_pii(input: &str) -> String {
 
 impl DevPulseClient {
     pub fn new(mut config: DevPulseConfig) -> Self {
-        assert!(!config.api_key.trim().is_empty(), "devpulse-rs: api_key is required");
+        assert!(!config.api_key.trim().is_empty(), "devpulse-sdk: api_key is required");
         config.endpoint = config.endpoint.trim_end_matches('/').to_string();
 
         let loaded_queue = config

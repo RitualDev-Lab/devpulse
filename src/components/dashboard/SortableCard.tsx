@@ -170,16 +170,17 @@ export function SortableCard({
       {isCustomizing && (
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-t-2xl bg-zinc-900/95 border-b border-indigo-500/30 text-xs shrink-0 overflow-hidden">
           <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-            {/* Drag Handle (keyboard-accessible via DnD KeyboardSensor + single-pointer move alternatives) */}
+            {/* Drag Handle (24x24px WCAG 2.5.8 target, touch-action: none isolated to grip only) */}
             <button
               type="button"
               {...attributes}
               {...listeners}
+              data-drag-handle={id}
               aria-label={`Drag ${cardLabel} on grid (column ${x + 1}, row ${y + 1})`}
-              className="hidden md:flex cursor-grab active:cursor-grabbing text-indigo-300 hover:text-white p-1 rounded hover:bg-zinc-800 transition touch-none shrink-0"
+              className="hidden md:inline-flex items-center justify-center w-6 h-6 min-w-[24px] min-h-[24px] cursor-grab active:cursor-grabbing text-indigo-300 hover:text-white rounded hover:bg-zinc-800 transition touch-none shrink-0"
               title="Drag card anywhere on 2D grid (or use Space + Arrows)"
             >
-              <GripVertical className="w-3.5 h-3.5" aria-hidden="true" />
+              <GripVertical className="w-4 h-4" aria-hidden="true" />
             </button>
             <span className="text-[11px] font-mono text-zinc-300 whitespace-nowrap shrink-0">
               c{x + 1}:r{y + 1} · {w}&times;{h}

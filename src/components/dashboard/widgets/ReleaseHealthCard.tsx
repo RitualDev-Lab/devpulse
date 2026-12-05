@@ -64,7 +64,7 @@ export function ReleaseHealthCard({ releases, githubRepo }: ReleaseHealthCardPro
             </p>
             <p className="text-[11px] text-zinc-400 leading-relaxed">
               Pass <code className="text-zinc-300">release: &quot;v1.0.0&quot;</code> in{" "}
-              <code className="text-indigo-300">@ritualdev/devpulse</code> or connect a GitHub
+              <code className="text-indigo-300">@ritualdev-lab/devpulse-js</code> or connect a GitHub
               webhook (<code className="text-zinc-300">push</code> /{" "}
               <code className="text-zinc-300">release</code>) to pinpoint regression commits.
             </p>

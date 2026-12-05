@@ -55,15 +55,15 @@ function buildLanguageSnippet(tab: LangTabId, apiKey?: string | null): string {
   const key = apiKey || "dp_live_your_api_key";
   switch (tab) {
     case "nextjs":
-      return `// npm i @ritualdev/devpulse\nimport { DevPulse } from "@ritualdev/devpulse";\n\nexport const pulse = new DevPulse({\n  apiKey: "${key}",\n  release: process.env.NEXT_PUBLIC_APP_VERSION || "1.0.0",\n}).init();\n\n// Track pageviews, crashes & custom metrics:\npulse.trackEvent("checkout_started", { path: "/pricing", sourceType: "web" });\npulse.trackMetric("active_jobs", 42);`;
+      return `// npm install @ritualdev-lab/devpulse-next @ritualdev-lab/devpulse-js\nimport { createOnRequestErrorHandler } from "@ritualdev-lab/devpulse-next";\n\nexport const onRequestError = createOnRequestErrorHandler({\n  apiKey: "${key}",\n  release: process.env.NEXT_PUBLIC_DEVPULSE_RELEASE || "1.0.0",\n});`;
     case "react":
-      return `// npm i @ritualdev/devpulse\nimport { useEffect } from "react";\nimport { DevPulse } from "@ritualdev/devpulse";\n\nconst pulse = new DevPulse({ apiKey: "${key}", release: "1.2.0" }).init();\n\nexport function App() {\n  useEffect(() => {\n    pulse.trackEvent("pageview", { path: window.location.pathname });\n    pulse.trackMetric("active_jobs", 42);\n  }, []);\n  return null;\n}`;
+      return `// npm install @ritualdev-lab/devpulse-js\nimport { useEffect } from "react";\nimport { init, trackEvent } from "@ritualdev-lab/devpulse-js";\n\nconst pulse = init({ apiKey: "${key}", release: "1.2.0" });\n\nexport function App() {\n  useEffect(() => {\n    trackEvent("pageview", { path: window.location.pathname });\n    pulse.trackMetric("active_jobs", 42);\n  }, []);\n  return null;\n}`;
     case "nodejs":
-      return `// npm i @ritualdev/devpulse\nimport { DevPulse } from "@ritualdev/devpulse";\n\nconst pulse = new DevPulse({ apiKey: "${key}", runtime: "node" }).init();\n\nawait pulse.trackMetric("active_jobs", 42, { properties: { queue: "default" } });\n// Crashes & unhandled rejections are captured automatically with breadcrumbs.`;
+      return `// npm install @ritualdev-lab/devpulse-js\nimport { DevPulseClient } from "@ritualdev-lab/devpulse-js";\n\nconst pulse = new DevPulseClient({ apiKey: "${key}", runtime: "node" }).init();\n\nawait pulse.trackMetric("active_jobs", 42, { queue: "default" });\n// Crashes & unhandled rejections are captured automatically with breadcrumbs.`;
     case "python":
-      return `# pip install devpulse-sdk\nfrom devpulse_sdk import DevPulse\n\npulse = DevPulse(api_key="${key}", release="1.0.0")\npulse.track_event("worker_tick", source_type="app")\npulse.track_metric("active_jobs", 42, properties={"worker": "eu-1"})`;
+      return `# pip install devpulse-sdk\nimport devpulse_sdk\n\ndevpulse_sdk.init(api_key="${key}", release="1.0.0")\ndevpulse_sdk.add_breadcrumb(category="custom", message="Worker booted")`;
     case "rust":
-      return `// packages/devpulse-rs (Cargo.toml: devpulse-rs = "0.2.0")\nuse devpulse_rs::{DevPulseClient, DevPulseConfig};\n\nlet pulse = DevPulseClient::new(DevPulseConfig {\n  api_key: "${key}".into(),\n  release: Some("v1.0.0".into()),\n  scrub_pii: true,\n  ..Default::default()\n});\npulse.clone().install_panic_hook();\npulse.track_metric("active_jobs", 42.0);`;
+      return `// cargo add devpulse-sdk (crate: devpulse-sdk = "0.2.0")\nuse devpulse_sdk::{DevPulseClient, DevPulseConfig};\n\nlet pulse = DevPulseClient::new(DevPulseConfig {\n  api_key: "${key}".into(),\n  release: Some("v1.0.0".into()),\n  scrub_pii: true,\n  ..Default::default()\n});\npulse.clone().install_panic_hook();\npulse.track_metric("active_jobs", 42.0);`;
     case "go":
       return `// go get github.com/RitualDev-Lab/devpulse-go (net/http, Gin, Fiber, Echo + OTLP)\nimport devpulse "github.com/RitualDev-Lab/devpulse-go"\n\npulse := devpulse.New(devpulse.Config{APIKey: "${key}", Endpoint: "${PUBLIC_APP_URL}", Release: "1.0.0", ScrubPII: true})\npulse.TrackMetric("active_jobs", 42)\nhttp.ListenAndServe(":8080", pulse.RecoverMiddleware(mux))`;
     case "dotnet":
@@ -81,7 +81,7 @@ function buildLanguageSnippet(tab: LangTabId, apiKey?: string | null): string {
     case "desktop":
       return `// Electron Main Process or Tauri Frontend\nawait fetch("${PUBLIC_APP_URL}/api/v1/analytics", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify({\n    project: "${key}",\n    metricName: "active_jobs",\n    metricValue: 42,\n    sourceType: "desktop",\n    os: navigator.platform,\n    appVersion: "2.1.0",\n  }),\n});`;
     case "react_native":
-      return `// npm i @ritualdev/devpulse\nimport { DevPulseClient } from "@ritualdev/devpulse";\n\nconst pulse = new DevPulseClient({ apiKey: "${key}", release: "2.1.0" }).initReactNative({\n  platform: "ios",\n  deviceModel: "iPhone 15 Pro",\n  anrThresholdMs: 5000,\n});\n\n// Report native OOM / network failures & evaluate feature flags:\npulse.reportMobileEvent({ errorName: "OOMKill", message: "Memory warning", category: "oom", platform: "ios" });`;
+      return `// npm install @ritualdev-lab/devpulse-js\nimport { DevPulseClient } from "@ritualdev-lab/devpulse-js";\n\nconst pulse = new DevPulseClient({ apiKey: "${key}", release: "2.1.0" }).initReactNative({\n  platform: "ios",\n  deviceModel: "iPhone 15 Pro",\n  anrThresholdMs: 5000,\n});\n\n// Report native OOM / network failures & evaluate feature flags:\npulse.reportMobileEvent({ errorName: "OOMKill", message: "Memory warning", category: "oom", platform: "ios" });`;
     case "flutter":
       return `// packages/devpulse_flutter — captures exceptions, OOM, ANR & network errors\nawait DevPulseFlutter.init(\n  apiKey: "${key}",\n  release: "2.1.0",\n  deviceModel: "Pixel 9",\n);\n\nif (await DevPulseFlutter.instance!.flag("new-checkout", userId: "usr_123")) {\n  // Render new checkout\n}`;
     case "oci":

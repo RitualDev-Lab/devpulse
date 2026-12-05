@@ -36,6 +36,7 @@ export function normalizeGitProvider(raw?: string | null): GitProviderId | null 
 import { hasExactOrSubdomainHost, trimCharEdges } from "@/lib/utils/strings";
 import { encodeSafePathSegments, encodeSingleSegment, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
 import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
+import { createConcurrencyLimiter, fetchWithRetryAfter } from "@/lib/sync/concurrency";
 
 export function defaultGitBaseUrl(provider: GitProviderId, rawUrl?: string | null): string {
   const clean = trimCharEdges((rawUrl || "").trim(), "/", { start: false, end: true });
@@ -124,19 +125,24 @@ function splitOwnerRepo(slug: string): { owner: string; repo: string } {
   return { owner, repo };
 }
 
+const gitSocketLimit = createConcurrencyLimiter(4);
+
 async function fetchJsonSafe<T>(url: string, headers: Record<string, string>): Promise<T | null> {
-  try {
-    const safeUrl = resolveAllowedRegistryUrl(url) || assertSafePublicHttpsUrl(url);
-    const res = await fetch(safeUrl, {
-      headers: { Accept: "application/json", "User-Agent": UA, ...headers },
-      signal: AbortSignal.timeout(4500),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
+  return gitSocketLimit(async () => {
+    try {
+      const safeUrl = resolveAllowedRegistryUrl(url) || assertSafePublicHttpsUrl(url);
+      const res = await fetchWithRetryAfter(safeUrl, {
+        headers: { Accept: "application/json", "User-Agent": UA, ...headers },
+        timeoutMs: 4500,
+        maxRetries: 2,
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as T;
+    } catch {
+      return null;
+    }
+  });
 }
 
 async function fetchGitLabRepoStats(cfg: GitProviderConfig): Promise<GitRepoStats | null> {

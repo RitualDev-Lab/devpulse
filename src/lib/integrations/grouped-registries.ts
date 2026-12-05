@@ -1,5 +1,6 @@
 import type { RegistryProviderId } from "./registry-adapter";
 import { encodeSafePathSegments, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
+import { fetchWithRetryAfter } from "@/lib/sync/concurrency";
 
 export type GroupedEcosystemId = Extract<
   RegistryProviderId,
@@ -52,9 +53,10 @@ async function fetchJson<T>(url: string, extraHeaders?: Record<string, string>):
   try {
     const safeUrl = resolveAllowedRegistryUrl(url);
     if (!safeUrl) return null;
-    const res = await fetch(safeUrl, {
+    const res = await fetchWithRetryAfter(safeUrl, {
       headers: extraHeaders ? { ...HEADERS, ...extraHeaders } : HEADERS,
-      signal: AbortSignal.timeout(4500),
+      timeoutMs: 4500,
+      maxRetries: 2,
       next: { revalidate: 1800 },
     });
     if (!res.ok) return null;

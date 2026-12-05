@@ -742,12 +742,17 @@ export function DragDropGrid({
           {/* Ghost Drop Preview Placeholder while dragging */}
           {draggingId && dropPreview && (
             <div
+              data-testid="grid-drop-preview"
               style={{
                 gridColumn: `${dropPreview.x + 1} / span ${Math.min(dropPreview.w, activeCols)}`,
                 gridRow: `${dropPreview.y + 1} / span ${dropPreview.h}`,
               }}
-              className="rounded-2xl border-2 border-dashed border-indigo-400/90 bg-indigo-500/15 pointer-events-none z-10 transition-all duration-150 animate-pulse"
-            />
+              className="rounded-2xl border-2 border-dashed border-indigo-400/90 bg-indigo-500/15 pointer-events-none z-10 transition-all duration-150 animate-pulse flex items-center justify-center p-4"
+            >
+              <span className="px-2.5 py-1 rounded-lg bg-zinc-950/90 border border-indigo-400/50 text-[11px] font-mono text-indigo-200">
+                Insert at col {dropPreview.x + 1}, row {dropPreview.y + 1} ({dropPreview.w}&times;{dropPreview.h})
+              </span>
+            </div>
           )}
 
           {visibleWidgets.map((widget) => (

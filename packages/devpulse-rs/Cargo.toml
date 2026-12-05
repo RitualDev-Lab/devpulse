@@ -1,5 +1,5 @@
 [package]
-name = "devpulse-rs"
+name = "devpulse-sdk"
 version = "0.2.0"
 edition = "2021"
 description = "Official DevPulse SDK for Rust — panic capture, breadcrumbs, PII scrubbing, release tagging, and bounded offline retry queue."

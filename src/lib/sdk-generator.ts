@@ -6,7 +6,7 @@ import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 
 export function getPythonSnippet(apiKey: string, hostUrl = `${PUBLIC_APP_URL}`): string {
   return `# Install official zero-dependency SDK:
-# pip install devpulse-py
+// pip install devpulse-sdk
 
 import devpulse_sdk
 
@@ -38,8 +38,8 @@ trackEvent("app_launch");
 }
 
 export function getRustSnippet(apiKey: string, hostUrl = `${PUBLIC_APP_URL}`): string {
-  return `// Official Rust crate: packages/devpulse-rs (Cargo.toml: devpulse-rs = "0.2.0")
-use devpulse_rs::{DevPulseClient, DevPulseConfig};
+  return `// Official Rust crate: cargo add devpulse-sdk
+use devpulse_sdk::{DevPulseClient, DevPulseConfig};
 
 pub fn init_devpulse() -> DevPulseClient {
     let pulse = DevPulseClient::new(DevPulseConfig {
@@ -82,8 +82,8 @@ init({
   release: "v1.0.0",
 });
 
-// CI Source Map upload:
-// npx devpulse-sdk upload-sourcemaps --key ${apiKey} --release v1.0.0 --dir ./dist
+// CI Source Map & SymCache upload:
+// npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key ${apiKey} --release v1.0.0 --dir ./dist
 `;
 }
 

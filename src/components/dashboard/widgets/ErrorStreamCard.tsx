@@ -287,10 +287,11 @@ export function ErrorStreamCard({
     };
   }, [projectId]);
 
+  const listeningForFirstEvent = errors.length === 0;
   const liveTransport = useDevPulseLiveStream<ErrorEventItem>({
     projectId,
     channel: "crashes",
-    enabled: liveStream,
+    enabled: liveStream || listeningForFirstEvent,
     onMessage: (evt) => {
       if (evt.type !== "crash") return;
       const incoming = evt.data;
@@ -1111,6 +1112,11 @@ export function ErrorStreamCard({
             title={errors.length === 0 ? "Zero Crashes Recorded" : `No ${statusFilter} issues`}
             description="Connect the DevPulse SDK (Node, Python, Rust, React/Electron, or CLI) or send a test crash to verify end-to-end ingest."
             sdkSnippet={testBeaconCommand}
+            listeningIndicator={{
+              active: errors.length === 0,
+              transport: liveTransport,
+              label: "Listening for first event…",
+            }}
             primaryLabel="Send Test Crash"
             primaryBusy={simulating}
             onPrimaryAction={simulateCrashEvent}

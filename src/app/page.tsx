@@ -158,6 +158,7 @@ export default async function HomePage() {
             <a href="#revenue" className="hover:text-white transition">Revenue Engine</a>
             <a href="#pricing" className="hover:text-white transition">Pricing</a>
             <a href="#cli" className="hover:text-white transition">Terminal CLI</a>
+            <Link href="/docs" className="hover:text-white transition">Docs</Link>
             <a
               href="https://github.com/ritualdev-lab/devpulse"
               target="_blank"
@@ -706,6 +707,7 @@ export default async function HomePage() {
             <Link href="/dashboard?demo=1" className="hover:text-white transition">Live Demo</Link>
             <Link href="/ossinsight-alternative" className="hover:text-white transition">OSSInsight Alt</Link>
             <Link href="/report/ritual-core" className="hover:text-white transition">Bug Portal</Link>
+            <Link href="/docs" className="hover:text-white transition">Docs</Link>
             <Link href="/accessibility" className="hover:text-white transition">Accessibility</Link>
             <Link href="/trust" className="hover:text-white transition">Trust &amp; DPA</Link>
             <Link href="/privacy" className="hover:text-white transition">Privacy</Link>

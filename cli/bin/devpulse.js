@@ -348,8 +348,8 @@ function handleInit() {
   console.log("🚀 Quickstart Configuration (Zero-Leak Sovereign Telemetry):\n");
   console.log("  npm install @ritualdev-lab/devpulse-js");
   console.log("  # Next.js: npm install @ritualdev-lab/devpulse-next");
-  console.log("  # Python:  pip install devpulse-py");
-  console.log("  # Rust:    cargo add devpulse-rs");
+  console.log("  # Python:  pip install devpulse-sdk");
+  console.log("  # Rust:    cargo add devpulse-sdk");
   console.log("  # Go:      go get github.com/RitualDev-Lab/devpulse-go\n");
   console.log("  # Upload Source Maps or pre-compiled DWARF/dSYM SymCaches during CI:");
   console.log("  npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key $DEVPULSE_API_KEY --release $GIT_SHA --dir ./dist\n");

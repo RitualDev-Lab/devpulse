@@ -44,7 +44,7 @@ const DEMO_SBOM_REPORT: EnrichedReport = {
   packages: [
     {
       ecosystem: "npm",
-      packageName: "@ritualdev/pulse",
+      packageName: "@ritualdev-lab/devpulse-js",
       version: "1.4.2",
       license: "MIT",
       spdxCompliant: true,
@@ -78,7 +78,7 @@ const DEMO_SBOM_REPORT: EnrichedReport = {
     },
     {
       ecosystem: "crates",
-      packageName: "devpulse-rs",
+      packageName: "devpulse-sdk",
       version: "0.9.1",
       license: "MIT",
       spdxCompliant: true,

@@ -21,6 +21,7 @@ import { createClient } from "@/lib/supabase/client";
 import { STACK_PRESETS, type StackPresetId } from "@/lib/dashboard/presets";
 import { ActionableEmptyState } from "./ui/DashboardStates";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
 
 interface GitHubRepoChoice {
   id: number;
@@ -90,6 +91,16 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
       .catch(() => {})
       .finally(() => setLoadingRepos(false));
   }, []);
+
+  const liveTransport = useDevPulseLiveStream<{ id?: string }>({
+    projectId: provisionedProject?.id || "",
+    channel: "all",
+    enabled: Boolean(provisionedProject && !beaconVerified),
+    onMessage: (evt) => {
+      const eventId = evt.data?.id || evt.type;
+      setBeaconVerified(`1st live telemetry event received via WebSocket (${eventId})!`);
+    },
+  });
 
   useEffect(() => {
     if (!provisionedProject || beaconVerified) return;
@@ -328,7 +339,12 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
                   ? `Detected: ${provisionedProject.summary.join(" • ")}. Copy your SDK snippet or send a test crash below to verify live ingest.`
                   : "Copy your SDK snippet or send a test crash below to verify live telemetry ingestion before opening Mission Control."
               }
-              sdkSnippet={`npm install @ritualdev/pulse\n# POST ${PUBLIC_APP_URL}/api/v1/event with Authorization: Bearer <your-key-in-settings>`}
+              sdkSnippet={`npm install @ritualdev-lab/devpulse-js\n# POST ${PUBLIC_APP_URL}/api/v1/event with Authorization: Bearer <your-key-in-settings>`}
+              listeningIndicator={{
+                active: Boolean(provisionedProject && !beaconVerified),
+                transport: liveTransport,
+                label: "Listening for first event…",
+              }}
               primaryLabel={beaconVerified ? "Send Another Test Crash" : "Send Test Crash & Verify"}
               primaryBusy={verifyingBeacon}
               onPrimaryAction={handleVerifyLiveBeacon}
@@ -560,7 +576,7 @@ export function DashboardOnboardingView({ user }: DashboardOnboardingViewProps) 
               type="text"
               value={standalonePkgVal}
               onChange={(e) => setStandalonePkgVal(e.target.value)}
-              placeholder="Optional package slug (e.g., devpulse-sdk or devpulse-rs)"
+              placeholder="Optional package slug (e.g., devpulse-sdk or @ritualdev-lab/devpulse-js)"
               className="sm:col-span-2 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white"
             />
           </div>

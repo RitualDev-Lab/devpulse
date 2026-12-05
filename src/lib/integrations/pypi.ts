@@ -1,4 +1,5 @@
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { createConcurrencyLimiter, fetchWithRetryAfter } from "@/lib/sync/concurrency";
 /**
  * Python Ecosystem (PyPI) Service
  * Interacts with public PyPI APIs (pypistats.org and pypi.org)
@@ -43,28 +44,39 @@ export async function fetchPyPiStats(packageName: string): Promise<PyPiStats | n
       Accept: "application/json",
     };
 
-    // Parallel fetch: Recent, Overall (?mirrors=false), Python Minor versions, System, and PyPI JSON
+    const limit = createConcurrencyLimiter(4);
+    // Bounded 4-socket parallel fetch: Recent, Overall (?mirrors=false), Python Minor, System, and PyPI JSON
     const [recentRes, overallRes, pyMinorRes, systemRes, metaRes] = await Promise.all([
-      fetch(`https://pypistats.org/api/packages/${cleanPkg}/recent`, {
-        headers,
-        next: { revalidate: 3600 },
-      }).catch(() => null),
-      fetch(`https://pypistats.org/api/packages/${cleanPkg}/overall?mirrors=false`, {
-        headers,
-        next: { revalidate: 3600 },
-      }).catch(() => null),
-      fetch(`https://pypistats.org/api/packages/${cleanPkg}/python_minor`, {
-        headers,
-        next: { revalidate: 7200 },
-      }).catch(() => null),
-      fetch(`https://pypistats.org/api/packages/${cleanPkg}/system`, {
-        headers,
-        next: { revalidate: 7200 },
-      }).catch(() => null),
-      fetch(`https://pypi.org/pypi/${cleanPkg}/json`, {
-        headers,
-        next: { revalidate: 86400 },
-      }).catch(() => null),
+      limit(() =>
+        fetchWithRetryAfter(`https://pypistats.org/api/packages/${cleanPkg}/recent`, {
+          headers,
+          next: { revalidate: 3600 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://pypistats.org/api/packages/${cleanPkg}/overall?mirrors=false`, {
+          headers,
+          next: { revalidate: 3600 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://pypistats.org/api/packages/${cleanPkg}/python_minor`, {
+          headers,
+          next: { revalidate: 7200 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://pypistats.org/api/packages/${cleanPkg}/system`, {
+          headers,
+          next: { revalidate: 7200 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://pypi.org/pypi/${cleanPkg}/json`, {
+          headers,
+          next: { revalidate: 86400 },
+        }).catch(() => null)
+      ),
     ]);
 
     if ((!metaRes || !metaRes.ok) && (!recentRes || !recentRes.ok) && (!overallRes || !overallRes.ok)) {

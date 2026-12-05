@@ -5,6 +5,7 @@
  */
 
 import { encodeSingleSegment } from "@/lib/security/outbound-url";
+import { createConcurrencyLimiter, fetchWithRetryAfter } from "@/lib/sync/concurrency";
 
 const SAFE_GH_SEG_RE = /^[a-zA-Z0-9._-]+$/;
 
@@ -115,39 +116,54 @@ export async function fetchGitHubRepoStats(
       ? { ...headers, "If-None-Match": cachedEntry.etag }
       : headers;
 
-    // Parallelize all GitHub API requests instead of 6 sequential roundtrips
+    const limit = createConcurrencyLimiter(4);
+    // Bounded 4-socket GitHub API requests respecting 429 Retry-After & Cloudflare 6-socket cap
     const [repoRes, prsRes, relRes, issuesRes, depRes, clonesRes, viewsRes] = await Promise.all([
-      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}`, {
-        headers: repoHeaders,
-        next: { revalidate: 1800 },
-      }).catch(() => null),
-      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/pulls?state=open&per_page=30`, {
-        headers,
-        next: { revalidate: 600 },
-      }).catch(() => null),
-      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/releases/latest`, {
-        headers,
-        next: { revalidate: 3600 },
-      }).catch(() => null),
-      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/issues?state=open&sort=updated&per_page=15`, {
-        headers,
-        next: { revalidate: 600 },
-      }).catch(() => null),
-      fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/dependabot/alerts?state=open&per_page=100`, {
-        headers,
-        next: { revalidate: 1800 },
-      }).catch(() => null),
+      limit(() =>
+        fetchWithRetryAfter(`https://api.github.com/repos/${safeOwner}/${safeRepo}`, {
+          headers: repoHeaders,
+          next: { revalidate: 1800 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://api.github.com/repos/${safeOwner}/${safeRepo}/pulls?state=open&per_page=30`, {
+          headers,
+          next: { revalidate: 600 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://api.github.com/repos/${safeOwner}/${safeRepo}/releases/latest`, {
+          headers,
+          next: { revalidate: 3600 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://api.github.com/repos/${safeOwner}/${safeRepo}/issues?state=open&sort=updated&per_page=15`, {
+          headers,
+          next: { revalidate: 600 },
+        }).catch(() => null)
+      ),
+      limit(() =>
+        fetchWithRetryAfter(`https://api.github.com/repos/${safeOwner}/${safeRepo}/dependabot/alerts?state=open&per_page=100`, {
+          headers,
+          next: { revalidate: 1800 },
+        }).catch(() => null)
+      ),
       userToken
-        ? fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/traffic/clones`, {
-            headers,
-            next: { revalidate: 900 },
-          }).catch(() => null)
+        ? limit(() =>
+            fetchWithRetryAfter(`https://api.github.com/repos/${safeOwner}/${safeRepo}/traffic/clones`, {
+              headers,
+              next: { revalidate: 900 },
+            }).catch(() => null)
+          )
         : Promise.resolve(null),
       userToken
-        ? fetch(`https://api.github.com/repos/${safeOwner}/${safeRepo}/traffic/views`, {
-            headers,
-            next: { revalidate: 900 },
-          }).catch(() => null)
+        ? limit(() =>
+            fetchWithRetryAfter(`https://api.github.com/repos/${safeOwner}/${safeRepo}/traffic/views`, {
+              headers,
+              next: { revalidate: 900 },
+            }).catch(() => null)
+          )
         : Promise.resolve(null),
     ]);
 

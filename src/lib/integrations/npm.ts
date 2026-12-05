@@ -8,6 +8,8 @@
  * Requires ZERO private tokens.
  */
 
+import { fetchWithRetryAfter } from "@/lib/sync/concurrency";
+
 export interface NpmStats {
   packageName: string;
   downloadsLastDay: number;
@@ -42,7 +44,7 @@ export async function fetchNpmChunkedTotal(
     const startMs = endMs - (span - 1) * 86400_000;
     const startStr = new Date(startMs).toISOString().slice(0, 10);
     const endStr = new Date(endMs).toISOString().slice(0, 10);
-    const res = await fetch(
+    const res = await fetchWithRetryAfter(
       `https://api.npmjs.org/downloads/range/${startStr}:${endStr}/${encodedPkg}`,
       { headers, next: { revalidate: 21600 } }
     ).catch(() => null);
