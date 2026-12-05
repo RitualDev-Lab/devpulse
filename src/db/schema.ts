@@ -275,6 +275,27 @@ export const pageviews = sqliteTable("pageviews", {
 });
 
 /**
+ * Unified Events Table (data plane v1)
+ * One row per validated event from `lib/events/contract.ts`: error, pageview, download,
+ * revenue or custom. Contains no IP address; see the contract for field rules.
+ */
+export const unifiedEvents = sqliteTable("unified_events", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  kind: text("kind").notNull(),
+  name: text("name").notNull(),
+  occurredAt: text("occurred_at").notNull(),
+  visitorId: text("visitor_id"),
+  path: text("path"),
+  release: text("release"),
+  environment: text("environment"),
+  amountMinor: integer("amount_minor"),
+  currency: text("currency"),
+  propertiesJson: text("properties_json").default("{}").notNull(),
+  receivedAt: text("received_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+/**
  * Custom Domains Table
  * Supports multiple SSL-provisioned custom domains for Team (5) + Extra Domain add-ons
  */

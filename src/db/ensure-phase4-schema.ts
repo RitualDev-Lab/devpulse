@@ -53,6 +53,22 @@ const MIGRATION_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
     updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
   )`,
+  `CREATE TABLE IF NOT EXISTS unified_events (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    visitor_id TEXT,
+    path TEXT,
+    release TEXT,
+    environment TEXT,
+    amount_minor INTEGER,
+    currency TEXT,
+    properties_json TEXT DEFAULT '{}' NOT NULL,
+    received_at TEXT DEFAULT (CURRENT_TIMESTAMP) NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_unified_events_project_kind_occurred ON unified_events(project_id, kind, occurred_at)`,
   `CREATE TABLE IF NOT EXISTS tenant_databases (
     id TEXT PRIMARY KEY,
     organization_id TEXT NOT NULL UNIQUE REFERENCES organizations(id) ON DELETE CASCADE,

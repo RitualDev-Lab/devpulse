@@ -71,6 +71,10 @@ export function parseDevPulseManifestYaml(yamlText: string): DevPulseServiceMani
   };
 }
 
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 export function evaluateIdpScorecard(input: {
   manifest: DevPulseServiceManifest;
   openSsfScore?: number | null;
@@ -82,20 +86,27 @@ export function evaluateIdpScorecard(input: {
 }): IdpScorecardEvaluation {
   const { manifest } = input;
   const checks = [
+    // Missing upstream data fails the gate: an unknown value is never treated as a pass.
     {
       name: "OpenSSF Scorecard",
-      passed: (input.openSsfScore ?? 0) >= manifest.gates.minOpenSsfScore,
-      detail: `${(input.openSsfScore ?? 0).toFixed(1)} >= ${manifest.gates.minOpenSsfScore.toFixed(1)}`,
+      passed: isNumber(input.openSsfScore) && input.openSsfScore >= manifest.gates.minOpenSsfScore,
+      detail: isNumber(input.openSsfScore)
+        ? `${input.openSsfScore.toFixed(1)} >= ${manifest.gates.minOpenSsfScore.toFixed(1)}`
+        : "no data",
     },
     {
       name: "Zero Critical CVEs",
-      passed: (input.criticalCves ?? 0) <= manifest.gates.maxCriticalCves,
-      detail: `${input.criticalCves ?? 0} critical <= ${manifest.gates.maxCriticalCves}`,
+      passed: isNumber(input.criticalCves) && input.criticalCves <= manifest.gates.maxCriticalCves,
+      detail: isNumber(input.criticalCves)
+        ? `${input.criticalCves} critical <= ${manifest.gates.maxCriticalCves}`
+        : "no data",
     },
     {
       name: "Crash-Free Sessions",
-      passed: (input.crashFreeRate ?? 100) >= manifest.gates.minCrashFreeRate,
-      detail: `${(input.crashFreeRate ?? 100).toFixed(1)}% >= ${manifest.gates.minCrashFreeRate.toFixed(1)}%`,
+      passed: isNumber(input.crashFreeRate) && input.crashFreeRate >= manifest.gates.minCrashFreeRate,
+      detail: isNumber(input.crashFreeRate)
+        ? `${input.crashFreeRate.toFixed(1)}% >= ${manifest.gates.minCrashFreeRate.toFixed(1)}%`
+        : "no data (crash-free rate cannot be verified)",
     },
     {
       name: "SLSA L3 Provenance",

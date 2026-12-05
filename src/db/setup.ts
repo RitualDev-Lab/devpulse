@@ -971,5 +971,27 @@ export async function initDb(targetClient?: typeof DefaultClientType) {
   await dbClient.execute(`ALTER TABLE projects ADD COLUMN quota_alert_percent INTEGER DEFAULT 80 NOT NULL;`).catch(() => {});
   await dbClient.execute(`ALTER TABLE error_events ADD COLUMN assigned_to TEXT;`).catch(() => {});
 
+  await dbClient.execute(`
+    CREATE TABLE IF NOT EXISTS unified_events (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      occurred_at TEXT NOT NULL,
+      visitor_id TEXT,
+      path TEXT,
+      release TEXT,
+      environment TEXT,
+      amount_minor INTEGER,
+      currency TEXT,
+      properties_json TEXT DEFAULT '{}' NOT NULL,
+      received_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    );
+  `);
+  await dbClient.execute(`
+    CREATE INDEX IF NOT EXISTS idx_unified_events_project_kind_occurred
+    ON unified_events(project_id, kind, occurred_at);
+  `).catch(() => {});
+
   console.log("DevPulse Database tables verified successfully.");
 }
