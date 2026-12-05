@@ -10,6 +10,11 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
 import { getDbForOrganization } from "@/lib/db/tenant-router";
+import { ensurePhase3Schema } from "@/db/ensure-phase3-schema";
+import {
+  SCOPABLE_RULE_TYPES,
+  parseAlertScope,
+} from "@/lib/alerts/scope";
 import { recordAuditEvent } from "@/lib/security/audit";
 import {
   buildHourlyErrorBuckets,
@@ -37,7 +42,8 @@ export async function GET(req: NextRequest) {
       organizationId = access.project.organizationId;
     }
 
-    const { db: tenantDb } = await getDbForOrganization(organizationId);
+    const { db: tenantDb, rawClient } = await getDbForOrganization(organizationId);
+    await ensurePhase3Schema(rawClient);
     const cutoff24h = new Date(Date.now() - 24 * 3600_000).toISOString();
     const [rules, policies, incidents, recentErrors] = await Promise.all([
       tenantDb
@@ -146,11 +152,24 @@ export async function POST(req: NextRequest) {
     if (action === "create_rule") {
       const name = String(body.name || "").trim().slice(0, 100) || "Crash Rate Spike";
       const ruleType = (
-        ["crash_rate", "error_spike_anomaly", "uptime_down", "latency_p95"].includes(body.ruleType)
+        ["crash_rate", "affected_users", "error_spike_anomaly", "uptime_down", "latency_p95"].includes(body.ruleType)
           ? body.ruleType
           : "crash_rate"
-      ) as "crash_rate" | "error_spike_anomaly" | "uptime_down" | "latency_p95";
+      ) as "crash_rate" | "affected_users" | "error_spike_anomaly" | "uptime_down" | "latency_p95";
 
+      const scopeResult = parseAlertScope({ scopeType: body.scopeType, scopeValue: body.scopeValue });
+      if (!scopeResult.ok) {
+        return NextResponse.json({ error: scopeResult.error }, { status: 400 });
+      }
+      const scope = scopeResult.scope;
+      if (scope.scopeType && !SCOPABLE_RULE_TYPES.has(ruleType)) {
+        return NextResponse.json(
+          { error: "Scope applies to crash_rate and affected_users rules only" },
+          { status: 400 }
+        );
+      }
+
+      // For affected_users, thresholdPercent holds the minimum number of new affected users.
       const thresholdPercent = Math.max(1, Math.min(100000, Number(body.thresholdPercent || 5)));
       const windowMinutes = Math.max(1, Math.min(1440, Number(body.windowMinutes || 5)));
       const anomalyZScoreBp = Math.max(150, Math.min(600, Number(body.anomalyZScoreBp || 250)));
@@ -159,6 +178,7 @@ export async function POST(req: NextRequest) {
         : ["slack", "pagerduty"];
 
       const ruleId = `rule_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
+      await ensurePhase3Schema();
       await db.insert(alertRules).values({
         id: ruleId,
         projectId,
@@ -170,6 +190,8 @@ export async function POST(req: NextRequest) {
         escalationPolicyId: body.escalationPolicyId ? String(body.escalationPolicyId) : null,
         channelsJson: JSON.stringify(channels),
         isEnabled: true,
+        scopeType: scope.scopeType,
+        scopeValue: scope.scopeValue,
       });
 
       await recordAuditEvent({
@@ -182,7 +204,7 @@ export async function POST(req: NextRequest) {
         resourceType: "alert_rule",
         resourceId: ruleId,
         headers: req.headers,
-        metadata: { name, ruleType, thresholdPercent, windowMinutes },
+        metadata: { name, ruleType, thresholdPercent, windowMinutes, scopeType: scope.scopeType },
       });
 
       return NextResponse.json({ success: true, ruleId }, { status: 201 });

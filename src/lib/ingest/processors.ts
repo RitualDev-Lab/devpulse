@@ -15,7 +15,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { dispatchCrashAlerts, resolveDecryptedWebhookConfig } from "@/lib/alerts/webhook";
 import { evaluateProjectAlertRules } from "@/lib/alerts/smart-engine";
 import { checkAndAutoRollbackFlags } from "@/lib/flags/flag-engine";
-import { buildFlagUserHash } from "@/lib/flags/user-hash";
+import { buildCrashUserHash, buildFlagUserHash } from "@/lib/flags/user-hash";
 import { computeBusinessImpact, computeSemanticGroupKey } from "@/lib/crashes/impact";
 import { recordCrashIssueOccurrence } from "@/lib/crashes/issues";
 import { maybeAutoEscalateGitHubIssue } from "@/lib/crashes/github-auto";
@@ -363,11 +363,19 @@ export async function processCrashEvent(
     }
   }
 
+  const crashUserHash = await buildCrashUserHash({
+    secret: process.env.ANALYTICS_HASH_SECRET || "",
+    projectId: project.id,
+    userId: typeof body.userId === "string" ? body.userId.trim().slice(0, 200) || null : null,
+  });
+
   const issueSummary = await recordCrashIssueOccurrence({
     projectId: project.id,
     errorName,
     stackTrace: rawStack,
     explicitRegression: isRegression,
+    release: version,
+    userHash: crashUserHash,
   });
 
   await ensurePhase4Schema().catch(() => {});

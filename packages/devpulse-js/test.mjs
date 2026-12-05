@@ -78,6 +78,19 @@ async function run() {
   assert.ok(!flagUrl.includes("dp_live_test_123"));
   assert.strictEqual(flagAuth, "Bearer dp_live_test_123");
 
+  // setUser attaches the end-user ID to crash events until cleared.
+  const userBodies = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/api/v1/event")) userBodies.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ success: true }), { status: 201 });
+  };
+  client.setUser("  usr_42  ");
+  assert.strictEqual(await client.captureException(new Error("with user")), true);
+  client.setUser(null);
+  assert.strictEqual(await client.captureException(new Error("no user")), true);
+  assert.strictEqual(userBodies[0].userId, "usr_42");
+  assert.ok(!("userId" in userBodies[1]));
+
   globalThis.fetch = origFetch;
   console.log("@ritualdev-lab/devpulse-js SDK tests PASSED");
 }

@@ -1,4 +1,5 @@
-import { db } from "@/db";
+import { client as rawClient, db } from "@/db";
+import { ensurePhase3Schema } from "@/db/ensure-phase3-schema";
 import {
   alertIncidents,
   alertRules,
@@ -16,6 +17,8 @@ import { recordAuditEvent } from "@/lib/security/audit";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { computeIncidentSlaDeadlines, evaluateIncidentSlaStatus } from "@/lib/incidents/engine";
 import { computeProjectSloReport } from "@/lib/slo/burn-rate";
+import { describeAlertScope, errorMatchesScope, type AlertScope } from "@/lib/alerts/scope";
+import { countNewAffectedUsers } from "@/lib/crashes/affected-users";
 
 export interface AnomalyDetectionResult {
   currentValue: number;
@@ -180,6 +183,8 @@ export async function evaluateProjectAlertRules(projectId: string) {
   const [proj] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
   if (!proj) return { triggered: 0, anomalySnapshot: null };
 
+  // Rule rows include the Phase 3 scope columns, so they must exist before this select.
+  await ensurePhase3Schema();
   const rules = await db
     .select()
     .from(alertRules)
@@ -188,7 +193,12 @@ export async function evaluateProjectAlertRules(projectId: string) {
   const cutoff24h = new Date(Date.now() - 24 * 3600_000).toISOString();
   const [recentErrors, recentViews, monitors, policies] = await Promise.all([
     db
-      .select({ id: errorEvents.id, createdAt: errorEvents.createdAt })
+      .select({
+        id: errorEvents.id,
+        createdAt: errorEvents.createdAt,
+        version: errorEvents.version,
+        fingerprint: errorEvents.fingerprint,
+      })
       .from(errorEvents)
       .where(and(eq(errorEvents.projectId, projectId), gte(errorEvents.createdAt, cutoff24h)))
       .limit(1000),
@@ -225,9 +235,14 @@ export async function evaluateProjectAlertRules(projectId: string) {
     let anomalyScoreStr: string | null = null;
     let details = "";
 
+    const scope: AlertScope = { scopeType: rule.scopeType ?? null, scopeValue: rule.scopeValue ?? null };
+    const scopeLabel = describeAlertScope(scope);
+
     if (rule.ruleType === "crash_rate") {
       const winStartIso = new Date(nowMs - rule.windowMinutes * 60_000).toISOString();
-      const winErrs = recentErrors.filter((e) => e.createdAt >= winStartIso).length;
+      const winErrs = recentErrors.filter(
+        (e) => e.createdAt >= winStartIso && errorMatchesScope(e, scope)
+      ).length;
       const winTraffic = Math.max(
         1,
         recentViews.filter((v) => v.createdAt >= winStartIso).length
@@ -236,7 +251,17 @@ export async function evaluateProjectAlertRules(projectId: string) {
       if (winErrs >= 2 && crashRatePct > rule.thresholdPercent) {
         fired = true;
         triggerValue = `${crashRatePct.toFixed(1)}% (${winErrs}/${winTraffic} in ${rule.windowMinutes}m)`;
-        details = `Crash rate ${triggerValue} exceeded ${rule.thresholdPercent}% threshold.`;
+        details = `Crash rate ${triggerValue} exceeded ${rule.thresholdPercent}% threshold (${scopeLabel}).`;
+      }
+    } else if (rule.ruleType === "affected_users") {
+      // thresholdPercent holds the user count for this rule type.
+      const winStartIso = new Date(nowMs - rule.windowMinutes * 60_000).toISOString();
+      const newUsers = await countNewAffectedUsers(rawClient, projectId, winStartIso, scope);
+      const threshold = Math.max(1, rule.thresholdPercent);
+      if (newUsers >= threshold) {
+        fired = true;
+        triggerValue = `${newUsers} new affected users in ${rule.windowMinutes}m`;
+        details = `${newUsers} new users hit crash issues in the last ${rule.windowMinutes}m, at or above the ${threshold} user threshold (${scopeLabel}).`;
       }
     } else if (rule.ruleType === "error_spike_anomaly") {
       const zThresh = (rule.anomalyZScoreBp || 250) / 100;

@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 /**
@@ -617,8 +617,12 @@ export const alertRules = sqliteTable("alert_rules", {
   id: text("id").primaryKey(),
   projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
   name: text("name").notNull(),
-  ruleType: text("rule_type", { enum: ["crash_rate", "error_spike_anomaly", "uptime_down", "latency_p95"] }).notNull(),
+  ruleType: text("rule_type", { enum: ["crash_rate", "affected_users", "error_spike_anomaly", "uptime_down", "latency_p95"] }).notNull(),
   thresholdPercent: integer("threshold_percent").default(5).notNull(),
+  // Optional scope: null = whole project. "release" scopes to scope_value = version;
+  // "issue" scopes to scope_value = crash fingerprint.
+  scopeType: text("scope_type", { enum: ["release", "issue"] }),
+  scopeValue: text("scope_value"),
   windowMinutes: integer("window_minutes").default(5).notNull(),
   anomalyZScoreBp: integer("anomaly_z_score_bp").default(250).notNull(), // 250 = 2.50 sigma
   escalationPolicyId: text("escalation_policy_id").references(() => escalationPolicies.id, { onDelete: "set null" }),
@@ -843,7 +847,22 @@ export const crashIssues = sqliteTable("crash_issues", {
   firstSeenAt: text("first_seen_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
   lastSeenAt: text("last_seen_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
   lastAlertedAt: text("last_alerted_at"),
+  firstRelease: text("first_release"),
+  lastRelease: text("last_release"),
+  affectedUsers: integer("affected_users").default(0).notNull(),
 });
+
+/**
+ * Distinct hashed end users per crash issue. Stores only a project-scoped HMAC, never the raw user ID.
+ */
+export const crashIssueUsers = sqliteTable("crash_issue_users", {
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  userHash: text("user_hash").notNull(),
+  firstSeenAt: text("first_seen_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.fingerprint, table.userHash] }),
+]);
 
 /**
  * Pending Presigned Upload Reservations (reconciled on crash/report confirm or expired by cron)

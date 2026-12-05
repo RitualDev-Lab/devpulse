@@ -81,6 +81,7 @@ export class DevPulseClient {
   private initialized = false;
   private flushing = false;
   private analyticsSessionId: string | null = null;
+  private userId: string | null = null;
 
   constructor(config: DevPulseConfig) {
     if (!config?.apiKey) {
@@ -279,6 +280,16 @@ export class DevPulseClient {
     });
   }
 
+  /**
+   * Associates subsequent crash and message events with an end user. The ID is
+   * sent once per event and hashed server-side; DevPulse never stores it raw.
+   * Pass null to clear it.
+   */
+  public setUser(userId: string | null): void {
+    const trimmed = typeof userId === "string" ? userId.trim().slice(0, 200) : "";
+    this.userId = trimmed || null;
+  }
+
   public async captureException(
     error: unknown,
     extra?: { errorName?: string; extraMessage?: string; terminalLogs?: string; flagKey?: string; flagVariant?: string; flagUserId?: string }
@@ -306,6 +317,7 @@ export class DevPulseClient {
       ...(extra?.flagKey ? { flagKey: extra.flagKey } : {}),
       ...(extra?.flagVariant ? { flagVariant: extra.flagVariant } : {}),
       ...(extra?.flagUserId ? { flagUserId: extra.flagUserId } : {}),
+      ...(this.userId ? { userId: this.userId } : {}),
     });
   }
 
@@ -323,6 +335,7 @@ export class DevPulseClient {
       os: this.detectOs(),
       environment: this.config.environment,
       breadcrumbs: this.getBreadcrumbs(),
+      ...(this.userId ? { userId: this.userId } : {}),
     });
   }
 
@@ -789,6 +802,10 @@ export function captureException(
 ): Promise<boolean> {
   if (!activeClient) return Promise.resolve(false);
   return activeClient.captureException(error, extra);
+}
+
+export function setUser(userId: string | null): void {
+  activeClient?.setUser(userId);
 }
 
 export function trackEvent(

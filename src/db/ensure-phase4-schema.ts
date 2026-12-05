@@ -1,5 +1,6 @@
 import type { client as DefaultClientType } from "@/db";
 import { ensureProjectsColumns } from "./ensure-projects-columns";
+import { ensurePhase3Schema } from "./ensure-phase3-schema";
 
 let ensured = false;
 let inflight: Promise<void> | null = null;
@@ -106,6 +107,7 @@ export async function ensurePhase4Schema(targetClient?: typeof DefaultClientType
         }
       }
       await ensureProjectsColumns(targetClient);
+      await ensurePhase3Schema(targetClient);
       if (isDefaultClient) ensured = true;
     } finally {
       if (isDefaultClient) inflight = null;

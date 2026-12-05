@@ -15,6 +15,7 @@ import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { apiError } from "@/lib/security/api-error";
 import { getCloudflareEnv, writeAnalyticsEnginePoint } from "@/lib/cloudflare/env";
 import { processCrashEvent } from "@/lib/ingest/processors";
+import { ensurePhase3Schema } from "@/db/ensure-phase3-schema";
 import { shouldSampleEvent } from "@/lib/ingest/sampling";
 import {
   extractIdempotencyKey,
@@ -106,7 +107,9 @@ export async function GET(req: NextRequest) {
       canUnmaskPii = hasFieldPermission(access.permissions, "pii:unmask");
     }
 
-    const { db: tenantDb } = await getDbForOrganization(targetProject.organizationId);
+    const { db: tenantDb, rawClient } = await getDbForOrganization(targetProject.organizationId);
+    // The issues select reads Phase 3 columns; ensure them first. ensurePhase3Schema logs failures.
+    await ensurePhase3Schema(rawClient).catch(() => {});
     const conditions = [eq(errorEvents.projectId, targetProject.id)];
     if (["unresolved", "resolved", "ignored", "pending_release"].includes(statusParam)) {
       conditions.push(eq(errorEvents.status, statusParam as "unresolved" | "resolved" | "ignored" | "pending_release"));
@@ -143,7 +146,10 @@ export async function GET(req: NextRequest) {
         .where(eq(crashIssues.projectId, targetProject.id))
         .orderBy(desc(crashIssues.lastSeenAt))
         .limit(25)
-        .catch(() => []),
+        .catch((err: unknown) => {
+          console.error("[event] failed to load crash issues", err);
+          return [];
+        }),
     ]);
 
     const visibleEvents = canUnmaskPii
