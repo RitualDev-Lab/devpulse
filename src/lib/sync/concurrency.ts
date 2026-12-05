@@ -3,7 +3,6 @@
  * keeping Cloudflare Workers outbound fetches safely within the 6-connection cap.
  */
 import { resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
-import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
 
 export const REGISTRY_SOCKET_CONCURRENCY = 4;
 export const SYNC_QUEUE_BATCH_SIZE = 5;
@@ -112,7 +111,10 @@ export async function fetchWithRetryAfter(
     ...fetchInit
   } = options;
 
-  const safeTarget = resolveAllowedRegistryUrl(url) || assertSafePublicHttpsUrl(url);
+  const safeTarget = resolveAllowedRegistryUrl(url);
+  if (!safeTarget) {
+    throw new Error("fetchWithRetryAfter blocked non-allowlisted outbound registry URL");
+  }
 
   let attempt = 0;
   while (true) {
