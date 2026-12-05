@@ -37,12 +37,8 @@ import {
   isGroupedEcosystem,
 } from "@/lib/integrations/grouped-registries";
 import { fetchDepsDevSummary, type DepsDevAdvisorySummary, type DepsDevSystem } from "@/lib/integrations/deps-dev";
-import {
-  REGISTRY_ADAPTERS,
-  normalizeRegistryProvider,
-  securitySummaryKey,
-  type ExtraPackageSnapshot,
-} from "@/lib/integrations/registry-adapter";
+import { REGISTRY_ADAPTERS, normalizeRegistryProvider, securitySummaryKey, type ExtraPackageSnapshot } from "@/lib/integrations/registry-adapter";
+import { isOfficialDockerBaseImage } from "@/lib/security/demo-project";
 
 export const SNAPSHOT_TTL_MS = 5 * 60 * 1000; // 5 minutes fresh threshold
 export const WORKER_SAFE_SOCKET_CONCURRENCY = 5; // Stay strictly under Cloudflare Workers 6-socket cap
@@ -314,7 +310,12 @@ export async function refreshProjectSnapshots(
     () => (want("pypi") && projectRow.pypiPackage ? cap(fetchPyPiStats(projectRow.pypiPackage)) : Promise.resolve(null)),
     () => (want("crates") && projectRow.rustCrate ? cap(fetchRustCrateStats(projectRow.rustCrate)) : Promise.resolve(null)),
     () => (want("go") && projectRow.goModule ? cap(fetchGoModuleStats(projectRow.goModule)) : Promise.resolve(null)),
-    () => (want("docker") && projectRow.dockerImage ? cap(fetchDockerRepoStats(projectRow.dockerImage, decryptedDockerToken)) : Promise.resolve(null)),
+    () =>
+      want("docker") &&
+      projectRow.dockerImage &&
+      !(projectRow.githubRepo && isOfficialDockerBaseImage(projectRow.dockerImage))
+        ? cap(fetchDockerRepoStats(projectRow.dockerImage, decryptedDockerToken))
+        : Promise.resolve(null),
     () => (want("vscode") && projectRow.vscodeExtension ? cap(fetchVsCodeStats(projectRow.vscodeExtension)) : Promise.resolve(null)),
     () => (want("mcp") && projectRow.mcpServerName ? cap(fetchMcpStats(projectRow.mcpServerName, projectRow.githubRepo)) : Promise.resolve(null)),
     () =>

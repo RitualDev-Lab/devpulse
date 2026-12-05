@@ -63,11 +63,33 @@ async function main() {
       }
     });
 
-    // 1. Public Landing Page (Desktop)
+    // 1. Public Landing Page + Accessibility Statement (Desktop)
     const homeRes = await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
     assert.ok(homeRes && homeRes.status() < 400, "Landing page must return HTTP < 400");
     await assertNoHorizontalOverflow(page, "Desktop /");
     await runAxeAudit(page, "Desktop /");
+
+    const a11yRes = await page.goto(`${BASE_URL}/accessibility`, { waitUntil: "networkidle" });
+    assert.ok(a11yRes && a11yRes.status() === 200, "/accessibility must return HTTP 200");
+    await runAxeAudit(page, "Desktop /accessibility");
+
+    // Verify all 6 public demo routes bypass the auth gate cleanly
+    for (const demoRoute of [
+      "/dashboard?demo=1",
+      "/dashboard/crashes?demo=1",
+      "/dashboard/security?demo=1",
+      "/dashboard/mcp?demo=1",
+      "/dashboard/analytics?demo=1",
+      "/dashboard/packages?demo=1",
+    ]) {
+      const demoRes = await page.goto(`${BASE_URL}${demoRoute}`, { waitUntil: "networkidle" });
+      assert.ok(demoRes && demoRes.status() === 200, `${demoRoute} must return HTTP 200`);
+      const bodyText = await page.locator("body").innerText();
+      assert.ok(
+        !/Connect Your GitHub Account/i.test(bodyText),
+        `${demoRoute} must not render auth login wall`
+      );
+    }
 
     // 2. Demo Dashboard Overview (Desktop): Skip link, Landmark, Axe WCAG 2.2, SC 2.5.7 + dp_grid_v1 cookie
     const dashRes = await page.goto(`${BASE_URL}/dashboard?demo=1`, { waitUntil: "networkidle" });

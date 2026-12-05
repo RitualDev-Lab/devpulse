@@ -703,9 +703,10 @@ export default async function HomePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-5 text-zinc-400">
-            <Link href="/dashboard" className="hover:text-white transition">Dashboard</Link>
+            <Link href="/dashboard?demo=1" className="hover:text-white transition">Live Demo</Link>
             <Link href="/ossinsight-alternative" className="hover:text-white transition">OSSInsight Alt</Link>
             <Link href="/report/ritual-core" className="hover:text-white transition">Bug Portal</Link>
+            <Link href="/accessibility" className="hover:text-white transition">Accessibility</Link>
             <Link href="/trust" className="hover:text-white transition">Trust &amp; DPA</Link>
             <Link href="/privacy" className="hover:text-white transition">Privacy</Link>
             <a href="/openapi.json" className="hover:text-white transition">OpenAPI</a>

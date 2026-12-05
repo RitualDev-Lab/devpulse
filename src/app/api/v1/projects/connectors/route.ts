@@ -26,7 +26,7 @@ import { getUserGitHubAccessToken } from "@/lib/security/github-ownership";
 import { decryptSecret } from "@/lib/security/crypto";
 import { validateResolvedPublicUrl } from "@/lib/security/ssrf";
 import { fetchExternalAnalyticsSnapshot } from "@/lib/integrations/ga4";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
+import { isPublicDemoProject, rejectDemoMutation } from "@/lib/security/demo-project";
 import { apiError } from "@/lib/security/api-error";
 import { summarizeRevenue } from "@/lib/revenue/connector-totals";
 
@@ -110,6 +110,8 @@ export async function POST(req: NextRequest) {
     if (!projectId) {
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
     }
+    const demoDenied = rejectDemoMutation(projectId);
+    if (demoDenied) return demoDenied;
 
     const access = await resolveProjectAccess(projectId, user);
     if (!access || !access.canWrite) {

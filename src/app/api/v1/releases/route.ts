@@ -7,7 +7,7 @@ import { resolveProjectAccess } from "@/lib/security/rbac";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { checkAndReserveStorageQuota } from "@/lib/storage/quota";
 import { putR2Object } from "@/lib/storage/r2";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
+import { isPublicDemoProject, rejectDemoMutation } from "@/lib/security/demo-project";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
 
 export const dynamic = "force-dynamic";
@@ -90,6 +90,8 @@ export async function POST(req: NextRequest) {
     if (!targetProject) {
       return corsJsonResponse({ error: "Invalid telemetry apiKey or permissions" }, 403);
     }
+    const demoDenied = rejectDemoMutation(targetProject.id);
+    if (demoDenied) return demoDenied;
 
     const version = String(body.version || body.release || "").trim().slice(0, 64);
     if (!version) {

@@ -71,3 +71,27 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TARGET_ENV: ${{ github.event.inputs.environment || 'production' }}
         run: npx wrangler deploy --env "$TARGET_ENV"
+      - name: Post-Deploy Live Demo, Preview & Accessibility Smoke Gate
+        if: steps.cf_config.outputs.ready == 'true' && (github.event.inputs.environment || 'production') == 'production'
+        run: |
+          BASE="${NEXT_PUBLIC_APP_URL%/}"
+          for route in "/" "/accessibility" "/dashboard?demo=1" "/dashboard/crashes?demo=1" "/dashboard/security?demo=1" "/dashboard/mcp?demo=1" "/dashboard/analytics?demo=1" "/dashboard/packages?demo=1"; do
+            CODE=$(curl -sS -L -o /tmp/smoke_body.html -w "%{http_code}" "${BASE}${route}")
+            echo "GET ${BASE}${route} -> HTTP ${CODE}"
+            test "$CODE" = "200"
+            if echo "$route" | grep -q "demo=1"; then
+              if grep -qi "Connect Your GitHub Account" /tmp/smoke_body.html; then
+                echo "FAIL: Demo route ${route} rendered auth login wall" >&2
+                exit 1
+              fi
+            fi
+          done
+          HOME_HTML=$(curl -sS -L "${BASE}/")
+          if echo "$HOME_HTML" | grep -q "12,595,292,605"; then
+            echo "FAIL: Corrupted 12,595,292,605 Docker pull count appeared on /" >&2
+            exit 1
+          fi
+          if echo "$HOME_HTML" | grep -q "VerificationTestError"; then
+            echo "FAIL: Canary VerificationTestError leaked onto /" >&2
+            exit 1
+          fi

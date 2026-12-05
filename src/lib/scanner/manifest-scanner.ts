@@ -1,4 +1,5 @@
 import { escapeGoModulePath } from "@/lib/integrations/go";
+import { isOfficialDockerBaseImage } from "@/lib/security/demo-project";
 import { encodeSafePathSegments, encodeSingleSegment, resolveAllowedRegistryUrl } from "@/lib/security/outbound-url";
 import { REGISTRY_ADAPTERS, type RegistryProviderId } from "@/lib/integrations/registry-adapter";
 import {
@@ -374,8 +375,10 @@ async function scanManifestFiles(ctx: {
     const defaultDockerImage = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
     const safeDockerNs = encodeSingleSegment(owner.toLowerCase());
     const safeDockerRepo = encodeSingleSegment(repo.toLowerCase());
+    const isGenericOfficial =
+      owner.toLowerCase() === "library" || isOfficialDockerBaseImage(defaultDockerImage);
     const existsOnDockerHub =
-      safeDockerNs && safeDockerRepo
+      !isGenericOfficial && safeDockerNs && safeDockerRepo
         ? await registryResourceExists(`https://hub.docker.com/v2/repositories/${safeDockerNs}/${safeDockerRepo}`)
         : false;
     if (existsOnDockerHub) {

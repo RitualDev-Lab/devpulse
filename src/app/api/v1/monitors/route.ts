@@ -11,7 +11,7 @@ import {
   isValidPublicMonitorUrl,
   runMonitorCheck,
 } from "@/lib/monitors/checker";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
+import { isPublicDemoProject, rejectDemoMutation } from "@/lib/security/demo-project";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 
 export const dynamic = "force-dynamic";
@@ -86,6 +86,8 @@ export async function POST(req: NextRequest) {
     if (!projectId) {
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
     }
+    const demoDenied = rejectDemoMutation(projectId);
+    if (demoDenied) return demoDenied;
 
     const access = await resolveProjectAccess(projectId, user);
     if (!access || !access.canWrite) {

@@ -145,6 +145,7 @@ jobs:
             --var "NEXT_PUBLIC_APP_URL:http://127.0.0.1:8787" \
             --var "NEXT_PUBLIC_SUPABASE_URL:https://ci-local-placeholder.supabase.co" \
             --var "NEXT_PUBLIC_SUPABASE_ANON_KEY:ci-local-anon-key-placeholder" \
+            --var "DEVPULSE_PUBLIC_DEMO_PROJECT:true" \
             > /tmp/wrangler-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap "kill $PREVIEW_PID 2>/dev/null || true" EXIT
@@ -164,6 +165,8 @@ jobs:
           test "$PREFLIGHT_CODE" = "204"
           TRUST_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8787/trust)
           test "$TRUST_CODE" = "200"
+          A11Y_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8787/accessibility)
+          test "$A11Y_CODE" = "200"
 
   security:
     name: Supply-Chain & Secret Scan

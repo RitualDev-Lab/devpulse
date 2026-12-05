@@ -1,8 +1,13 @@
 import { db } from "@/db";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { errorEvents, pageviews, projects } from "@/db/schema";
 import { desc, eq, sql } from "drizzle-orm";
 import { readProjectSnapshots } from "@/lib/dashboard/snapshots";
-import { DEMO_PROJECT_ID } from "@/lib/security/demo-project";
+import {
+  DEMO_PROJECT_ID,
+  isOfficialDockerBaseImage,
+  isSyntheticProbeError,
+} from "@/lib/security/demo-project";
 
 export interface PublicShowcasePreview {
   mode: "live_demo" | "illustrative_sample";
@@ -50,13 +55,15 @@ const FALLBACK_SAMPLE_PREVIEW: PublicShowcasePreview = {
  */
 export async function loadPublicShowcasePreview(): Promise<PublicShowcasePreview> {
   try {
-    const [[proj], bundle, [latestErr], [pvCount]] = await Promise.all([
+    await ensurePhase4Schema().catch(() => {});
+    const [[proj], bundle, recentErrRows, [pvCount]] = await Promise.all([
       db
         .select({
           id: projects.id,
           name: projects.name,
           slug: projects.slug,
           githubRepo: projects.githubRepo,
+          dockerImage: projects.dockerImage,
         })
         .from(projects)
         .where(eq(projects.id, DEMO_PROJECT_ID))
@@ -72,7 +79,7 @@ export async function loadPublicShowcasePreview(): Promise<PublicShowcasePreview
         .from(errorEvents)
         .where(eq(errorEvents.projectId, DEMO_PROJECT_ID))
         .orderBy(desc(errorEvents.createdAt))
-        .limit(1),
+        .limit(10),
       db
         .select({ count: sql<number>`count(*)` })
         .from(pageviews)
@@ -81,9 +88,20 @@ export async function loadPublicShowcasePreview(): Promise<PublicShowcasePreview
 
     if (!proj) return FALLBACK_SAMPLE_PREVIEW;
 
+    const latestErr = recentErrRows.find(
+      (err) => !isSyntheticProbeError(err.errorName, err.message)
+    );
+
     const npmMonthly = bundle.npmStats?.downloadsLastMonth || 0;
     const pypiMonthly = bundle.pypiStats?.downloadsLastMonth || 0;
-    const dockerPulls = bundle.dockerStats?.pullCount || 0;
+    const rustMonthly = bundle.rustStats?.recentDownloads || 0;
+    const rawDockerPulls = bundle.dockerStats?.pullCount || 0;
+    const ignoreDocker =
+      isOfficialDockerBaseImage(proj.dockerImage) ||
+      isOfficialDockerBaseImage(bundle.dockerStats?.imageName) ||
+      (rawDockerPulls > 100_000_000 &&
+        Boolean(proj.githubRepo?.toLowerCase().startsWith("ritualdev")));
+    const dockerPulls = ignoreDocker ? 0 : rawDockerPulls;
 
     return {
       mode: "live_demo",
@@ -93,7 +111,7 @@ export async function loadPublicShowcasePreview(): Promise<PublicShowcasePreview
       stars: bundle.githubStats?.stars ?? 0,
       forks: bundle.githubStats?.forks ?? 0,
       openIssues: bundle.githubStats?.openIssuesCount ?? 0,
-      monthlyDownloads: npmMonthly + pypiMonthly,
+      monthlyDownloads: npmMonthly + pypiMonthly + rustMonthly,
       npmMonthly,
       pypiMonthly,
       dockerPulls,

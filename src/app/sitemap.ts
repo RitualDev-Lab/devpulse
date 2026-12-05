@@ -22,6 +22,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/dashboard/uptime?demo=1", changeFrequency: "weekly", priority: 0.75 },
     { path: "/dashboard/revenue?demo=1", changeFrequency: "weekly", priority: 0.75 },
     { path: "/report/ritual-core", changeFrequency: "weekly", priority: 0.7 },
+    { path: "/accessibility", changeFrequency: "monthly", priority: 0.65 },
     { path: "/trust", changeFrequency: "monthly", priority: 0.7 },
     { path: "/privacy", changeFrequency: "monthly", priority: 0.65 },
     { path: "/privacy/subprocessors", changeFrequency: "monthly", priority: 0.6 },

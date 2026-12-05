@@ -10,6 +10,7 @@ import { getCloudflareEnv } from "@/lib/cloudflare/env";
 import { recordAuditEvent } from "@/lib/security/audit";
 import type { VerifiedProjectRecord } from "@/lib/security/api-keys";
 import { validateEventIngestPayload } from "@/lib/validation/event-ingest";
+import { rejectDemoMutation } from "@/lib/security/demo-project";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest) {
     if (!projectId) {
       return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
     }
+    const demoDenied = rejectDemoMutation(projectId);
+    if (demoDenied) return demoDenied;
 
     const access = await resolveProjectAccess(projectId, user);
     if (!access || !access.canWrite) {

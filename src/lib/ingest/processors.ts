@@ -17,6 +17,7 @@ import { computeBusinessImpact, computeSemanticGroupKey } from "@/lib/crashes/im
 import { recordCrashIssueOccurrence } from "@/lib/crashes/issues";
 import { maybeAutoEscalateGitHubIssue } from "@/lib/crashes/github-auto";
 import { scrubBreadcrumbs, scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
+import { isPublicDemoProject, isSyntheticProbeError } from "@/lib/security/demo-project";
 import { checkAndReserveStorageQuota, confirmPendingUpload } from "@/lib/storage/quota";
 import { gzipCompressUtf8, putR2Object } from "@/lib/storage/r2";
 import { decryptSecret } from "@/lib/security/crypto";
@@ -193,6 +194,22 @@ export async function processCrashEvent(
   const message = scrubTelemetryText(
     String(body.message || "An unexpected error occurred").slice(0, 2000)
   );
+  if (isPublicDemoProject(project.id) && isSyntheticProbeError(errorName, message)) {
+    return {
+      eventId,
+      fingerprint: "suppressed_canary_probe",
+      occurrenceCount: 0,
+      alertDispatched: false,
+      githubAutoIssue: null,
+      projectName: project.name,
+      storage: {
+        provider: "suppressed",
+        r2ObjectKey: null,
+        payloadSizeBytes: 0,
+        quotaExceeded: false,
+      },
+    };
+  }
   const {
     rawStack,
     rawLogs,

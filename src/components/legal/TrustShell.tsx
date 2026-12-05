@@ -98,15 +98,20 @@ export function TrustShell({
         <main className="space-y-8">{children}</main>
 
         <footer className="border-t border-zinc-800 pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-zinc-500">
-          <span className="inline-flex items-center gap-1.5">
-            <FileText className="w-3.5 h-3.5" />
-            <span>
-              Security &amp; DPA requests:{" "}
-              <a href="mailto:security@ritualdev.in" className="text-zinc-300 hover:text-white underline">
-                security@ritualdev.in
-              </a>
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5" />
+              <span>
+                Security &amp; DPA requests:{" "}
+                <a href="mailto:security@ritualdev.in" className="text-zinc-300 hover:text-white underline">
+                  security@ritualdev.in
+                </a>
+              </span>
             </span>
-          </span>
+            <Link href="/accessibility" className="text-zinc-400 hover:text-white underline">
+              Accessibility (WCAG 2.2 AA)
+            </Link>
+          </div>
           <span>Effective: December 2026 • RitualDev Lab</span>
         </footer>
       </div>

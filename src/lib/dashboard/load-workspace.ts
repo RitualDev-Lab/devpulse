@@ -42,7 +42,14 @@ import { enqueueProjectSnapshotRefresh, readProjectSnapshots } from "@/lib/dashb
 import { loadAnalyticsSummarySql } from "@/lib/analytics/rollup";
 import type { ProjectSummary } from "@/components/dashboard/ProjectWorkspaceSwitcher";
 import type { DashboardData } from "@/components/dashboard/DragDropGrid";
-import { DEMO_PROJECT_ID, isPublicDemoProject } from "@/lib/security/demo-project";
+import {
+  DEMO_PROJECT_ID,
+  buildFallbackDemoProject,
+  isOfficialDockerBaseImage,
+  isPublicDemoProject,
+  isSyntheticProbeError,
+} from "@/lib/security/demo-project";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { attachSessionShare } from "@/lib/metrics/daily-delta";
 import { securitySummaryKey } from "@/lib/integrations/registry-adapter";
 
@@ -266,6 +273,7 @@ export async function loadDashboardWorkspace(
     }
   } else if (isDemoRequested) {
     isDemoView = true;
+    await ensurePhase4Schema().catch(() => {});
     try {
       const targetSlug = requestedProject?.toLowerCase();
       if (targetSlug && PUBLIC_SHOWCASE_SLUGS.has(targetSlug)) {
@@ -286,6 +294,10 @@ export async function loadDashboardWorkspace(
       }
     } catch {
       activeProject = null;
+    }
+
+    if (!activeProject && isPublicDemoProject(DEMO_PROJECT_ID)) {
+      activeProject = buildFallbackDemoProject();
     }
 
     if (!activeProject) {
@@ -444,7 +456,14 @@ export async function loadDashboardWorkspace(
   const pypiStats = needPackages ? snapshotBundle?.pypiStats ?? null : null;
   const rustStats = needPackages ? snapshotBundle?.rustStats ?? null : null;
   const goStats = needPackages ? snapshotBundle?.goStats ?? null : null;
-  const dockerStats = needPackages ? snapshotBundle?.dockerStats ?? null : null;
+  const rawDockerStats = needPackages ? snapshotBundle?.dockerStats ?? null : null;
+  const dockerStats =
+    rawDockerStats &&
+    (isOfficialDockerBaseImage(activeProject.dockerImage) ||
+      isOfficialDockerBaseImage(rawDockerStats.imageName) ||
+      (isPublicDemoProject(activeProject.id) && rawDockerStats.pullCount > 100_000_000))
+      ? null
+      : rawDockerStats;
   const vscodeStats = needPackages ? snapshotBundle?.vscodeStats ?? null : null;
   const mcpStats = needPackages ? snapshotBundle?.mcpStats ?? null : null;
   const revenueStats = needRevenue ? snapshotBundle?.revenueStats ?? null : null;
@@ -473,7 +492,11 @@ export async function loadDashboardWorkspace(
       ? cookieLayout
       : dbLayout;
 
-  const errors = (rawErrors || []).map((err, idx) => {
+  const filteredRawErrors = isDemoView
+    ? (rawErrors || []).filter((e) => !isSyntheticProbeError(e.errorName, e.message))
+    : rawErrors || [];
+
+  const errors = filteredRawErrors.map((err, idx) => {
     let resolvedBreadcrumbs = err.breadcrumbsJson;
     let resolvedStackTrace = err.stackTrace;
     if (isDemoView && idx === 0 && !resolvedStackTrace) {

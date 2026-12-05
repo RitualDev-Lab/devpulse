@@ -7,7 +7,7 @@ import type { GridWidgetItem } from "@/lib/layout/grid-engine";
 import { DP_GRID_COOKIE_NAME, serializeGridCookiePayload } from "@/lib/layout/grid-cookie";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
+import { isPublicDemoProject, rejectDemoMutation } from "@/lib/security/demo-project";
 import { apiError } from "@/lib/security/api-error";
 
 export const dynamic = "force-dynamic";
@@ -76,6 +76,8 @@ async function saveLayout(req: NextRequest) {
     if (!projectId || !Array.isArray(widgets)) {
       return NextResponse.json({ error: "Missing projectId or widgets array" }, { status: 400 });
     }
+    const demoDenied = rejectDemoMutation(projectId);
+    if (demoDenied) return demoDenied;
 
     const access = await resolveProjectAccess(projectId, user);
     if (!access || !access.canWrite) {

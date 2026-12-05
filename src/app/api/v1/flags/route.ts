@@ -7,7 +7,7 @@ import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { checkAndAutoRollbackFlags, parseFlagVariants } from "@/lib/flags/flag-engine";
 import { buildExperimentReadout } from "@/lib/flags/experiment-readout";
-import { isPublicDemoProject } from "@/lib/security/demo-project";
+import { isPublicDemoProject, rejectDemoMutation } from "@/lib/security/demo-project";
 
 export const dynamic = "force-dynamic";
 
@@ -115,6 +115,8 @@ export async function POST(req: NextRequest) {
     const projectId = String(body.projectId || "");
     const action = String(body.action || "");
     if (!projectId) return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
+    const demoDenied = rejectDemoMutation(projectId);
+    if (demoDenied) return demoDenied;
 
     const access = await resolveProjectAccess(projectId, user);
     if (!access || !access.canWrite) {

@@ -1,6 +1,12 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { isPublicDemoProject } from "../src/lib/security/demo-project";
+import {
+  buildFallbackDemoProject,
+  isOfficialDockerBaseImage,
+  isPublicDemoProject,
+  isSyntheticProbeError,
+  rejectDemoMutation,
+} from "../src/lib/security/demo-project";
 import { apiError } from "../src/lib/security/api-error";
 
 afterEach(() => {
@@ -13,6 +19,19 @@ test("demo project is not public unless the operator opts in", () => {
   assert.equal(isPublicDemoProject("prj_ritual_core"), true);
   assert.equal(isPublicDemoProject("prj_customer_123"), false);
   assert.equal(isPublicDemoProject(null), false);
+
+  const denied = rejectDemoMutation("prj_ritual_core");
+  assert.ok(denied && denied.status === 403);
+  assert.equal(rejectDemoMutation("prj_customer_123"), null);
+
+  assert.equal(isSyntheticProbeError("VerificationTestError", "ok"), true);
+  assert.equal(isSyntheticProbeError("TypeError", "Automated post-deploy check"), true);
+  assert.equal(isSyntheticProbeError("TypeError", "Cannot read properties of undefined"), false);
+
+  assert.equal(isOfficialDockerBaseImage("node"), true);
+  assert.equal(isOfficialDockerBaseImage("library/nginx"), true);
+  assert.equal(isOfficialDockerBaseImage("ritualdev/devpulse"), false);
+  assert.equal(buildFallbackDemoProject().slug, "ritual-core");
 });
 
 test("apiError returns a generic message and never echoes the underlying error", async () => {
