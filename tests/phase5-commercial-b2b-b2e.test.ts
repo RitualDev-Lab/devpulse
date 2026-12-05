@@ -42,6 +42,7 @@ import {
 } from "../src/lib/idp/topology";
 import {
   mapTrackerStateToCrashStatus,
+  resolveSafeJiraTenantHost,
   verifyJiraWebhookToken,
   verifyLinearWebhookSignature,
 } from "../src/lib/integrations/issue-tracker";
@@ -412,4 +413,7 @@ spec:
   );
   assert.equal(verifyJiraWebhookToken("jira-tok-1", "jira-tok-1"), true);
   assert.equal(verifyJiraWebhookToken("bad-tok", "jira-tok-1"), false);
+  assert.equal(resolveSafeJiraTenantHost("https://ritualdev.atlassian.net///"), "ritualdev");
+  assert.throws(() => resolveSafeJiraTenantHost("https://169.254.169.254/latest"));
+  assert.throws(() => resolveSafeJiraTenantHost("https://evil.example.com"));
 });

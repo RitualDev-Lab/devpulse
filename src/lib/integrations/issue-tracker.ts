@@ -1,5 +1,23 @@
 import { assertSafePublicHttpsUrl } from "@/lib/security/ssrf";
 import { timingSafeEqualHex, timingSafeEqualStrings } from "@/lib/security/timing";
+import { trimCharEdges } from "@/lib/utils/strings";
+
+const ATLASSIAN_CLOUD_HOST_RE = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.atlassian\.net$/;
+
+/**
+ * Resolves a verified Jira Cloud (`*.atlassian.net`) REST v3 origin without polynomial regexes
+ * or arbitrary SSRF targets.
+ */
+export function resolveSafeJiraTenantHost(rawUrl?: string | null): string {
+  const baseRaw = trimCharEdges((rawUrl || "").trim(), "/", { start: false, end: true });
+  const normalized = assertSafePublicHttpsUrl(baseRaw);
+  const parsed = new URL(normalized);
+  const match = parsed.hostname.toLowerCase().match(ATLASSIAN_CLOUD_HOST_RE);
+  if (!match) {
+    throw new Error("Jira integration requires a verified https://<workspace>.atlassian.net Cloud URL");
+  }
+  return match[1];
+}
 
 export type ExternalIssueProvider = "linear" | "jira";
 
@@ -70,19 +88,20 @@ export async function createExternalTrackerIssue(
     };
   }
 
-  const baseRaw = (input.instanceUrl || "").trim().replace(/\/+$/, "");
-  const safeBase = new URL(assertSafePublicHttpsUrl(baseRaw));
+  const jiraTenant = resolveSafeJiraTenantHost(input.instanceUrl);
+  const jiraIssueEndpoint = `https://${jiraTenant}.atlassian.net/rest/api/3/issue`;
   const authHeader = input.emailForJiraBasic
     ? `Basic ${Buffer.from(`${input.emailForJiraBasic}:${input.apiToken.trim()}`).toString("base64")}`
     : `Bearer ${input.apiToken.trim()}`;
 
-  const res = await fetch(`${safeBase.origin}/rest/api/3/issue`, {
+  const res = await fetch(jiraIssueEndpoint, {
     method: "POST",
     headers: {
       Authorization: authHeader,
       "Content-Type": "application/json",
       Accept: "application/json",
     },
+    redirect: "error",
     body: JSON.stringify({
       fields: {
         project: { key: input.teamIdOrKey.trim() },
@@ -110,7 +129,7 @@ export async function createExternalTrackerIssue(
     provider: "jira",
     externalId: String(json.id || json.key),
     externalKey: json.key,
-    url: `${safeBase.origin}/browse/${encodeURIComponent(json.key)}`,
+    url: `https://${jiraTenant}.atlassian.net/browse/${encodeURIComponent(json.key)}`,
   };
 }
 

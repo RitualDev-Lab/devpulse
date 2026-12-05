@@ -21,14 +21,14 @@ import { apiError } from "@/lib/security/api-error";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req?: NextRequest) {
+export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const organizationId = req?.nextUrl?.searchParams.get("organizationId")?.trim();
+    const organizationId = req.nextUrl.searchParams.get("organizationId")?.trim();
     if (organizationId) {
       const check = await checkOrgFieldPermission({
         organizationId,
