@@ -44,7 +44,7 @@ const DEMO_QUOTA: QuotaPayload = {
     seatCount: 2,
   },
   quotas: {
-    maxEventsPerMonth: 250_000,
+    maxEventsPerMonth: 1_000_000,
     maxPackages: 30,
     maxHeartbeats: 20,
     maxMembers: 5,
@@ -114,7 +114,7 @@ export function BillingQuotaMeters({
   if (!data) return null;
 
   const q = data.quotas || {
-    maxEventsPerMonth: 10_000,
+    maxEventsPerMonth: 50_000,
     maxPackages: 5,
     maxHeartbeats: 2,
     maxMembers: 2,

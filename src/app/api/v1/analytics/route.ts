@@ -11,6 +11,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { buildFunnelResults, parseFunnelSteps } from "@/lib/analytics/engagement";
 import { corsJsonResponse, corsPreflightResponse } from "@/lib/security/cors";
+import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 
 export const dynamic = "force-dynamic";
@@ -204,7 +205,7 @@ export async function POST(req: NextRequest) {
 
     const idStr = String(projectIdentifier).trim();
     const [project] = await db
-      .select({ id: projects.id })
+      .select({ id: projects.id, userId: projects.userId, workspaceId: projects.workspaceId })
       .from(projects)
       .where(
         or(
@@ -218,6 +219,22 @@ export async function POST(req: NextRequest) {
 
     if (!project) {
       return corsJsonResponse({ error: "Project not found" }, 404);
+    }
+
+    const quota = await enforceMonthlyEventQuota({
+      projectId: project.id,
+      userId: project.userId,
+      workspaceId: project.workspaceId,
+      units: 1,
+    });
+    if (!quota.allowed) {
+      return corsJsonResponse(
+        {
+          error: quota.error || "Monthly event envelope exceeded",
+          code: quota.code || "PLAN_EVENT_ENVELOPE_EXCEEDED",
+        },
+        429
+      );
     }
 
     const path = String(body.path || body.screen || "/").slice(0, 255);

@@ -10,7 +10,9 @@ import {
 } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
-import { resolveProjectAccess } from "@/lib/security/rbac";
+import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
+import { getDbForOrganization } from "@/lib/db/tenant-router";
+import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
 import { recordAuditEvent } from "@/lib/security/audit";
 import {
   buildWriteOnlyKeyForbiddenResponse,
@@ -36,18 +38,29 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const access = await resolveProjectAccess(projectId, user);
-  if (!access || (access.role !== "owner" && access.role !== "admin")) {
-    return NextResponse.json({ error: "Forbidden: owner or admin role required" }, { status: 403 });
+  if (!access || !hasFieldPermission(access.permissions, "audit:export")) {
+    return NextResponse.json(
+      { error: "Forbidden: owner or admin permission (audit:export) required" },
+      { status: 403 }
+    );
   }
+  const canUnmaskPii = hasFieldPermission(access.permissions, "pii:unmask");
+  const { db: tenantDb } = await getDbForOrganization(access.project.organizationId);
 
   const [crashes, events, deploys, releases, logs, audits] = await Promise.all([
-    db.select().from(errorEvents).where(eq(errorEvents.projectId, projectId)).orderBy(desc(errorEvents.createdAt)).limit(500),
-    db.select().from(pageviews).where(eq(pageviews.projectId, projectId)).orderBy(desc(pageviews.createdAt)).limit(500),
-    db.select().from(deployments).where(eq(deployments.projectId, projectId)).orderBy(desc(deployments.createdAt)).limit(200),
-    db.select().from(projectReleases).where(eq(projectReleases.projectId, projectId)).orderBy(desc(projectReleases.releasedAt)).limit(200),
-    db.select().from(structuredLogs).where(eq(structuredLogs.projectId, projectId)).orderBy(desc(structuredLogs.timestampMs)).limit(500),
+    tenantDb.select().from(errorEvents).where(eq(errorEvents.projectId, projectId)).orderBy(desc(errorEvents.createdAt)).limit(500),
+    tenantDb.select().from(pageviews).where(eq(pageviews.projectId, projectId)).orderBy(desc(pageviews.createdAt)).limit(500),
+    tenantDb.select().from(deployments).where(eq(deployments.projectId, projectId)).orderBy(desc(deployments.createdAt)).limit(200),
+    tenantDb.select().from(projectReleases).where(eq(projectReleases.projectId, projectId)).orderBy(desc(projectReleases.releasedAt)).limit(200),
+    tenantDb.select().from(structuredLogs).where(eq(structuredLogs.projectId, projectId)).orderBy(desc(structuredLogs.timestampMs)).limit(500),
     db.select().from(auditLogs).where(eq(auditLogs.projectId, projectId)).orderBy(desc(auditLogs.createdAt)).limit(200),
   ]);
+  const maskedCrashes = canUnmaskPii
+    ? crashes
+    : crashes.map((c) => ({ ...c, message: scrubTelemetryText(c.message), stackTrace: c.stackTrace ? scrubTelemetryText(c.stackTrace) : c.stackTrace }));
+  const maskedLogs = canUnmaskPii
+    ? logs
+    : logs.map((l) => ({ ...l, message: scrubTelemetryText(l.message) }));
 
   await recordAuditEvent({
     userId: user.id,
@@ -71,11 +84,11 @@ export async function GET(req: NextRequest) {
           slug: access.project.slug,
           githubRepo: access.project.githubRepo,
         },
-        crashes,
+        crashes: maskedCrashes,
         pageviews: events,
         deployments: deploys,
         releases,
-        logs,
+        logs: maskedLogs,
         auditLogs: audits,
       },
       null,
@@ -118,10 +131,11 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden: owner role required for erasure" }, { status: 403 });
   }
 
+  const { db: tenantDb } = await getDbForOrganization(access.project.organizationId);
   await Promise.all([
-    db.delete(errorEvents).where(eq(errorEvents.projectId, projectId)),
-    db.delete(pageviews).where(eq(pageviews.projectId, projectId)),
-    db.delete(structuredLogs).where(eq(structuredLogs.projectId, projectId)),
+    tenantDb.delete(errorEvents).where(eq(errorEvents.projectId, projectId)),
+    tenantDb.delete(pageviews).where(eq(pageviews.projectId, projectId)),
+    tenantDb.delete(structuredLogs).where(eq(structuredLogs.projectId, projectId)),
   ]);
 
   await recordAuditEvent({

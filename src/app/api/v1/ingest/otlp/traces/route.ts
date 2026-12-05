@@ -10,6 +10,7 @@ import {
   sendQueueMessageWithClaimCheck,
 } from "@/lib/ingest/claim-check";
 import { readBoundedRequestText } from "@/lib/validation/event-ingest";
+import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import type { OtlpTracesQueueMessage } from "@/lib/ingest/types";
 
 export const dynamic = "force-dynamic";
@@ -102,6 +103,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { partialSuccess: { rejectedSpans: 0 } },
         { status: 200, headers: { ...CORS_HEADERS, ...rlHeaders } }
+      );
+    }
+
+    const quota = await enforceMonthlyEventQuota({
+      projectId: project.id,
+      userId: project.userId,
+      workspaceId: project.workspaceId,
+      units: Math.max(1, traces.length),
+    });
+    if (!quota.allowed) {
+      return NextResponse.json(
+        {
+          error: quota.error || "Monthly event envelope exceeded",
+          code: quota.code || "PLAN_EVENT_ENVELOPE_EXCEEDED",
+        },
+        { status: 429, headers: { ...CORS_HEADERS, ...rlHeaders } }
       );
     }
 

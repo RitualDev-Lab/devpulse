@@ -657,4 +657,46 @@ export const ENDPOINT_OPERATION_OVERRIDES: Readonly<
       errorStatuses: ["400", "401", "403", "404"],
     },
   },
+  "/api/v1/alerts/interactive": {
+    GET: {
+      summary: "Execute HMAC-signed Slack/PagerDuty alert Acknowledge, Mute (1h/24h), or Resolve action",
+      tags: ["Security & Privacy"],
+      security: [],
+      queryParams: [
+        { name: "incidentId", required: true, description: "Alert incident ID", schema: z.string() },
+        { name: "projectId", required: true, description: "Project ID", schema: z.string() },
+        { name: "action", required: true, description: "ack | mute_1h | mute_24h | resolve", schema: z.string() },
+        { name: "token", required: true, description: "Signed HMAC action token", schema: z.string() },
+      ],
+      errorStatuses: ["400", "401", "404"],
+    },
+    POST: {
+      summary: "Process Slack Block Kit interactive payload, signed webhook JSON, or session Ack/Mute",
+      tags: ["Security & Privacy"],
+      security: [{ SessionCookie: [] }],
+      requestBodySchema: GenericMutationRequestSchema,
+      errorStatuses: ["400", "401", "403", "404"],
+    },
+  },
+  "/api/v1/idp/topology": {
+    GET: {
+      summary: "Index Backstage catalog-info.yaml & CODEOWNERS topology with DORA & AgentShield/DBShield telemetry",
+      tags: ["Feature Flags & Releases"],
+      security: [{ SessionCookie: [] }],
+      queryParams: [
+        { name: "projectId", required: true, description: "Project ID", schema: z.string() },
+        { name: "demo", description: "Optional demo snapshot flag (1)", schema: z.string() },
+      ],
+      errorStatuses: ["400", "401", "403"],
+    },
+  },
+  "/api/v1/crashes/issues": {
+    POST: {
+      summary: "Create bi-directional Linear/Jira bug tickets or receive signed issue-tracker webhook updates",
+      tags: ["Telemetry Ingestion & Crashes"],
+      security: [{ SessionCookie: [] }],
+      requestBodySchema: GenericMutationRequestSchema,
+      errorStatuses: ["400", "401", "403", "404"],
+    },
+  },
 };

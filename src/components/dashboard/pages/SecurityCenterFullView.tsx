@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import type { CveSeverity, SbomInventoryReport, SbomVulnerability } from "@/lib/security/sbom";
+import type { ServiceTopologySnapshot } from "@/lib/idp/topology";
 import { analyzeSupplyChainBehavior } from "@/lib/security/watchdog";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { useWorkspaceData } from "../WorkspaceCacheContext";
@@ -121,8 +122,20 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
   const [inspectedVuln, setInspectedVuln] = useState<EnrichedVulnerability | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [topology, setTopology] = useState<ServiceTopologySnapshot | null>(null);
 
   const loadSbom = useCallback(async () => {
+    try {
+      const topRes = await fetch(
+        `/api/v1/idp/topology?projectId=${encodeURIComponent(project.id)}${isDemo ? "&demo=1" : ""}`
+      );
+      if (topRes.ok) {
+        const topJson = await topRes.json();
+        setTopology(topJson);
+      }
+    } catch {
+      // ignore topology fetch failures gracefully
+    }
     if (isDemo) {
       setReport(DEMO_SBOM_REPORT);
       return;
@@ -543,6 +556,81 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
             </section>
           );
         })()}
+
+        {/* Service Topology (catalog-info.yaml / CODEOWNERS), DORA Scorecard & Defense Telemetry */}
+        {topology && (
+          <section className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                  <span>IDP Service Topology, DORA Scorecard &amp; Defense Telemetry</span>
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Indexed from <code className="text-cyan-300">catalog-info.yaml</code> &amp;{" "}
+                  <code className="text-cyan-300">CODEOWNERS</code> alongside AgentShield/DBShield enforcement.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                {topology.defense.totalBlocked24h} threats mitigated (24h)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Service &amp; Ownership
+                </div>
+                <div className="font-mono font-bold text-white">{topology.service.name}</div>
+                <div className="text-[11px] text-zinc-400">
+                  Owner: <span className="text-cyan-300 font-mono">{topology.service.owner || "unassigned"}</span> •{" "}
+                  Lifecycle: <span className="text-emerald-300">{topology.service.lifecycle || "production"}</span>
+                </div>
+                <div className="pt-1 space-y-1">
+                  {topology.codeowners.slice(0, 3).map((co) => (
+                    <div key={co.pattern} className="text-[10px] font-mono text-zinc-300 truncate">
+                      <span className="text-zinc-500">{co.pattern}</span> &rarr; {co.owners.join(", ")}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  DORA Engineering Scorecard
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <div className="text-[10px] text-zinc-400">Deploy Freq</div>
+                    <div className="font-mono font-bold text-white">
+                      {topology.dora.deployFrequencyPerWeek}/wk ({topology.dora.deployFrequencyTier})
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-zinc-400">Change Fail Rate</div>
+                    <div className="font-mono font-bold text-emerald-300">
+                      {topology.dora.changeFailureRatePct}% ({topology.dora.changeFailureTier})
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  AgentShield &amp; DBShield
+                </div>
+                <div className="space-y-1 pt-0.5">
+                  {topology.defense.engines.map((eng) => (
+                    <div key={eng.id} className="flex items-center justify-between text-[11px] font-mono">
+                      <span className="text-zinc-200">{eng.name} (v{eng.ruleVersion})</span>
+                      <span className="text-emerald-300">{eng.blocked24h} blocked</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* CVE Advisory Detail Slide-Over Drawer */}
         {inspectedVuln && (

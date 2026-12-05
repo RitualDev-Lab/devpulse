@@ -1,0 +1,32 @@
+{{- if .Values.database.postgres.enforceRls }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "devpulse.fullname" . }}-postgres-rls
+  labels:
+    {{- include "devpulse.labels" . | nindent 4 }}
+data:
+  rls_policies.sql: |
+    -- DevPulse Enterprise Zero-Egress PostgreSQL Row-Level Security
+    ALTER TABLE IF EXISTS projects ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE IF EXISTS error_events ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE IF EXISTS pageviews ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE IF EXISTS structured_logs ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE IF EXISTS otel_traces ENABLE ROW LEVEL SECURITY;
+
+    DROP POLICY IF EXISTS devpulse_tenant_isolation_projects ON projects;
+    CREATE POLICY devpulse_tenant_isolation_projects ON projects
+      USING (organization_id = current_setting('app.current_tenant_id', true));
+
+    DROP POLICY IF EXISTS devpulse_tenant_isolation_errors ON error_events;
+    CREATE POLICY devpulse_tenant_isolation_errors ON error_events
+      USING (project_id IN (
+        SELECT id FROM projects WHERE organization_id = current_setting('app.current_tenant_id', true)
+      ));
+
+    DROP POLICY IF EXISTS devpulse_tenant_isolation_logs ON structured_logs;
+    CREATE POLICY devpulse_tenant_isolation_logs ON structured_logs
+      USING (project_id IN (
+        SELECT id FROM projects WHERE organization_id = current_setting('app.current_tenant_id', true)
+      ));
+{{- end }}

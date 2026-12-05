@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { checkOrgFieldPermission } from "@/lib/security/rbac";
 import { db } from "@/db";
 import {
   users,
@@ -20,11 +21,23 @@ import { apiError } from "@/lib/security/api-error";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const organizationId = req.nextUrl.searchParams.get("organizationId")?.trim();
+    if (organizationId) {
+      const check = await checkOrgFieldPermission({
+        organizationId,
+        user,
+        required: "billing:read",
+      });
+      if (!check.allowed) {
+        return NextResponse.json({ error: check.error }, { status: check.status });
+      }
     }
 
     const [userRow] = await db
@@ -132,6 +145,7 @@ export async function GET() {
       storageTier: userRow?.storageTier || user.storageTier || "free",
       extraCustomDomains: userRow?.extraCustomDomains || 0,
       extraStorageGb: userRow?.extraStorageGb || 0,
+      extraEventsMillions: (userRow as any)?.extraEventsMillions || 0,
     });
 
     const recordedEvents = await db
@@ -191,6 +205,8 @@ export async function GET() {
         extraCustomDomains: entitlements.extraCustomDomains,
         storageLimitBytes: entitlements.storageLimitBytes,
         extraStorageGb: entitlements.extraStorageGb,
+        extraEventsMillions: entitlements.extraEventsMillions,
+        maxEventsPerMonth: entitlements.maxEventsPerMonth,
         historyDays: entitlements.historyDays,
         allowCustomCss: entitlements.allowCustomCss,
         allowByos: entitlements.allowByos,

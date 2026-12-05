@@ -17,8 +17,10 @@ function configuredProductId(itemKey: BillingItemKey): string {
   const envMap: Record<BillingItemKey, string | undefined> = {
     pro: process.env.DODO_PRODUCT_PRO,
     team: process.env.DODO_PRODUCT_TEAM,
+    business: process.env.DODO_PRODUCT_BUSINESS,
     extra_domain: process.env.DODO_PRODUCT_EXTRA_DOMAIN,
     extra_storage: process.env.DODO_PRODUCT_EXTRA_STORAGE,
+    extra_events: process.env.DODO_PRODUCT_EXTRA_EVENTS,
   };
   return envMap[itemKey]?.trim() || "";
 }
@@ -33,7 +35,14 @@ export function getDodoProductId(itemKey: BillingItemKey): string {
 
 export function resolveItemKeyFromProductId(productId?: string | null): BillingItemKey | null {
   if (!productId) return null;
-  const keys: BillingItemKey[] = ["pro", "team", "extra_domain", "extra_storage"];
+  const keys: BillingItemKey[] = [
+    "pro",
+    "team",
+    "business",
+    "extra_domain",
+    "extra_storage",
+    "extra_events",
+  ];
   for (const key of keys) {
     const id = configuredProductId(key);
     if (id && id === productId) {

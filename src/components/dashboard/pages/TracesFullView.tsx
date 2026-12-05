@@ -65,6 +65,14 @@ interface LinkedErrorSummary {
   createdAt: string;
 }
 
+interface RumReplayEventSummary {
+  id: string;
+  pathname: string;
+  deviceType?: string | null;
+  browser?: string | null;
+  createdAt: string;
+}
+
 const SERVICE_COLORS = [
   "bg-indigo-500 border-indigo-400",
   "bg-cyan-500 border-cyan-400",
@@ -223,6 +231,7 @@ export function TracesFullView({ workspace }: { workspace: LoadedWorkspaceReady 
   const [selectedTraceId, setSelectedTraceId] = useState(initialTraceId);
   const [selectedSpans, setSelectedSpans] = useState<SpanRow[]>([]);
   const [linkedErrors, setLinkedErrors] = useState<LinkedErrorSummary[]>([]);
+  const [rumEvents, setRumEvents] = useState<RumReplayEventSummary[]>([]);
   const [inspectedSpan, setInspectedSpan] = useState<SpanRow | null>(null);
   const [searchQ, setSearchQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "error" | "ok">("all");
@@ -254,26 +263,51 @@ export function TracesFullView({ workspace }: { workspace: LoadedWorkspaceReady 
     if (!selectedTraceId) {
       setSelectedSpans([]);
       setLinkedErrors([]);
+      setRumEvents([]);
       return;
     }
     if (isDemo && DEMO_SPANS[selectedTraceId]) {
       const spans = DEMO_SPANS[selectedTraceId];
       setSelectedSpans(spans);
       setLinkedErrors([]);
+      setRumEvents([
+        {
+          id: "rum_demo_1",
+          pathname: "/checkout",
+          deviceType: "Desktop",
+          browser: "Chrome",
+          createdAt: new Date().toISOString(),
+        },
+      ]);
       setInspectedSpan(spans[0] || null);
       return;
     }
     setLoadingDetail(true);
     try {
-      const res = await fetch(
-        `/api/v1/traces?projectId=${encodeURIComponent(project.id)}&traceId=${encodeURIComponent(selectedTraceId)}`
-      );
-      const data = await res.json();
-      if (res.ok) {
+      const [traceRes, corrRes] = await Promise.all([
+        fetch(
+          `/api/v1/traces?projectId=${encodeURIComponent(project.id)}&traceId=${encodeURIComponent(selectedTraceId)}`
+        ),
+        fetch(
+          `/api/v1/traces/${encodeURIComponent(selectedTraceId)}?projectId=${encodeURIComponent(project.id)}`
+        ).catch(() => null),
+      ]);
+      const data = await traceRes.json();
+      if (traceRes.ok) {
         const spans = (data.spans || []) as SpanRow[];
         setSelectedSpans(spans);
         setLinkedErrors(data.linkedErrors || []);
         setInspectedSpan(spans[0] || null);
+      }
+      if (corrRes?.ok) {
+        const corrJson = await corrRes.json();
+        const rums = corrJson?.correlation?.rumEvents;
+        setRumEvents(Array.isArray(rums) ? rums : []);
+        if ((!data?.linkedErrors || data.linkedErrors.length === 0) && Array.isArray(corrJson?.correlation?.crashes)) {
+          setLinkedErrors(corrJson.correlation.crashes);
+        }
+      } else {
+        setRumEvents([]);
       }
     } finally {
       setLoadingDetail(false);
@@ -573,10 +607,26 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${maskApiKey(project.tel
                       </span>
                     </div>
                     <Link
-                      href={`/dashboard/crashes?project=${encodeURIComponent(project.slug)}${isDemo ? "&demo=1" : ""}`}
+                      href={`/dashboard/crashes?project=${encodeURIComponent(project.slug)}&eventId=${encodeURIComponent(linkedErrors[0].id)}${isDemo ? "&demo=1" : ""}`}
                       className="text-[11px] font-semibold text-red-300 underline"
                     >
-                      Inspect Crash &rarr;
+                      Inspect Crash &amp; Session Replay &rarr;
+                    </Link>
+                  </div>
+                )}
+
+                {/* RUM traceparent Session Replay Correlation */}
+                {rumEvents.length > 0 && (
+                  <div className="p-3 rounded-xl bg-cyan-950/25 border border-cyan-700/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-cyan-200 font-mono text-[11px]">
+                      RUM Session Replay (`traceparent`): <span className="text-white font-semibold">{rumEvents[0].pathname}</span>{" "}
+                      ({rumEvents[0].browser || "Browser"} / {rumEvents[0].deviceType || "Desktop"})
+                    </div>
+                    <Link
+                      href={`/dashboard/crashes?project=${encodeURIComponent(project.slug)}${linkedErrors[0] ? `&eventId=${encodeURIComponent(linkedErrors[0].id)}` : ""}${isDemo ? "&demo=1" : ""}`}
+                      className="text-[11px] font-semibold text-cyan-300 underline"
+                    >
+                      Jump to Replay &amp; Breadcrumbs &rarr;
                     </Link>
                   </div>
                 )}

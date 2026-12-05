@@ -11,6 +11,7 @@ import { projects, webhookDeliveries } from "@/db/schema";
 import { decryptSecret } from "@/lib/security/crypto";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { safeWebhookPost } from "@/lib/security/safe-http";
+import { buildSignedAlertActionUrl } from "./interactive";
 
 type SafePostResult = Awaited<ReturnType<typeof safeWebhookPost>>;
 import { maskWebhookTarget } from "./mask";
@@ -353,14 +354,60 @@ export async function sendSlackAlert(webhookUrl: string, data: AlertPayload) {
       },
       {
         type: "actions",
-        elements: [
-          {
-            type: "button",
-            text: { type: "plain_text", text: "View in DevPulse" },
-            url,
-            style: "danger",
-          },
-        ],
+        elements: await (async () => {
+          const baseButtons: Array<Record<string, unknown>> = [
+            {
+              type: "button",
+              text: { type: "plain_text", text: "View in DevPulse" },
+              url,
+              style: "danger",
+            },
+          ];
+          if (data.incidentId && data.projectId) {
+            const [ackUrl, muteUrl] = await Promise.all([
+              buildSignedAlertActionUrl({
+                baseUrl: PUBLIC_APP_URL,
+                incidentId: data.incidentId,
+                projectId: data.projectId,
+                action: "ack",
+              }),
+              buildSignedAlertActionUrl({
+                baseUrl: PUBLIC_APP_URL,
+                incidentId: data.incidentId,
+                projectId: data.projectId,
+                action: "mute_1h",
+              }),
+            ]);
+            if (ackUrl) {
+              baseButtons.push({
+                type: "button",
+                action_id: "ack",
+                text: { type: "plain_text", text: "Acknowledge" },
+                style: "primary",
+                url: ackUrl,
+                value: JSON.stringify({
+                  incidentId: data.incidentId,
+                  projectId: data.projectId,
+                  action: "ack",
+                }),
+              });
+            }
+            if (muteUrl) {
+              baseButtons.push({
+                type: "button",
+                action_id: "mute_1h",
+                text: { type: "plain_text", text: "Mute 1h" },
+                url: muteUrl,
+                value: JSON.stringify({
+                  incidentId: data.incidentId,
+                  projectId: data.projectId,
+                  action: "mute_1h",
+                }),
+              });
+            }
+          }
+          return baseButtons;
+        })(),
       },
     ],
   };
@@ -463,7 +510,28 @@ export async function sendPagerDutyAlert(routingKey: string, data: AlertPayload)
         r2ObjectKey: data.r2ObjectKey || null,
       },
     },
-    links: [{ href: url, text: "Open DevPulse Command Center" }],
+    links: await (async () => {
+      const links = [{ href: url, text: "Open DevPulse Command Center" }];
+      if (data.incidentId && data.projectId) {
+        const [ackUrl, muteUrl] = await Promise.all([
+          buildSignedAlertActionUrl({
+            baseUrl: PUBLIC_APP_URL,
+            incidentId: data.incidentId,
+            projectId: data.projectId,
+            action: "ack",
+          }),
+          buildSignedAlertActionUrl({
+            baseUrl: PUBLIC_APP_URL,
+            incidentId: data.incidentId,
+            projectId: data.projectId,
+            action: "mute_1h",
+          }),
+        ]);
+        if (ackUrl) links.push({ href: ackUrl, text: "Acknowledge Alert" });
+        if (muteUrl) links.push({ href: muteUrl, text: "Mute Rule (1h)" });
+      }
+      return links;
+    })(),
   };
 
   const res = await safeWebhookPost({

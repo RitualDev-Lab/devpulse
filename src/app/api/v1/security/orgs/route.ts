@@ -19,17 +19,39 @@ import {
 } from "@/lib/security/rbac";
 import { decryptSecret } from "@/lib/security/crypto";
 import { buildRbacInviteEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
+import { getPlanQuotas } from "@/lib/billing/plans";
 
 export const dynamic = "force-dynamic";
 
 const WORKSPACE_PLAN_DEFAULTS: Record<
-  "free" | "pro" | "team" | "enterprise",
+  "free" | "pro" | "team" | "business" | "enterprise",
   { monthlyEventLimit: number; memberLimit: number; projectLimit: number }
 > = {
-  free: { monthlyEventLimit: 10_000, memberLimit: 3, projectLimit: 2 },
-  pro: { monthlyEventLimit: 100_000, memberLimit: 10, projectLimit: 10 },
-  team: { monthlyEventLimit: 1_000_000, memberLimit: 50, projectLimit: 50 },
-  enterprise: { monthlyEventLimit: 10_000_000, memberLimit: 500, projectLimit: 500 },
+  free: {
+    monthlyEventLimit: getPlanQuotas("free").maxEventsPerMonth,
+    memberLimit: getPlanQuotas("free").maxMembers,
+    projectLimit: getPlanQuotas("free").maxProjects,
+  },
+  pro: {
+    monthlyEventLimit: getPlanQuotas("pro").maxEventsPerMonth,
+    memberLimit: getPlanQuotas("pro").maxMembers,
+    projectLimit: getPlanQuotas("pro").maxProjects,
+  },
+  team: {
+    monthlyEventLimit: getPlanQuotas("team").maxEventsPerMonth,
+    memberLimit: getPlanQuotas("team").maxMembers,
+    projectLimit: getPlanQuotas("team").maxProjects,
+  },
+  business: {
+    monthlyEventLimit: getPlanQuotas("business").maxEventsPerMonth,
+    memberLimit: getPlanQuotas("business").maxMembers,
+    projectLimit: getPlanQuotas("business").maxProjects,
+  },
+  enterprise: {
+    monthlyEventLimit: getPlanQuotas("enterprise").maxEventsPerMonth,
+    memberLimit: getPlanQuotas("enterprise").maxMembers,
+    projectLimit: getPlanQuotas("enterprise").maxProjects,
+  },
 };
 
 export async function GET() {

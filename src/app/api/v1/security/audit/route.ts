@@ -3,8 +3,13 @@ import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/db";
 import { auditLogs } from "@/db/schema";
 import { eq, desc, or, inArray } from "drizzle-orm";
-import { resolveProjectAccess, listAccessibleProjects } from "@/lib/security/rbac";
+import { hasFieldPermission, resolveProjectAccess, listAccessibleProjects } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
+import {
+  buildVantaSoc2EvidenceBundle,
+  formatAuditLogsCef,
+  formatAuditLogsNdjson,
+} from "@/lib/security/audit-siem";
 import { resolveUserStorageContext } from "@/lib/storage/quota";
 import { createPresignedUrl, putR2Object } from "@/lib/storage/r2";
 
@@ -67,7 +72,9 @@ async function queryScopedAuditLogs(
 ) {
   if (projectId) {
     const access = await resolveProjectAccess(projectId, user);
-    if (!access) return { forbidden: true as const, logs: [] };
+    if (!access || !hasFieldPermission(access.permissions, "audit:export")) {
+      return { forbidden: true as const, logs: [] };
+    }
     const logs = await db
       .select()
       .from(auditLogs)
@@ -113,17 +120,20 @@ export async function GET(req: NextRequest) {
     }
 
     const projectId = req.nextUrl.searchParams.get("projectId");
-    const format = req.nextUrl.searchParams.get("format");
-    const limit = format === "csv" ? 500 : 100;
+    const format = (req.nextUrl.searchParams.get("format") || "json").toLowerCase();
+    const limit = ["csv", "ndjson", "cef", "vanta"].includes(format) ? 500 : 100;
 
     const scoped = await queryScopedAuditLogs(user, projectId, limit);
     if (scoped.forbidden) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Forbidden: owner or admin (audit:export) permission required" },
+        { status: 403 }
+      );
     }
 
+    const stamp = new Date().toISOString().slice(0, 10);
     if (format === "csv") {
       const csv = logsToCsv(scoped.logs);
-      const stamp = new Date().toISOString().slice(0, 10);
       return new NextResponse(csv, {
         status: 200,
         headers: {
@@ -131,6 +141,40 @@ export async function GET(req: NextRequest) {
           "Content-Disposition": `attachment; filename="devpulse-soc2-audit-${stamp}.csv"`,
           "Cache-Control": "no-store",
         },
+      });
+    }
+
+    if (format === "ndjson") {
+      return new NextResponse(formatAuditLogsNdjson(scoped.logs), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Content-Disposition": `attachment; filename="devpulse-siem-audit-${stamp}.ndjson"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (format === "cef") {
+      return new NextResponse(formatAuditLogsCef(scoped.logs), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": `attachment; filename="devpulse-siem-audit-${stamp}.cef"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (format === "vanta") {
+      const bundle = await buildVantaSoc2EvidenceBundle({
+        organizationId: scoped.organizationId,
+        projectId,
+        logs: scoped.logs,
+      });
+      return NextResponse.json(bundle, {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
       });
     }
 

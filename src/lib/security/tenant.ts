@@ -6,8 +6,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { canKeySatisfyCapability } from "@/lib/security/key-scopes";
-import { resolveProjectAccess, type OrgRole } from "@/lib/security/rbac";
+import { resolveProjectAccess, type FieldPermission, type OrgRole } from "@/lib/security/rbac";
 import { assertRecordOwnedByTenant, TenantIsolationError } from "@/lib/security/tenant-core";
+import { getDbForOrganization, type TenantIsolationMode } from "@/lib/db/tenant-router";
 
 export { TenantIsolationError };
 
@@ -23,6 +24,7 @@ export interface TenantContext {
   canWrite: boolean;
   canManageSecurity: boolean;
   canManageBilling: boolean;
+  permissions: readonly FieldPermission[];
   project: typeof projects.$inferSelect;
 }
 
@@ -30,6 +32,9 @@ type TenantColumn = Parameters<typeof eq>[0];
 
 export interface TenantScopeHelpers {
   tenant: TenantContext;
+  /** Tenant-isolated Drizzle instance (shared or dedicated Turso DB per workspace). */
+  db: typeof db;
+  isolationMode: TenantIsolationMode;
   /** Returns a SQL predicate strictly pinning `projectIdCol = tenant.projectId`. */
   projectWhere: (projectIdCol: TenantColumn, ...extra: Array<SQL | undefined>) => SQL;
   /** Returns a SQL predicate strictly pinning `workspaceIdCol = tenant.workspaceId`. */
@@ -43,9 +48,15 @@ export interface TenantScopeHelpers {
   ) => T | null;
 }
 
-export function buildTenantScope(tenant: TenantContext): TenantScopeHelpers {
+export function buildTenantScope(
+  tenant: TenantContext,
+  tenantDb: typeof db = db,
+  isolationMode: TenantIsolationMode = "shared"
+): TenantScopeHelpers {
   return {
     tenant,
+    db: tenantDb,
+    isolationMode,
     projectWhere(projectIdCol, ...extra) {
       const clauses = [eq(projectIdCol, tenant.projectId), ...extra].filter(Boolean) as SQL[];
       return clauses.length === 1 ? clauses[0] : (and(...clauses) as SQL);
@@ -74,7 +85,11 @@ export async function withTenant<T>(
   if (!tenant.projectId || !tenant.projectId.trim()) {
     throw new TenantIsolationError("Missing active projectId for tenant guard.", 400);
   }
-  const scope = buildTenantScope(tenant);
+  const routed = await getDbForOrganization(tenant.organizationId).catch(() => ({
+    db,
+    isolationMode: "shared" as TenantIsolationMode,
+  }));
+  const scope = buildTenantScope(tenant, routed.db, routed.isolationMode);
   return fn(scope);
 }
 
@@ -148,6 +163,7 @@ export async function resolveTenantContext(
         canWrite: !requireWrite, // API keys do not grant authenticated human RBAC mutations unless explicit
         canManageSecurity: false,
         canManageBilling: false,
+        permissions: [],
         project: proj,
       },
     };
@@ -176,6 +192,7 @@ export async function resolveTenantContext(
         canWrite: false,
         canManageSecurity: false,
         canManageBilling: false,
+        permissions: [],
         project: demoProj,
       },
     };
@@ -205,6 +222,7 @@ export async function resolveTenantContext(
       canWrite: access.canWrite,
       canManageSecurity: access.canManageSecurity,
       canManageBilling: access.canManageBilling,
+      permissions: access.permissions,
       project: access.project,
     },
   };

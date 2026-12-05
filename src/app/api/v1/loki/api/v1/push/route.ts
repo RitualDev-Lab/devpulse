@@ -10,6 +10,7 @@ import {
   sendQueueMessageWithClaimCheck,
 } from "@/lib/ingest/claim-check";
 import { readBoundedRequestBytes, readBoundedRequestText } from "@/lib/validation/event-ingest";
+import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { decodeLokiPushProtobuf, LokiBinaryLimitError } from "@/lib/logs/loki-protobuf";
 import type { LokiLogsQueueMessage } from "@/lib/ingest/types";
 
@@ -137,6 +138,22 @@ export async function POST(req: NextRequest) {
       }));
     if (entries.length === 0) {
       return new NextResponse(null, { status: 204, headers: { ...CORS_HEADERS, ...rlHeaders } });
+    }
+
+    const quota = await enforceMonthlyEventQuota({
+      projectId: project.id,
+      userId: project.userId,
+      workspaceId: project.workspaceId,
+      units: entries.length,
+    });
+    if (!quota.allowed) {
+      return NextResponse.json(
+        {
+          error: quota.error || "Monthly event envelope exceeded",
+          code: quota.code || "PLAN_EVENT_ENVELOPE_EXCEEDED",
+        },
+        { status: 429, headers: { ...CORS_HEADERS, ...rlHeaders } }
+      );
     }
 
     const cfEnv = getCloudflareEnv();

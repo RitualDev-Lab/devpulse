@@ -9,7 +9,11 @@ import {
   roleAllowsWrite,
   roleAllowsSecurityAdmin,
   roleAllowsBilling,
+  resolveRoleFieldPermissions,
+  resolveAbacFieldPermissions,
+  hasFieldPermission,
   type OrgRole,
+  type FieldPermission,
 } from "./org-roles";
 import { canSessionAccessProjectScope, isSamlSession } from "./session-scope";
 import { checkOpenFgaPermission, resolveOpenFgaConfig } from "./openfga";
@@ -21,7 +25,11 @@ export {
   roleAllowsWrite,
   roleAllowsSecurityAdmin,
   roleAllowsBilling,
+  resolveRoleFieldPermissions,
+  resolveAbacFieldPermissions,
+  hasFieldPermission,
   type OrgRole,
+  type FieldPermission,
 } from "./org-roles";
 
 export interface ProjectAccessResult {
@@ -31,6 +39,7 @@ export interface ProjectAccessResult {
   canWrite: boolean; // owner | admin | developer
   canManageSecurity: boolean; // owner | admin
   canManageBilling: boolean; // owner | billing
+  permissions: readonly FieldPermission[];
 }
 
 /**
@@ -66,6 +75,7 @@ export async function resolveProjectAccess(
       canWrite: true,
       canManageSecurity: true,
       canManageBilling: true,
+      permissions: resolveAbacFieldPermissions({ role: "owner", canReadSecrets: true }),
     };
   }
 
@@ -87,6 +97,7 @@ export async function resolveProjectAccess(
       canWrite: true,
       canManageSecurity: true,
       canManageBilling: true,
+      permissions: resolveAbacFieldPermissions({ role: "owner", canReadSecrets: true }),
     };
   }
 
@@ -159,7 +170,61 @@ export async function resolveProjectAccess(
     canWrite,
     canManageSecurity,
     canManageBilling: roleAllowsBilling(role),
+    permissions: resolveAbacFieldPermissions({
+      role,
+      canReadSecrets: canManageSecurity,
+    }),
   };
+}
+
+/**
+ * Verifies an authenticated user's field permission (`billing:read`, `billing:write`, `audit:export`)
+ * against an explicit organization ID. Returns `null` when allowed, or a status/error object when denied.
+ */
+export async function checkOrgFieldPermission(params: {
+  organizationId: string;
+  user: AuthenticatedUser;
+  required: FieldPermission;
+}): Promise<{ allowed: true; role: OrgRole } | { allowed: false; status: number; error: string }> {
+  const [org] = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.id, params.organizationId))
+    .limit(1);
+
+  if (!org) {
+    return { allowed: false, status: 404, error: "Organization not found" };
+  }
+  if (org.ownerUserId === params.user.id) {
+    return { allowed: true, role: "owner" };
+  }
+
+  const handle = params.user.githubUsername.toLowerCase();
+  const email = params.user.email ? params.user.email.toLowerCase() : null;
+  const members = await db
+    .select()
+    .from(organizationMembers)
+    .where(eq(organizationMembers.organizationId, params.organizationId));
+
+  const hit = members.find(
+    (m) =>
+      m.status !== "suspended" &&
+      (m.userId === params.user.id ||
+        m.githubUsername.toLowerCase() === handle ||
+        (email && m.email?.toLowerCase() === email))
+  );
+  if (!hit) {
+    return { allowed: false, status: 403, error: "Forbidden: not a member of organization" };
+  }
+  const role = normalizeOrgRole(hit.role);
+  if (!hasFieldPermission(resolveRoleFieldPermissions(role), params.required)) {
+    return {
+      allowed: false,
+      status: 403,
+      error: `Forbidden: role '${role}' lacks '${params.required}' permission`,
+    };
+  }
+  return { allowed: true, role };
 }
 
 /**

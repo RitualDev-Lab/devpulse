@@ -1,0 +1,60 @@
+{{- if and .Values.auth.openfga.enabled .Values.auth.openfga.embeddedSidecar }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "devpulse.fullname" . }}-openfga
+  labels:
+    {{- include "devpulse.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openfga-sidecar
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "devpulse.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: openfga-sidecar
+  template:
+    metadata:
+      labels:
+        {{- include "devpulse.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: openfga-sidecar
+    spec:
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: openfga
+          image: "{{ .Values.auth.openfga.image.repository }}:{{ .Values.auth.openfga.image.tag }}"
+          args: ["run", "--datastore-engine", "postgres"]
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: grpc
+              containerPort: 8081
+          env:
+            - name: OPENFGA_DATASTORE_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.postgres.existingSecret }}
+                  key: OPENFGA_POSTGRES_URI
+                  optional: true
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "devpulse.fullname" . }}-openfga
+  labels:
+    {{- include "devpulse.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http
+    - port: 8081
+      targetPort: grpc
+      name: grpc
+  selector:
+    {{- include "devpulse.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: openfga-sidecar
+{{- end }}

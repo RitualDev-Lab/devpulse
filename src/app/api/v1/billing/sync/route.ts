@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
             if (activeSub.next_billing_date) nextPeriodEnd = activeSub.next_billing_date;
             if (activeSub.status) nextSubStatus = activeSub.status;
             const itemKey = resolveItemKeyFromProductId(activeSub.product_id);
-            if (itemKey === "pro" || itemKey === "team") {
+            if (itemKey === "pro" || itemKey === "team" || itemKey === "business") {
               nextTier = itemKey;
               syncReport.dodo.tierMatched = itemKey;
             }

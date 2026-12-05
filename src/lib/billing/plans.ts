@@ -1,13 +1,22 @@
 import { PORTAL_DOMAIN } from "@/lib/config/app-url";
-export type PlanTier = "free" | "pro" | "team" | "enterprise" | "byos";
-export type BillingItemKey = "pro" | "team" | "extra_domain" | "extra_storage";
+
+export type PlanTier = "free" | "pro" | "team" | "business" | "enterprise" | "byos";
+export type CanonicalPlanId = "free" | "pro" | "team" | "business";
+export type BillingItemKey =
+  | "pro"
+  | "team"
+  | "business"
+  | "extra_domain"
+  | "extra_storage"
+  | "extra_events";
 
 export interface PlanDefinition {
-  id: "free" | "pro" | "team";
+  id: CanonicalPlanId;
   name: string;
   tagline: string;
   priceMonthlyUsd: number;
-  maxProjects: number | null; // null = Unlimited
+  maxProjects: number;
+  maxEventsPerMonth: number;
   maxSubdomains: number;
   maxCustomDomains: number;
   storageLimitBytes: number;
@@ -16,6 +25,9 @@ export interface PlanDefinition {
   allowCustomCss: boolean;
   allowByos: boolean;
   allowWhiteLabel: boolean;
+  allowSsoScim: boolean;
+  allowDedicatedDb: boolean;
+  slaTargetPercent: number | null;
   alertChannels: readonly (
     | "discord"
     | "telegram"
@@ -28,13 +40,14 @@ export interface PlanDefinition {
   features: readonly string[];
 }
 
-export const PLANS: Record<"free" | "pro" | "team", PlanDefinition> = {
+export const PLANS: Record<CanonicalPlanId, PlanDefinition> = {
   free: {
     id: "free",
     name: "Free",
     tagline: "Built for solo open-source maintainers",
     priceMonthlyUsd: 0,
     maxProjects: 5,
+    maxEventsPerMonth: 50_000,
     maxSubdomains: 1,
     maxCustomDomains: 0,
     storageLimitBytes: 100 * 1024 * 1024, // 100 MB
@@ -43,13 +56,16 @@ export const PLANS: Record<"free" | "pro" | "team", PlanDefinition> = {
     allowCustomCss: false,
     allowByos: false,
     allowWhiteLabel: false,
+    allowSsoScim: false,
+    allowDedicatedDb: false,
+    slaTargetPercent: null,
     alertChannels: ["generic"],
     features: [
+      "50k monthly ingested events envelope",
       "Up to 5 GitHub repositories / project workspaces",
       `1 Free *.${PORTAL_DOMAIN} subdomain`,
       "100 MB Cloudflare R2 storage (7-day retention)",
       "7-day analytics & metrics history",
-      "Preset dashboard themes & 2D grid",
       "Generic webhook crash notifications",
     ],
   },
@@ -59,6 +75,7 @@ export const PLANS: Record<"free" | "pro" | "team", PlanDefinition> = {
     tagline: "For indie hackers & growing OSS tools",
     priceMonthlyUsd: 14,
     maxProjects: 25,
+    maxEventsPerMonth: 1_000_000,
     maxSubdomains: 1,
     maxCustomDomains: 1,
     storageLimitBytes: 5 * 1024 * 1024 * 1024, // 5 GB
@@ -67,14 +84,17 @@ export const PLANS: Record<"free" | "pro" | "team", PlanDefinition> = {
     allowCustomCss: true,
     allowByos: false,
     allowWhiteLabel: true,
+    allowSsoScim: false,
+    allowDedicatedDb: false,
+    slaTargetPercent: null,
     alertChannels: ["discord", "telegram", "generic"],
     features: [
-      "Up to 25 independent repositories / projects",
+      "1M monthly ingested events envelope",
+      "Up to 25 repositories / workspaces",
       "1 Custom Domain with automatic SSL",
       "5 GB Cloudflare R2 storage (90-day lifecycle)",
       "90-day analytics & historical sparklines",
       "Discord & Telegram real-time crash alerts",
-      "Scoped Custom CSS engine & White-labeling",
     ],
   },
   team: {
@@ -82,7 +102,8 @@ export const PLANS: Record<"free" | "pro" | "team", PlanDefinition> = {
     name: "Team / Studio",
     tagline: "Multi-product orgs & production studios",
     priceMonthlyUsd: 49,
-    maxProjects: null, // Unlimited
+    maxProjects: 50,
+    maxEventsPerMonth: 5_000_000,
     maxSubdomains: 1,
     maxCustomDomains: 5,
     storageLimitBytes: 50 * 1024 * 1024 * 1024, // 50 GB
@@ -91,6 +112,9 @@ export const PLANS: Record<"free" | "pro" | "team", PlanDefinition> = {
     allowCustomCss: true,
     allowByos: true,
     allowWhiteLabel: true,
+    allowSsoScim: false,
+    allowDedicatedDb: false,
+    slaTargetPercent: 99.5,
     alertChannels: [
       "discord",
       "telegram",
@@ -101,12 +125,48 @@ export const PLANS: Record<"free" | "pro" | "team", PlanDefinition> = {
       "generic",
     ],
     features: [
-      "Unlimited Projects & workspaces",
+      "5M monthly ingested events envelope",
+      "Up to 50 workspaces & repository projects",
       "5 Custom Domains with automatic SSL",
       "50 GB R2 storage + BYOS (own R2 / S3 bucket)",
-      "365-day analytics & metrics retention",
-      "Multi-channel PagerDuty, Slack, Discord & Telegram routing",
-      "Priority Cloudflare edge telemetry ingestion",
+      "365-day analytics & interactive Slack/PagerDuty ops",
+      "Fine-grained RBAC/ABAC & Linear/Jira issue sync",
+    ],
+  },
+  business: {
+    id: "business",
+    name: "Business",
+    tagline: "Enterprise SSO/SCIM, DB-per-tenant & 99.9% SLA",
+    priceMonthlyUsd: 199,
+    maxProjects: 250,
+    maxEventsPerMonth: 25_000_000,
+    maxSubdomains: 5,
+    maxCustomDomains: 25,
+    storageLimitBytes: 250 * 1024 * 1024 * 1024, // 250 GB
+    storageLabel: "250 GB R2 + BYOS",
+    historyDays: 365,
+    allowCustomCss: true,
+    allowByos: true,
+    allowWhiteLabel: true,
+    allowSsoScim: true,
+    allowDedicatedDb: true,
+    slaTargetPercent: 99.9,
+    alertChannels: [
+      "discord",
+      "telegram",
+      "slack",
+      "pagerduty",
+      "opsgenie",
+      "teams",
+      "generic",
+    ],
+    features: [
+      "25M monthly ingested events envelope",
+      "Up to 250 workspaces + Turso DB-per-tenant isolation",
+      "SAML 2.0 / OIDC SSO + SCIM v2 provisioning",
+      "25 Custom Domains + 250 GB R2 / BYOS S3",
+      "99.9% uptime SLA + Vanta/SIEM immutable audit export",
+      "Zero-egress K8s / OpenFGA / ClickHouse VPC parity",
     ],
   },
 };
@@ -127,11 +187,21 @@ export const ADDONS = {
     gbPerUnit: 25,
     bytesPerUnit: 25 * 1024 * 1024 * 1024,
   },
+  extra_events: {
+    key: "extra_events" as const,
+    name: "Extra Event Envelope (+1M / mo)",
+    description: "+1,000,000 monthly metered ingestion events across OTLP, Loki, RUM & crashes",
+    unitPriceUsd: 10,
+    eventsPerUnit: 1_000_000,
+  },
 };
 
-export function normalizePlanTier(tier?: string | null): "free" | "pro" | "team" {
+export function normalizePlanTier(tier?: string | null): CanonicalPlanId {
   const normalized = (tier || "free").toLowerCase();
-  if (normalized === "team" || normalized === "enterprise" || normalized === "byos") {
+  if (normalized === "business" || normalized === "enterprise") {
+    return "business";
+  }
+  if (normalized === "team" || normalized === "byos") {
     return "team";
   }
   if (normalized === "pro") {
@@ -148,39 +218,57 @@ export function getEffectiveEntitlements(input: {
   storageTier?: string | null;
   extraCustomDomains?: number | null;
   extraStorageGb?: number | null;
+  extraEventsMillions?: number | null;
 }) {
   const plan = getPlanDefinition(input.storageTier);
   const extraDomains = Math.max(0, Number(input.extraCustomDomains || 0));
   const extraGb = Math.max(0, Number(input.extraStorageGb || 0));
+  const extraEventsMillions = Math.max(0, Number(input.extraEventsMillions || 0));
 
   return {
     plan,
     maxProjects: plan.maxProjects,
+    maxEventsPerMonth: plan.maxEventsPerMonth + extraEventsMillions * 1_000_000,
     maxSubdomains: plan.maxSubdomains,
     maxCustomDomains: plan.maxCustomDomains + extraDomains,
     extraCustomDomains: extraDomains,
     storageLimitBytes: plan.storageLimitBytes + extraGb * 1024 * 1024 * 1024,
     extraStorageGb: extraGb,
+    extraEventsMillions,
     historyDays: plan.historyDays,
     allowCustomCss: plan.allowCustomCss,
     allowByos: plan.allowByos,
     allowWhiteLabel: plan.allowWhiteLabel || extraDomains > 0,
+    allowSsoScim: plan.allowSsoScim,
+    allowDedicatedDb: plan.allowDedicatedDb,
+    slaTargetPercent: plan.slaTargetPercent,
     alertChannels: plan.alertChannels,
   };
 }
 
 export interface PlanQuotas {
   maxEventsPerMonth: number;
-  maxPackages: number | null; // null = Unlimited
+  maxProjects: number;
+  maxPackages: number | null;
   maxHeartbeats: number | null;
   maxMembers: number;
 }
 
 export function getPlanQuotas(tier?: string | null): PlanQuotas {
   const normalized = normalizePlanTier(tier);
+  if (normalized === "business") {
+    return {
+      maxEventsPerMonth: PLANS.business.maxEventsPerMonth,
+      maxProjects: PLANS.business.maxProjects,
+      maxPackages: null,
+      maxHeartbeats: null,
+      maxMembers: 100,
+    };
+  }
   if (normalized === "team") {
     return {
-      maxEventsPerMonth: 2_000_000,
+      maxEventsPerMonth: PLANS.team.maxEventsPerMonth,
+      maxProjects: PLANS.team.maxProjects,
       maxPackages: null,
       maxHeartbeats: null,
       maxMembers: 25,
@@ -188,14 +276,16 @@ export function getPlanQuotas(tier?: string | null): PlanQuotas {
   }
   if (normalized === "pro") {
     return {
-      maxEventsPerMonth: 250_000,
+      maxEventsPerMonth: PLANS.pro.maxEventsPerMonth,
+      maxProjects: PLANS.pro.maxProjects,
       maxPackages: 30,
       maxHeartbeats: 20,
       maxMembers: 5,
     };
   }
   return {
-    maxEventsPerMonth: 10_000,
+    maxEventsPerMonth: PLANS.free.maxEventsPerMonth,
+    maxProjects: PLANS.free.maxProjects,
     maxPackages: 5,
     maxHeartbeats: 2,
     maxMembers: 2,

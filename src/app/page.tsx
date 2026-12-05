@@ -508,7 +508,7 @@ export default async function HomePage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {/* Free */}
           <div className="p-7 rounded-3xl bg-zinc-900/50 border border-zinc-800 flex flex-col justify-between space-y-6">
             <div className="space-y-4">
@@ -524,11 +524,11 @@ export default async function HomePage() {
               </div>
               <ul className="space-y-2.5 text-xs text-zinc-300">
                 {[
+                  "50k monthly metered events envelope",
                   "5 GitHub Repositories / Workspaces",
                   `1 Free *.${PORTAL_DOMAIN} subdomain`,
                   "100 MB Cloudflare R2 storage (7d lifecycle)",
                   "7-day analytics & telemetry history",
-                  "Generic webhook alerts & preset themes",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -560,12 +560,11 @@ export default async function HomePage() {
               </div>
               <ul className="space-y-2.5 text-xs text-zinc-200">
                 {[
-                  "25 Projects + 1-Click GitHub Import",
+                  "1M monthly metered events envelope",
+                  "25 Workspaces + 1-Click GitHub Import",
                   "1 Custom Domain with automatic SSL",
                   "5 GB Cloudflare R2 storage (90d lifecycle)",
-                  "90-day analytics & metrics history",
-                  "Discord & Telegram crash alerts",
-                  "Scoped Custom CSS & white-label portals",
+                  "Discord & Telegram alerts + Custom CSS",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
@@ -588,7 +587,7 @@ export default async function HomePage() {
               <div className="flex items-center justify-between">
                 <span className="text-lg font-bold text-white">Team / Studio</span>
                 <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  BYOS + Scale
+                  BYOS + Ops
                 </span>
               </div>
               <div className="flex items-baseline gap-1">
@@ -597,12 +596,11 @@ export default async function HomePage() {
               </div>
               <ul className="space-y-2.5 text-xs text-zinc-300">
                 {[
-                  "Unlimited Projects & workspaces",
-                  "5 Custom Domains with automatic SSL",
-                  "50 GB R2 storage + BYOS (own R2 / S3)",
-                  "365-day analytics & telemetry history",
-                  "Multi-channel PagerDuty, Slack, Discord & Telegram",
-                  "Priority Cloudflare edge ingestion",
+                  "5M monthly metered events envelope",
+                  "Up to 50 Projects & Workspaces",
+                  "5 Custom Domains + 50 GB R2 / BYOS S3",
+                  "Interactive Slack & PagerDuty Ack/Mute",
+                  "Linear/Jira sync + RBAC/ABAC controls",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -618,9 +616,48 @@ export default async function HomePage() {
               Launch Team Workspace
             </Link>
           </div>
+
+          {/* Business */}
+          <div className="p-7 rounded-3xl bg-cyan-950/20 border border-cyan-500/40 flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-lg font-bold text-white">Business</span>
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                  SSO / SLA
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1">
+                <span className="text-4xl font-extrabold text-white">$199</span>
+                <span className="text-xs text-zinc-400">/month</span>
+              </div>
+              <ul className="space-y-2.5 text-xs text-zinc-200">
+                {[
+                  "25M monthly metered events envelope",
+                  "Up to 250 Workspaces + DB-per-tenant Turso",
+                  "SAML 2.0 / OIDC SSO + SCIM v2 provisioning",
+                  "25 Custom Domains + 250 GB R2 / BYOS S3",
+                  "99.9% SLA + Vanta/SIEM immutable audit",
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <Link
+              href="/dashboard?upgrade=business"
+              className="w-full py-3 rounded-2xl bg-cyan-700 hover:bg-cyan-600 text-center text-xs font-bold text-white transition"
+            >
+              Launch Business Org
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-zinc-400">
+          <div className="px-4 py-2 rounded-full bg-zinc-900 border border-zinc-800">
+            Add-on: <span className="text-white font-semibold">Extra Event Envelope</span> (+$10/mo per 1M events)
+          </div>
           <div className="px-4 py-2 rounded-full bg-zinc-900 border border-zinc-800">
             Add-on: <span className="text-white font-semibold">Extra Custom Domain</span> (+$5/mo per domain)
           </div>

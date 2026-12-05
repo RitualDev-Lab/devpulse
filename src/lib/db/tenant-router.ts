@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { client as SharedClientType, db as SharedDbType } from "@/db";
 import { tenantDatabases } from "@/db/schema";
+import { initDb } from "@/db/setup";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 import {
   DEFAULT_EXPLORE_MAX_LIMIT,
@@ -210,7 +212,9 @@ export async function provisionTenantDatabase(params: {
   tursoDatabaseUrl?: string | null;
   tursoAuthToken?: string | null;
   tursoRegion?: string | null;
-}): Promise<TenantDatabaseDescriptor> {
+  initializeSchema?: boolean;
+  strictSchemaInit?: boolean;
+}): Promise<TenantDatabaseDescriptor & { schemaInitialized?: boolean }> {
   let finalUrl = params.tursoDatabaseUrl?.trim() || null;
   let finalToken = params.tursoAuthToken?.trim() || null;
   let dbName: string | null = null;
@@ -267,6 +271,18 @@ export async function provisionTenantDatabase(params: {
     }
   }
 
+  let schemaInitialized = false;
+  if (params.isolationMode === "dedicated_turso" && finalUrl && finalToken && params.initializeSchema !== false) {
+    try {
+      const tenantClient = createClient({ url: finalUrl, authToken: finalToken });
+      await ensureTenantDatabaseSchema(tenantClient);
+      schemaInitialized = true;
+    } catch (err) {
+      if (params.strictSchemaInit) throw err;
+      console.warn("provisionTenantDatabase schema initialization warning:", err);
+    }
+  }
+
   const encryptedToken = finalToken ? await encryptSecret(finalToken) : null;
   const nowIso = new Date().toISOString();
   const id = `tdb_${params.organizationId}`;
@@ -307,5 +323,15 @@ export async function provisionTenantDatabase(params: {
     tursoDatabaseUrl: finalUrl,
     tursoRegion: region,
     status: "active",
+    schemaInitialized,
   };
+}
+
+/**
+ * Ensures full DevPulse SQLite/libSQL tables and Phase 4+ migration columns exist
+ * on a provisioned per-workspace Turso database instance.
+ */
+export async function ensureTenantDatabaseSchema(targetClient: Client): Promise<void> {
+  await initDb(targetClient as unknown as typeof SharedClientType);
+  await ensurePhase4Schema(targetClient as unknown as typeof SharedClientType);
 }

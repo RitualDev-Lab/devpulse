@@ -34,15 +34,15 @@ export async function GET(req: NextRequest) {
     const resolved = await resolveTenantContext(req, { allowDemo: true });
     if (!resolved.ok) return resolved.response;
 
-    return await withTenant(resolved.tenant, async ({ projectWhere, assertOwned }) => {
+    return await withTenant(resolved.tenant, async ({ db: tenantDb, projectWhere, assertOwned }) => {
       const [rawIncidents, deliveries] = await Promise.all([
-        db
+        tenantDb
           .select()
           .from(alertIncidents)
           .where(projectWhere(alertIncidents.projectId))
           .orderBy(desc(alertIncidents.createdAt))
           .limit(40),
-        db
+        tenantDb
           .select({
             id: webhookDeliveries.id,
             projectId: webhookDeliveries.projectId,

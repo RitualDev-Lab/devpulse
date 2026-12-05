@@ -38,14 +38,14 @@ export async function POST(req: NextRequest) {
     });
     if (!resolved.ok) return resolved.response;
 
-    return await withTenant(resolved.tenant, async ({ tenant: access, projectWhere, assertOwned }) => {
+    return await withTenant(resolved.tenant, async ({ tenant: access, db: tenantDb, projectWhere, assertOwned }) => {
       const targets = errorId
-        ? await db
+        ? await tenantDb
             .select()
             .from(errorEvents)
             .where(projectWhere(errorEvents.projectId, eq(errorEvents.id, errorId)))
             .limit(1)
-        : await db
+        : await tenantDb
             .select()
             .from(errorEvents)
             .where(projectWhere(errorEvents.projectId, isNull(errorEvents.aiRootCause)))
