@@ -3,6 +3,7 @@ import { timingSafeEqualHex, timingSafeEqualStrings } from "@/lib/security/timin
 import { trimCharEdges } from "@/lib/utils/strings";
 
 const ATLASSIAN_CLOUD_HOST_RE = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.atlassian\.net$/;
+const SAFE_TENANT_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-";
 
 /**
  * Resolves a verified Jira Cloud (`*.atlassian.net`) REST v3 origin without polynomial regexes
@@ -16,7 +17,16 @@ export function resolveSafeJiraTenantHost(rawUrl?: string | null): string {
   if (!match) {
     throw new Error("Jira integration requires a verified https://<workspace>.atlassian.net Cloud URL");
   }
-  return match[1];
+  // Reconstruct strictly from constant characters so downstream HTTPS endpoints contain zero raw request slice.
+  let cleanTenant = "";
+  for (let i = 0; i < match[1].length; i++) {
+    const idx = SAFE_TENANT_CHARS.indexOf(match[1].charAt(i));
+    if (idx < 0) {
+      throw new Error("Invalid character in Jira tenant subdomain");
+    }
+    cleanTenant += SAFE_TENANT_CHARS.charAt(idx);
+  }
+  return cleanTenant;
 }
 
 export type ExternalIssueProvider = "linear" | "jira";
