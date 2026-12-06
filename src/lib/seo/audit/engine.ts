@@ -1,6 +1,7 @@
 import type { FetchOutcome, PageFetcher } from "./fetcher";
 import { extractPageSignals, type PageSignals } from "./html";
 import { isPathDisallowed, parseRobotsDisallows, parseSitemapLocs } from "./text-parsers";
+import { normalizeTrafficPath } from "./traffic";
 
 export const ISSUE_RULES = {
   site_unreachable: {
@@ -300,7 +301,7 @@ export async function runSiteAudit(options: SiteAuditOptions): Promise<SiteAudit
   const maxPages = clamp(options.maxPages ?? DEFAULT_MAX_PAGES, 1, HARD_MAX_PAGES);
   const concurrency = clamp(options.concurrency ?? DEFAULT_CONCURRENCY, 1, HARD_CONCURRENCY);
   const traffic: PageView = options.trafficByPath ?? new Map<string, number>();
-  const viewsFor = (url: string) => traffic.get(new URL(url).pathname) ?? 0;
+  const viewsFor = (url: string) => traffic.get(normalizeTrafficPath(new URL(url).pathname)) ?? 0;
   const caveats = [...BASE_CAVEATS];
 
   const robots = await safeFetch(options.fetchPage, `${origin}/robots.txt`);

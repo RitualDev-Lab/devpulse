@@ -20,6 +20,7 @@ import { EngagementAnalyticsPanel } from "../EngagementAnalyticsPanel";
 import { UnifiedBreakdownPanel } from "../UnifiedBreakdownPanel";
 import { RumWebVitalsPanel } from "../widgets/RumWebVitalsPanel";
 import { NlExplorerPanel } from "../widgets/NlExplorerPanel";
+import { SeoAuditCard } from "../widgets/SeoAuditCard";
 import { ChartTableToggle } from "../widgets/ChartTableToggle";
 import { formatMetricNumber } from "@/lib/charts/formatters";
 
@@ -183,6 +184,7 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
         </div>
 
         <WebAnalyticsCard summary={summary || null} projectSlug={project.slug} />
+        <SeoAuditCard projectId={project.id} isDemo={isDemo} />
         <NlExplorerPanel projectId={project.id} isDemo={isDemo} />
         <RumWebVitalsPanel summary={summary?.webVitals || null} />
         <EngagementAnalyticsPanel projectId={project.id} isDemo={isDemo} />
