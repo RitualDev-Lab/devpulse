@@ -2,8 +2,8 @@
   "schema_version": "v1",
   "name_for_human": "DevPulse",
   "name_for_model": "devpulse",
-  "description_for_human": "Unified Developer Headquarters & Multi-Registry Telemetry Engine across GitHub, GitLab, 23+ package registries, OTLP traces, Loki logs, crash symbolication, SBOM CVEs, and Stripe/Dodo MRR.",
-  "description_for_model": "DevPulse provides developer telemetry APIs, dynamic SVG README badges (/api/badge/{type}/{slug}.svg), crash ingestion (/api/v1/event), OTLP traces, Loki logs, MCP tool governance (/api/v1/mcp), and OSSInsight badge migration (/ossinsight-alternative). Refer to /llms.txt, /llms-full.txt, and /openapi.json.",
+  "description_for_human": "Unified Developer Headquarters & Telemetry Engine across GitHub, GitLab, 23+ package registries, OTLP traces, Loki logs, crash symbolication, SBOM CVEs, SEO audits, Google Search Console, MCP analytics, and Stripe/Dodo MRR.",
+  "description_for_model": "DevPulse provides developer telemetry APIs, dynamic SVG README badges (/api/badge/{type}/{slug}.svg), unified event ingestion (/api/v1/events), crash ingestion (/api/v1/event), OTLP traces, Loki logs, SEO site audits (/api/v1/projects/seo-audit), cross-signal anomalies (/api/v1/projects/intelligence/anomalies), MCP governance (/api/v1/mcp), and OSSInsight migration (/ossinsight-alternative). Refer to /llms.txt, /llms-full.txt, and /openapi.json.",
   "auth": {
     "type": "none"
   },
@@ -13,5 +13,5 @@
   },
   "logo_url": "https://devpulse.ritualdev.in/api/og?mode=home",
   "contact_email": "security@ritualdev.in",
-  "legal_info_url": "https://github.com/RitualDev-Lab/devpulse/blob/main/LICENSE"
+  "legal_info_url": "https://devpulse.ritualdev.in/terms"
 }

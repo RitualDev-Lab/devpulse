@@ -26,7 +26,7 @@ test("SEO & GEO/AIO core files exist and llms.txt stays synchronized", () => {
   assert.equal(rootLlms, publicLlms, "Root llms.txt and public/llms.txt must match");
 });
 
-test("Root layout, HomePage, and OSSInsight page include OpenGraph and JSON-LD structured data", () => {
+test("Root layout, HomePage, Legal pages, and Sitemap include SEO/AEO/AIO & Google OAuth links", () => {
   const layoutSrc = readFileSync(join(root, "src/app/layout.tsx"), "utf8");
   assert.equal(layoutSrc.includes("metadataBase"), true);
   assert.equal(layoutSrc.includes("openGraph"), true);
@@ -37,8 +37,22 @@ test("Root layout, HomePage, and OSSInsight page include OpenGraph and JSON-LD s
   assert.equal(homeSrc.includes("application/ld+json"), true);
   assert.equal(homeSrc.includes("SoftwareApplication"), true);
   assert.equal(homeSrc.includes("FAQPage"), true);
+  assert.equal(homeSrc.includes('href="/privacy"'), true);
+  assert.equal(homeSrc.includes('href="/terms"'), true);
 
   const ossSrc = readFileSync(join(root, "src/app/ossinsight-alternative/page.tsx"), "utf8");
   assert.equal(ossSrc.includes("application/ld+json"), true);
   assert.equal(ossSrc.includes("FAQPage"), true);
+
+  const privacySrc = readFileSync(join(root, "src/app/privacy/page.tsx"), "utf8");
+  assert.equal(privacySrc.includes("webmasters.readonly"), true);
+  assert.equal(privacySrc.includes("Limited Use"), true);
+
+  const termsSrc = readFileSync(join(root, "src/app/terms/page.tsx"), "utf8");
+  assert.equal(termsSrc.includes("Terms of Service"), true);
+
+  const sitemapSrc = readFileSync(join(root, "src/app/sitemap.ts"), "utf8");
+  assert.equal(sitemapSrc.includes('"/privacy"'), true);
+  assert.equal(sitemapSrc.includes('"/terms"'), true);
+  assert.equal(sitemapSrc.includes('"/trust"'), true);
 });

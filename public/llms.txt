@@ -22,6 +22,9 @@ DevPulse (`@ritualdev-lab/devpulse`) is a self-hostable and edge-hosted develope
 - Public Bug Report Portal: https://devpulse.ritualdev.in/report/ritual-core
 - OpenAPI 3.1 Specification: https://devpulse.ritualdev.in/openapi.json
 - Full Context for LLMs: https://devpulse.ritualdev.in/llms-full.txt
+- Privacy Policy (incl. Google API Limited Use): https://devpulse.ritualdev.in/privacy
+- Terms of Service: https://devpulse.ritualdev.in/terms
+- Trust Center & Subprocessor Registry: https://devpulse.ritualdev.in/trust
 - GitHub Repository: https://github.com/RitualDev-Lab/devpulse
 
 ## Dynamic README SVG Badges

@@ -67,6 +67,14 @@ const HOME_FAQ_ITEMS = [
     q: "Can DevPulse be self-hosted or deployed on Cloudflare?",
     a: "Yes. DevPulse is MIT licensed and deployable on Cloudflare Pages/Workers + Turso libSQL + Cloudflare R2 via Wrangler, or self-hosted via Docker (ghcr.io/ritualdev-lab/devpulse) and Kubernetes Helm charts.",
   },
+  {
+    q: "How do DevPulse SEO site audits, Google Search Console insights, and cross-signal anomalies work?",
+    a: "DevPulse crawls sitemaps, meta tags, canonicals, broken links, and duplicate titles via its edge queue, joins findings with cookieless traffic and Google Search Console query rankings, and runs daily 28-day z-score anomaly detection across errors, traffic, downloads, and gross revenue.",
+  },
+  {
+    q: "Is DevPulse privacy-friendly and free from tracking cookies?",
+    a: "Yes. /tracker.js is under 2 KB Brotli and operates cookie-free by default using rotating monthly visitor hashes, while Business workspaces add Turso DB-per-tenant isolation, SAML SSO, SCIM provisioning, and Vanta/SIEM audit exports.",
+  },
 ];
 
 export default async function HomePage() {
@@ -100,13 +108,16 @@ export default async function HomePage() {
         url: PUBLIC_APP_URL,
         downloadUrl: "https://github.com/RitualDev-Lab/devpulse/releases",
         license: "https://opensource.org/licenses/MIT",
+        termsOfService: `${PUBLIC_APP_URL}/terms`,
+        privacyPolicy: `${PUBLIC_APP_URL}/privacy`,
         softwareVersion: "1.0.0",
         description:
-          "Open-source developer headquarters and multi-registry telemetry engine for GitHub/GitLab/Bitbucket/Codeberg PRs, 23+ package registries, OTLP traces, Loki logs, crash diagnostics, SBOM CVEs, MCP analytics, and Stripe/Dodo MRR.",
+          "Open-source developer headquarters and multi-registry telemetry engine for GitHub/GitLab/Bitbucket/Codeberg PRs, 23+ package registries, OTLP traces, Loki logs, crash diagnostics, SBOM CVEs, SEO audits & Search Console, MCP analytics, and Stripe/Dodo MRR.",
         offers: [
           { "@type": "Offer", name: "Free (OSS Solo)", price: "0", priceCurrency: "USD" },
           { "@type": "Offer", name: "Developer Pro", price: "14", priceCurrency: "USD" },
           { "@type": "Offer", name: "Team / Studio", price: "49", priceCurrency: "USD" },
+          { "@type": "Offer", name: "Business Enterprise", price: "199", priceCurrency: "USD" },
         ],
         author: { "@id": `${PUBLIC_APP_URL}/#organization` },
       },
@@ -748,6 +759,7 @@ export default async function HomePage() {
             <Link href="/accessibility" className="hover:text-white transition">Accessibility</Link>
             <Link href="/trust" className="hover:text-white transition">Trust &amp; DPA</Link>
             <Link href="/privacy" className="hover:text-white transition">Privacy</Link>
+            <Link href="/terms" className="hover:text-white transition">Terms</Link>
             <a href="/openapi.json" className="hover:text-white transition">OpenAPI</a>
             <a href="/llms.txt" className="hover:text-white transition">llms.txt</a>
             <a href="https://github.com/RitualDev-Lab/devpulse" target="_blank" rel="noreferrer" className="hover:text-white transition">

@@ -33,9 +33,11 @@ DevPulse is an open-source, edge-native developer headquarters and observability
 ## 4. Pricing & Self-Hosting
 - **Open-Source Self-Hosting:** MIT licensed, deployable on Cloudflare Pages/Workers + Turso libSQL + R2, or Docker (`ghcr.io/ritualdev-lab/devpulse`).
 - **Managed Cloud Tiers (devpulse.ritualdev.in):**
-  - **Free ($0/mo):** Up to 5 projects, 1 free `*.devpulse.ritualdev.in` subdomain, 100 MB R2 storage (7-day retention), generic webhooks.
-  - **Developer Pro ($14/mo):** Up to 25 projects, 1 custom domain with automated DV SSL, 5 GB R2 (90-day retention), Discord & Telegram alerts, scoped Custom CSS & white-labeling.
-  - **Team / Studio ($49/mo):** Unlimited projects, 5 custom domains, 50 GB R2 + BYOS (bring your own S3/R2 bucket), 365-day retention, PagerDuty/Slack/Opsgenie/Teams routing.
+  - **Free ($0/mo):** 50,000 events/month envelope, up to 5 projects, 1 free `*.devpulse.ritualdev.in` subdomain, 100 MB R2 storage (7-day retention), generic webhooks.
+  - **Developer Pro ($14/mo):** 1,000,000 events/month envelope, up to 25 projects, 1 custom domain with automated DV SSL, 5 GB R2 (90-day retention), Discord & Telegram alerts, scoped Custom CSS & white-labeling.
+  - **Team / Studio ($49/mo):** 5,000,000 events/month envelope, up to 50 projects, 5 custom domains, 50 GB R2 + BYOS (bring your own S3/R2 bucket), 365-day retention, PagerDuty/Slack/Opsgenie/Teams interactive routing, Linear/Jira issue sync, 99.5% SLA.
+  - **Business Enterprise ($199/mo):** 25,000,000 events/month envelope, up to 250 projects, 25 custom domains, 250 GB R2 + BYOS, SAML 2.0/OIDC SSO + SCIM v2, dedicated Turso DB-per-tenant isolation, SIEM/Vanta SOC 2 audit export, 99.9% SLA.
+  - **Legal & Trust:** Privacy Policy at `/privacy`, Terms of Service at `/terms`, Trust Center & Subprocessors at `/trust`.
 
 ## 5. Frequently Asked Questions
 - **What is the best OSSInsight alternative?** DevPulse provides drop-in live SVG badges (`/api/badge/...`), lifetime GitHub star/clone/view archiving past GitHub's 14-day limit, and multi-registry download tracking via `/ossinsight-alternative`.

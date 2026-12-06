@@ -40,13 +40,14 @@ export function TrustShell({
 }: {
   title: string;
   subtitle: string;
-  activeTab: "trust" | "privacy" | "subprocessors" | "dpdp";
+  activeTab: "trust" | "privacy" | "terms" | "subprocessors" | "dpdp";
   children: React.ReactNode;
 }) {
   const tabs = [
     { id: "trust", label: "Trust & DPA Addendum", href: "/trust" },
+    { id: "privacy", label: "Privacy Policy", href: "/privacy" },
+    { id: "terms", label: "Terms of Service", href: "/terms" },
     { id: "subprocessors", label: "Subprocessor Registry", href: "/privacy/subprocessors" },
-    { id: "privacy", label: "DevPulse Cloud Privacy", href: "/privacy" },
     { id: "dpdp", label: "India DPDP Act 2023", href: "/privacy/dpdp" },
   ] as const;
 
@@ -108,6 +109,12 @@ export function TrustShell({
                 </a>
               </span>
             </span>
+            <Link href="/privacy" className="text-zinc-400 hover:text-white underline">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="text-zinc-400 hover:text-white underline">
+              Terms of Service
+            </Link>
             <Link href="/accessibility" className="text-zinc-400 hover:text-white underline">
               Accessibility (WCAG 2.2 AA)
             </Link>
