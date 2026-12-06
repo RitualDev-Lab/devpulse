@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/auth";
-import { db } from "@/db";
+import { client, db } from "@/db";
 import { users } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { encryptSecret } from "@/lib/security/crypto";
+import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 import {
   SESSION_CACHE_COOKIE,
   SESSION_CACHE_TTL_SECONDS,
@@ -15,6 +15,9 @@ import {
   resolveSafePublicOrigin,
   sanitizeRelativeRedirectPath,
 } from "@/lib/security/origin";
+import { resolveProjectAccess } from "@/lib/security/rbac";
+import { GSC_PENDING_COOKIE, parseGscPendingState } from "@/lib/seo/gsc/google";
+import { completeSearchConsoleLink } from "@/lib/seo/gsc/link";
 import { cookies } from "next/headers";
 
 export async function GET(request: Request) {
@@ -28,10 +31,37 @@ export async function GET(request: Request) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
       let signedSessionCookie: string | null = null;
+      let gscResult: string | null = null;
+      let pendingSealed: string | null = null;
       try {
         const synced = await getCurrentUser();
         const providerToken = data?.session?.provider_token;
-        if (synced && providerToken) {
+        const cStore = await cookies();
+        pendingSealed = cStore.get(GSC_PENDING_COOKIE)?.value ?? null;
+        const pendingPlain = pendingSealed && synced ? await decryptSecret(pendingSealed) : null;
+        const pending = synced
+          ? parseGscPendingState(pendingPlain, { userId: synced.id, now: Date.now() })
+          : null;
+
+        if (synced && pending) {
+          // A Google link must never overwrite the GitHub token; its provider_token is for Google.
+          const access = await resolveProjectAccess(pending.projectId, synced);
+          const link = await completeSearchConsoleLink({
+            client,
+            projectId: pending.projectId,
+            userId: synced.id,
+            canWrite: Boolean(access?.canWrite),
+            providerToken,
+            providerRefreshToken: data?.session?.provider_refresh_token,
+            encrypt: encryptSecret,
+          });
+          gscResult = link.ok ? "connected" : link.reason === "missing_scope" ? "missing-scope" : "error";
+        } else if (
+          synced &&
+          providerToken &&
+          !pendingSealed &&
+          data?.session?.user?.app_metadata?.provider === "github"
+        ) {
           const encryptedToken = await encryptSecret(providerToken);
           await db
             .update(users)
@@ -42,7 +72,6 @@ export async function GET(request: Request) {
             .where(eq(users.id, synced.id));
         }
         if (synced) {
-          const cStore = await cookies();
           const sbFp = await computeSupabaseCookieFingerprint(cStore.getAll());
           signedSessionCookie = await createSignedSessionCacheToken(
             synced,
@@ -53,7 +82,10 @@ export async function GET(request: Request) {
       } catch (e) {
         console.error("User sync error in callback:", e);
       }
-      const res = NextResponse.redirect(`${baseUrl}${next}`);
+      const separator = next.includes("?") ? "&" : "?";
+      const target = gscResult ? `${baseUrl}${next}${separator}gsc=${gscResult}` : `${baseUrl}${next}`;
+      const res = NextResponse.redirect(target);
+      if (pendingSealed) res.cookies.delete(GSC_PENDING_COOKIE);
       if (signedSessionCookie) {
         res.cookies.set(SESSION_CACHE_COOKIE, signedSessionCookie, {
           httpOnly: true,

@@ -599,6 +599,16 @@
           }
         }
       },
+      "Conflict409": {
+        "description": "Current connection or resource state does not allow this operation",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
       "PayloadTooLarge413": {
         "description": "Payload exceeds configured byte ceiling or storage quota",
         "content": {
@@ -611,6 +621,16 @@
       },
       "RateLimited429": {
         "description": "Rate limit or project daily quota exceeded",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "BadGateway502": {
+        "description": "An upstream service could not fulfill the request",
         "content": {
           "application/json": {
             "schema": {
@@ -8268,7 +8288,8 @@
     "/api/v1/projects/revenue/metrics": {
       "get": {
         "operationId": "get_v1_projects_revenue_metrics",
-        "summary": "GET /api/v1/projects/revenue/metrics",
+        "summary": "Get project revenue and first-touch acquisition attribution metrics",
+        "description": "Returns payment ledger metrics, source attribution, and per-landing-path signups, conversions, and gross revenue grouped by currency. Landing attribution is opt-in and pathname-only.",
         "tags": [
           "Projects & Storage"
         ],
@@ -8281,10 +8302,22 @@
           {
             "name": "projectId",
             "in": "query",
-            "required": false,
-            "description": "Target project ID (required for tenant-scoped workspace reads)",
+            "required": true,
+            "description": "Project ID",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Lookback from 1 to 365 days",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
             }
           }
         ],
@@ -8319,6 +8352,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound404"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited429"
           }
         }
       }
@@ -8443,6 +8479,471 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/search-console": {
+      "get": {
+        "operationId": "get_v1_projects_search_console",
+        "summary": "Get Search Console connection status and verified properties",
+        "tags": [
+          "SEO & Search Console"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "description": "Project ID",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_v1_projects_search_console",
+        "summary": "Select a verified Search Console property",
+        "tags": [
+          "SEO & Search Console"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "siteUrl": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "format": "uri"
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "siteUrl"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_projects_search_console",
+        "summary": "Disconnect Search Console",
+        "tags": [
+          "SEO & Search Console"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "description": "Project ID",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/search-console/backlinks": {
+      "get": {
+        "operationId": "get_v1_projects_search_console_backlinks",
+        "summary": "Get the latest imported Search Console Links export",
+        "tags": [
+          "SEO & Search Console"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "description": "Project ID",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_v1_projects_search_console_backlinks",
+        "summary": "Import a Search Console Links CSV export",
+        "description": "Uploads a CSV in multipart form field `file` (maximum 2 MB), exported from the Search Console Links report. Accepts Linking page and optional Target URL columns. Google does not expose a Links API.",
+        "tags": [
+          "SEO & Search Console"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "CSV file upload from Search Console Links report"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge413"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited429"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/search-console/connect": {
+      "post": {
+        "operationId": "post_v1_projects_search_console_connect",
+        "summary": "Prepare the browser-initiated Google Search Console link",
+        "tags": [
+          "SEO & Search Console"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "projectId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited429"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/search-console/rankings": {
+      "get": {
+        "operationId": "get_v1_projects_search_console_rankings",
+        "summary": "Query free Google Search Console ranking metrics",
+        "description": "Returns query-level clicks, impressions, CTR, and average position for a verified property. The date window and dimensions are aggregated in Search Console. Covers only Search Console impressions; not competitor rankings.",
+        "tags": [
+          "SEO & Search Console"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "description": "Project ID",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Lookback from 1 to 90 days; the two newest days are excluded",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict409"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited429"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway502"
           }
         }
       }

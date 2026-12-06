@@ -7,7 +7,7 @@ import { resolveProjectAccess } from "@/lib/security/rbac";
 import { apiError } from "@/lib/security/api-error";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { computeSubscriptionMetrics } from "@/lib/revenue/subscription-metrics";
-import { loadAttributionReport } from "@/lib/revenue/attribution";
+import { loadAttributionReport, loadLandingRevenueReport } from "@/lib/revenue/attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -46,9 +46,11 @@ export async function GET(req: NextRequest) {
 
     let rows: Awaited<ReturnType<typeof loadLedger>> = [];
     let attribution: Awaited<ReturnType<typeof loadAttributionReport>> = [];
+    let landingRevenue: Awaited<ReturnType<typeof loadLandingRevenueReport>> = [];
     try {
       rows = await loadLedger(projectId);
       attribution = await loadAttributionReport(client, projectId, windowDays);
+      landingRevenue = await loadLandingRevenueReport(client, projectId, windowDays);
     } catch (error) {
       // Column or table not added yet (no webhook or identify call since deploy): report no data instead of failing.
       if (!/no such (column|table)/i.test(String((error as Error)?.message || ""))) throw error;
@@ -56,7 +58,7 @@ export async function GET(req: NextRequest) {
     const sampleLimited = rows.length > MAX_LEDGER_ROWS;
     const currencies = computeSubscriptionMetrics(rows.slice(0, MAX_LEDGER_ROWS), { windowDays });
 
-    return NextResponse.json({ projectId, windowDays, sampleLimited, currencies, attribution });
+    return NextResponse.json({ projectId, windowDays, sampleLimited, currencies, attribution, landingRevenue });
   } catch (error) {
     return apiError(error, "Internal error", 500);
   }

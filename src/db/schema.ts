@@ -348,6 +348,7 @@ export const userAcquisitions = sqliteTable("user_acquisitions", {
   medium: text("medium"),
   campaign: text("campaign"),
   referrer: text("referrer"),
+  landingPath: text("landing_path"),
   createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 }, (table) => [unique().on(table.projectId, table.userHash)]);
 
@@ -863,7 +864,7 @@ export const structuredLogs = sqliteTable("structured_logs", {
 export const projectSnapshots = sqliteTable("project_snapshots", {
   id: text("id").primaryKey(),
   projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
-  snapshotKey: text("snapshot_key").notNull(), // 'github' | 'npm' | 'pypi' | 'crates' | 'go' | 'docker' | 'vscode' | 'mcp' | 'revenue'
+  snapshotKey: text("snapshot_key").notNull(), // Provider snapshot key, including 'gsc_backlinks' for imported link exports
   payloadJson: text("payload_json").notNull(),
   updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });

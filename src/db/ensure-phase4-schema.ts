@@ -22,9 +22,11 @@ const MIGRATION_STATEMENTS = [
     medium TEXT,
     campaign TEXT,
     referrer TEXT,
+    landing_path TEXT,
     created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
     UNIQUE (project_id, user_hash)
   )`,
+  `ALTER TABLE user_acquisitions ADD COLUMN landing_path TEXT`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN trace_id TEXT`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN model TEXT`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0`,

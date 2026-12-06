@@ -178,14 +178,16 @@ function buildOperationId(openApiPath: string, method: HttpMethod): string {
   return `${method.toLowerCase()}_${clean || "root"}`;
 }
 
-function buildErrorResponses(statuses: Array<"400" | "401" | "403" | "404" | "413" | "429">) {
+function buildErrorResponses(statuses: Array<"400" | "401" | "403" | "404" | "409" | "413" | "429" | "502">) {
   const refMap: Record<string, { $ref: string }> = {
     "400": { $ref: "#/components/responses/BadRequest400" },
     "401": { $ref: "#/components/responses/Unauthorized401" },
     "403": { $ref: "#/components/responses/Forbidden403" },
     "404": { $ref: "#/components/responses/NotFound404" },
+    "409": { $ref: "#/components/responses/Conflict409" },
     "413": { $ref: "#/components/responses/PayloadTooLarge413" },
     "429": { $ref: "#/components/responses/RateLimited429" },
+    "502": { $ref: "#/components/responses/BadGateway502" },
   };
   const out: Record<string, unknown> = {};
   for (const s of statuses) {
@@ -328,12 +330,20 @@ export function generateOpenApiDocument(repoRoot: string = process.cwd()) {
           description: "Requested resource or project slug was not found",
           content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } },
         },
+        Conflict409: {
+          description: "Current connection or resource state does not allow this operation",
+          content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } },
+        },
         PayloadTooLarge413: {
           description: "Payload exceeds configured byte ceiling or storage quota",
           content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } },
         },
         RateLimited429: {
           description: "Rate limit or project daily quota exceeded",
+          content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } },
+        },
+        BadGateway502: {
+          description: "An upstream service could not fulfill the request",
           content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } },
         },
       },

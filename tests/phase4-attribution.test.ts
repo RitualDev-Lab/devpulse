@@ -14,6 +14,7 @@ import {
   buildAttributionReport,
   type AcquisitionAttribution,
   loadAttributionReport,
+  loadLandingRevenueReport,
   normalizeAttribution,
   recordAcquisition,
 } from "../src/lib/revenue/attribution";
@@ -26,12 +27,14 @@ test("normalizeAttribution lowercases, bounds, and keeps only the referrer host"
     medium: "SOCIAL",
     campaign: "Launch-2026",
     referrer: "https://News.Example.com/path?token=secret",
+    landing: "/pricing",
   });
   assert.deepEqual(attr, {
     source: "twitter",
     medium: "social",
     campaign: "launch-2026",
     referrer: "news.example.com",
+    landingPath: "/pricing",
   });
 });
 
@@ -41,13 +44,42 @@ test("normalizeAttribution returns nulls for untrusted or empty input", () => {
     medium: null,
     campaign: null,
     referrer: null,
+    landingPath: null,
   });
-  assert.deepEqual(normalizeAttribution({ source: 42, medium: "   ", referrer: "" }), {
+  assert.deepEqual(normalizeAttribution({ source: 42, medium: "   ", referrer: "", landing: "https://evil.example/" }), {
     source: null,
     medium: null,
     campaign: null,
     referrer: null,
+    landingPath: null,
   });
+  assert.equal(normalizeAttribution({ landing: "//evil.example/x" }).landingPath, null);
+  assert.equal(normalizeAttribution({ landing: "/pricing?email=a@example.com" }).landingPath, null);
+  assert.equal(normalizeAttribution({ landing: "/pricing#section" }).landingPath, null);
+  assert.equal(normalizeAttribution({ landing: `/${"x".repeat(200)}` }).landingPath, null);
+});
+
+test("Phase 4 schema migration adds landing_path to an existing acquisition table", async () => {
+  const client = createClient({ url: ":memory:" });
+  try {
+    await initDb(client as never);
+    await client.execute(`CREATE TABLE user_acquisitions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      user_hash TEXT NOT NULL,
+      source TEXT,
+      medium TEXT,
+      campaign TEXT,
+      referrer TEXT,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      UNIQUE (project_id, user_hash)
+    )`);
+    await ensurePhase4Schema(client as never);
+    const columns = await client.execute("PRAGMA table_info(user_acquisitions)");
+    assert.ok(columns.rows.some((column) => column.name === "landing_path"));
+  } finally {
+    client.close();
+  }
 });
 
 test("acquisition hash is project-scoped, deterministic, and fails closed without secret or ref", async () => {
@@ -126,13 +158,13 @@ test("end to end: first touch joins signup to succeeded payments only", async ()
       id: "ua_1",
       projectId: "prj_at",
       userHash: hash,
-      attribution: { source: "hn", medium: null, campaign: null, referrer: null },
+      attribution: { source: "hn", medium: null, campaign: null, referrer: null, landingPath: "/pricing" },
     });
     const second = await recordAcquisition(client as never, {
       id: "ua_2",
       projectId: "prj_at",
       userHash: hash,
-      attribution: { source: "twitter", medium: null, campaign: null, referrer: null },
+      attribution: { source: "twitter", medium: null, campaign: null, referrer: null, landingPath: "/other" },
     });
     assert.equal(first, true);
     assert.equal(second, false, "first touch wins");
@@ -177,6 +209,12 @@ test("end to end: first touch joins signup to succeeded payments only", async ()
     assert.equal(hn.conversionRate, 1);
     assert.deepEqual(hn.revenueByCurrency, { USD: 4900 });
     assert.equal(report.find((r) => r.source === "twitter"), undefined);
+    const landing = await loadLandingRevenueReport(client as never, "prj_at", 3650, Date.parse("2026-02-01T00:00:00Z"));
+    assert.equal(landing.length, 1);
+    assert.equal(landing[0].landingPath, "/pricing");
+    assert.equal(landing[0].signups, 1);
+    assert.equal(landing[0].payingUsers, 1);
+    assert.deepEqual(landing[0].revenueByCurrency, { USD: 4900 });
   } finally {
     client.close();
     if (previousSecret === undefined) delete process.env.ANALYTICS_HASH_SECRET;
@@ -194,9 +232,9 @@ test("report labels referrer-only visits by host and untagged visits as direct",
       `INSERT INTO projects (id, user_id, name, slug, telemetry_api_key) VALUES ('prj_lbl', 'u_lbl', 'LBL', 'lbl', 'key_lbl')`
     );
     const rows: Array<[string, AcquisitionAttribution]> = [
-      ["h_utm", { source: "hn", medium: null, campaign: null, referrer: "news.ycombinator.com" }],
-      ["h_ref", { source: null, medium: null, campaign: null, referrer: "www.google.com" }],
-      ["h_none", { source: null, medium: null, campaign: null, referrer: null }],
+      ["h_utm", { source: "hn", medium: null, campaign: null, referrer: "news.ycombinator.com", landingPath: null }],
+      ["h_ref", { source: null, medium: null, campaign: null, referrer: "www.google.com", landingPath: null }],
+      ["h_none", { source: null, medium: null, campaign: null, referrer: null, landingPath: null }],
     ];
     for (const [hash, attribution] of rows) {
       await recordAcquisition(client as never, { id: `ua_${hash}`, projectId: "prj_lbl", userHash: hash, attribution });

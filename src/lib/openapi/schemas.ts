@@ -275,7 +275,7 @@ export interface OperationContractOverride {
   successDescription?: string;
   successContentType?: string;
   successSchema?: ZodType;
-  errorStatuses?: Array<"400" | "401" | "403" | "404" | "413" | "429">;
+  errorStatuses?: Array<"400" | "401" | "403" | "404" | "409" | "413" | "429" | "502">;
 }
 
 export const OPENAPI_COMPONENT_SCHEMAS = {
@@ -354,6 +354,82 @@ export const ENDPOINT_OPERATION_OVERRIDES: Readonly<
       successContentType: "image/svg+xml; charset=utf-8",
       successSchema: z.string(),
       errorStatuses: ["400", "404"],
+    },
+  },
+  "/api/v1/projects/revenue/metrics": {
+    GET: {
+      summary: "Get project revenue and first-touch acquisition attribution metrics",
+      description: "Returns payment ledger metrics, source attribution, and per-landing-path signups, conversions, and gross revenue grouped by currency. Landing attribution is opt-in and pathname-only.",
+      tags: ["Projects & Storage"],
+      security: [{ SessionCookie: [] }],
+      queryParams: [
+        { name: "projectId", required: true, description: "Project ID", schema: z.string().min(1) },
+        { name: "days", description: "Lookback from 1 to 365 days", schema: z.number().int().min(1).max(365) },
+      ],
+      errorStatuses: ["400", "401", "403", "404", "429"],
+    },
+  },
+  "/api/v1/projects/search-console": {
+    GET: {
+      summary: "Get Search Console connection status and verified properties",
+      tags: ["SEO & Search Console"],
+      queryParams: [{ name: "projectId", required: true, description: "Project ID", schema: z.string().min(1) }],
+      security: [{ SessionCookie: [] }],
+      errorStatuses: ["400", "401", "403", "404"],
+    },
+    PUT: {
+      summary: "Select a verified Search Console property",
+      tags: ["SEO & Search Console"],
+      requestBodySchema: z.object({ projectId: z.string().min(1), siteUrl: z.string().url().max(2048) }),
+      security: [{ SessionCookie: [] }],
+      errorStatuses: ["400", "401", "403", "404"],
+    },
+    DELETE: {
+      summary: "Disconnect Search Console",
+      tags: ["SEO & Search Console"],
+      queryParams: [{ name: "projectId", required: true, description: "Project ID", schema: z.string().min(1) }],
+      security: [{ SessionCookie: [] }],
+      errorStatuses: ["400", "401", "403", "404"],
+    },
+  },
+  "/api/v1/projects/search-console/connect": {
+    POST: {
+      summary: "Prepare the browser-initiated Google Search Console link",
+      tags: ["SEO & Search Console"],
+      requestBodySchema: z.object({ projectId: z.string().min(1) }),
+      security: [{ SessionCookie: [] }],
+      errorStatuses: ["400", "401", "403", "429"],
+    },
+  },
+  "/api/v1/projects/search-console/rankings": {
+    GET: {
+      summary: "Query free Google Search Console ranking metrics",
+      description: "Returns query-level clicks, impressions, CTR, and average position for a verified property. The date window and dimensions are aggregated in Search Console. Covers only Search Console impressions; not competitor rankings.",
+      tags: ["SEO & Search Console"],
+      security: [{ SessionCookie: [] }],
+      queryParams: [
+        { name: "projectId", required: true, description: "Project ID", schema: z.string().min(1) },
+        { name: "days", description: "Lookback from 1 to 90 days; the two newest days are excluded", schema: z.number().int().min(1).max(90) },
+      ],
+      errorStatuses: ["400", "401", "403", "404", "409", "429", "502"],
+    },
+  },
+  "/api/v1/projects/search-console/backlinks": {
+    GET: {
+      summary: "Get the latest imported Search Console Links export",
+      tags: ["SEO & Search Console"],
+      queryParams: [{ name: "projectId", required: true, description: "Project ID", schema: z.string().min(1) }],
+      security: [{ SessionCookie: [] }],
+      errorStatuses: ["400", "401", "403", "404"],
+    },
+    POST: {
+      summary: "Import a Search Console Links CSV export",
+      description: "Uploads a CSV in multipart form field `file` (maximum 2 MB), exported from the Search Console Links report. Accepts Linking page and optional Target URL columns. Google does not expose a Links API.",
+      tags: ["SEO & Search Console"],
+      requestContentType: "multipart/form-data",
+      security: [{ SessionCookie: [] }],
+      requestBodySchema: z.object({ file: z.string().describe("CSV file upload from Search Console Links report") }),
+      errorStatuses: ["400", "401", "403", "404", "413", "429"],
     },
   },
   "/api/v1/event": {
