@@ -121,6 +121,7 @@ export default async function PortalPage({ params, searchParams }: PortalPagePro
       user={data.user}
       projects={data.projects}
       dashboardData={data.dashboardData}
+      distribution={data.distribution}
     />
   );
 }

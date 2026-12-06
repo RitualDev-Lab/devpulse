@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db, client } from "@/db";
 import { users, projects, dashboardWidgets, pageviews, userCustomDomains, uptimeMonitors, uptimeChecks } from "@/db/schema";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { computeP95Latency, computeUptimeBasisPoints } from "@/lib/monitors/checker";
@@ -11,6 +11,7 @@ import { fetchGoModuleStats } from "@/lib/integrations/go";
 import { fetchDockerRepoStats } from "@/lib/integrations/docker";
 import { fetchVsCodeStats } from "@/lib/integrations/vscode";
 import { fetchMcpStats } from "@/lib/integrations/mcp";
+import { loadPortalDistribution, type PortalDistribution } from "@/lib/distribution/portal-stats";
 import type { GridWidgetItem } from "@/lib/layout/grid-engine";
 
 export interface ResolvedPortalPayload {
@@ -38,6 +39,7 @@ export interface ResolvedPortalPayload {
   }>;
   activeProject: any | null;
   dashboardData: any | null;
+  distribution: PortalDistribution | null;
 }
 
 export async function resolvePortalUserByHostKey(rawHostKey: string) {
@@ -138,6 +140,7 @@ export async function loadPortalData(
       projects: [],
       activeProject: null,
       dashboardData: null,
+      distribution: null,
     };
   }
 
@@ -154,6 +157,7 @@ export async function loadPortalData(
     rawWidgets,
     rawMonitors,
     rawUptimeChecks,
+    distribution,
   ] = await Promise.all([
     activeProject.githubRepo
       ? fetchGitHubRepoStats(activeProject.githubRepo).catch(() => null)
@@ -204,6 +208,7 @@ export async function loadPortalData(
       .orderBy(desc(uptimeChecks.checkedAt))
       .limit(50)
       .catch(() => []),
+    loadPortalDistribution(client, activeProject.id).catch(() => null),
   ]);
 
   const refMap: Record<string, number> = {};
@@ -318,5 +323,6 @@ export async function loadPortalData(
         }
       : null,
     dashboardData,
+    distribution,
   };
 }

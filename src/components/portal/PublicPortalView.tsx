@@ -11,6 +11,8 @@ import {
   scopeCustomCss,
 } from "@/lib/layout/css-scoper";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { DistributionSection } from "@/components/portal/DistributionSection";
+import type { PortalDistribution } from "@/lib/distribution/portal-stats";
 
 interface PublicPortalViewProps {
   portalHost: string;
@@ -32,6 +34,7 @@ interface PublicPortalViewProps {
     description: string | null;
   }>;
   dashboardData: DashboardData | null;
+  distribution: PortalDistribution | null;
 }
 
 export function PublicPortalView({
@@ -39,6 +42,7 @@ export function PublicPortalView({
   user,
   projects,
   dashboardData,
+  distribution,
 }: PublicPortalViewProps) {
   const activeProject = dashboardData?.project;
   const activeTheme = normalizeThemeId(activeProject?.theme);
@@ -224,6 +228,8 @@ export function PublicPortalView({
             No public projects published yet for <strong>@{user.githubUsername}</strong>.
           </div>
         )}
+
+        {activeProject && <DistributionSection slug={activeProject.slug} distribution={distribution} />}
       </main>
 
       {/* White-Label Aware Footer */}
