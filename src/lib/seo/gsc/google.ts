@@ -24,6 +24,22 @@ export type GscRankRow = {
   position: number;
 };
 
+export type GscDailyPoint = {
+  date: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+};
+
+export type GscPageRow = {
+  page: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+};
+
 export type GscRankReport = { startDate: string; endDate: string; rows: GscRankRow[]; truncated: boolean };
 
 export type GscPendingState = { projectId: string; userId: string; expiresAt: number };
@@ -97,13 +113,20 @@ export async function refreshGoogleAccessToken(refreshToken: string, fetchImpl: 
   return body.access_token;
 }
 
-/** Site URLs the token can read. Unverified entries are dropped. */
-export async function querySearchAnalytics(
+type RawSearchAnalyticsRow = {
+  key: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+};
+
+async function runSearchAnalyticsDimensionQuery(
   accessToken: string,
   siteUrl: string,
-  input: { startDate: string; endDate: string },
+  input: { startDate: string; endDate: string; dimension: "query" | "date" | "page"; rowLimit: number },
   fetchImpl: FetchLike = fetch
-): Promise<GscRankReport> {
+): Promise<{ rows: RawSearchAnalyticsRow[]; truncated: boolean }> {
   const url = `${SEARCH_ANALYTICS_ENDPOINT}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
   const res = await fetchImpl(url, {
     method: "POST",
@@ -111,28 +134,84 @@ export async function querySearchAnalytics(
     body: JSON.stringify({
       startDate: input.startDate,
       endDate: input.endDate,
-      dimensions: ["query"],
-      rowLimit: 25_000,
+      dimensions: [input.dimension],
+      rowLimit: input.rowLimit,
     }),
     signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Search Console analytics request failed: ${res.status}`);
   const body = (await res.json()) as { rows?: unknown };
   const rawRows = Array.isArray(body.rows) ? body.rows : [];
-  const rows: GscRankRow[] = [];
+  const rows: RawSearchAnalyticsRow[] = [];
   for (const raw of rawRows) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as { keys?: unknown; clicks?: unknown; impressions?: unknown; ctr?: unknown; position?: unknown };
     if (!Array.isArray(row.keys) || row.keys.length < 1 || typeof row.keys[0] !== "string") continue;
     rows.push({
-      query: row.keys[0],
+      key: row.keys[0],
       clicks: finiteMetric(row.clicks),
       impressions: finiteMetric(row.impressions),
       ctr: finiteMetric(row.ctr),
       position: finiteMetric(row.position),
     });
   }
-  return { ...input, rows, truncated: rawRows.length >= 25_000 };
+  return { rows, truncated: rawRows.length >= input.rowLimit };
+}
+
+/** Site URLs the token can read. Unverified entries are dropped. */
+export async function querySearchAnalytics(
+  accessToken: string,
+  siteUrl: string,
+  input: { startDate: string; endDate: string },
+  fetchImpl: FetchLike = fetch
+): Promise<GscRankReport> {
+  const res = await runSearchAnalyticsDimensionQuery(
+    accessToken,
+    siteUrl,
+    { ...input, dimension: "query", rowLimit: 25_000 },
+    fetchImpl
+  );
+  return {
+    ...input,
+    rows: res.rows.map(({ key, ...metrics }) => ({ query: key, ...metrics })),
+    truncated: res.truncated,
+  };
+}
+
+/** Daily Search Console clicks, impressions, CTR, and average position for time-series charting. */
+export async function querySearchAnalyticsDaily(
+  accessToken: string,
+  siteUrl: string,
+  input: { startDate: string; endDate: string },
+  fetchImpl: FetchLike = fetch
+): Promise<GscDailyPoint[]> {
+  const res = await runSearchAnalyticsDimensionQuery(
+    accessToken,
+    siteUrl,
+    { ...input, dimension: "date", rowLimit: 500 },
+    fetchImpl
+  );
+  return res.rows
+    .map(({ key, ...metrics }) => ({ date: key, ...metrics }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Top Search Console landing pages sorted by impressions. */
+export async function querySearchAnalyticsPages(
+  accessToken: string,
+  siteUrl: string,
+  input: { startDate: string; endDate: string },
+  fetchImpl: FetchLike = fetch
+): Promise<GscPageRow[]> {
+  const res = await runSearchAnalyticsDimensionQuery(
+    accessToken,
+    siteUrl,
+    { ...input, dimension: "page", rowLimit: 50 },
+    fetchImpl
+  );
+  return res.rows
+    .map(({ key, ...metrics }) => ({ page: key, ...metrics }))
+    .sort((a, b) => b.impressions - a.impressions);
 }
 
 function finiteMetric(value: unknown): number {

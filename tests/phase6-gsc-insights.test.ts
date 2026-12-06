@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { createClient } from "@libsql/client";
 import { initDb } from "../src/db/setup";
 import { parseSearchConsoleBacklinksCsv } from "../src/lib/seo/gsc/backlinks";
-import { querySearchAnalytics, type FetchLike } from "../src/lib/seo/gsc/google";
+import {
+  querySearchAnalytics,
+  querySearchAnalyticsDaily,
+  querySearchAnalyticsPages,
+  type FetchLike,
+} from "../src/lib/seo/gsc/google";
 import { loadBacklinkSnapshot, saveBacklinkSnapshot } from "../src/lib/seo/gsc/store";
 
 function jsonResponse(body: unknown): Response {
@@ -24,6 +29,25 @@ test("Search Analytics query returns aggregated query metrics and truncation met
   assert.equal(report.rows[0].query, "pricing");
   assert.equal(report.rows[0].position, 2.5);
   assert.equal(report.truncated, false);
+
+  const chartFake: FetchLike = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { dimensions: string[] };
+    if (body.dimensions[0] === "date") {
+      return jsonResponse({
+        rows: [
+          { keys: ["2026-03-03"], clicks: 5, impressions: 120, ctr: 0.04, position: 6.2 },
+          { keys: ["2026-03-01"], clicks: 2, impressions: 40, ctr: 0.05, position: 8.4 },
+        ],
+      });
+    }
+    return jsonResponse({
+      rows: [{ keys: ["https://example.com/docs"], clicks: 7, impressions: 160, ctr: 0.043, position: 7.0 }],
+    });
+  };
+  const daily = await querySearchAnalyticsDaily("token", "https://example.com/", { startDate: "2026-03-01", endDate: "2026-03-10" }, chartFake);
+  assert.deepEqual(daily.map((d) => d.date), ["2026-03-01", "2026-03-03"]);
+  const pages = await querySearchAnalyticsPages("token", "https://example.com/", { startDate: "2026-03-01", endDate: "2026-03-10" }, chartFake);
+  assert.equal(pages[0].page, "https://example.com/docs");
 });
 
 test("backlink CSV handles quoted fields, dedupes links, and rejects unsafe protocols", () => {
