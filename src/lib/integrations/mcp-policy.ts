@@ -1,4 +1,4 @@
-export const DEVPULSE_MCP_TOOLS = ["list_crashes", "list_traces", "check_uptime", "get_feedback", "get_analytics"] as const;
+export const DEVPULSE_MCP_TOOLS = ["list_crashes", "list_traces", "check_uptime", "get_feedback", "get_analytics", "get_anomalies"] as const;
 export type DevPulseMcpTool = (typeof DEVPULSE_MCP_TOOLS)[number];
 
 export function parseMcpToolAllowlist(raw: string | null): string[] | null {

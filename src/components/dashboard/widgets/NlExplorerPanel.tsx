@@ -10,6 +10,13 @@ interface ExploreResponse {
   sql?: string;
   columns?: string[];
   rows?: Array<Record<string, unknown>>;
+  anomalyReport?: {
+    currentDate: string;
+    baselineDays: number;
+    anomalies: Array<{ key: string; kind: string; label: string; direction: string; currentValue: number; baselineMean: number; zScore: number; severity: string }>;
+    sources: Record<string, boolean>;
+    caveats: string[];
+  };
   error?: string;
 }
 
@@ -17,6 +24,7 @@ const PRESET_PROMPTS = [
   "Show top crash routes and unresolved error hits",
   "Summarize MCP AI agent calls and token cost",
   "Show daily package registry download velocity",
+  "Show cross-signal anomalies from the 28-day baseline",
   "List daily web active users by country",
 ];
 
@@ -30,11 +38,13 @@ export function NlExplorerPanel({
   const [prompt, setPrompt] = useState(PRESET_PROMPTS[0]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ExploreResponse | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
 
   const runExplore = async (targetPrompt?: string) => {
     const q = (targetPrompt ?? prompt).trim();
     if (!q) return;
     setLoading(true);
+    setRequestError(null);
     try {
       const res = await fetch("/api/v1/explore", {
         method: "POST",
@@ -43,6 +53,8 @@ export function NlExplorerPanel({
       });
       const json = (await res.json()) as ExploreResponse;
       setResult(json);
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Could not run analytics query.");
     } finally {
       setLoading(false);
     }
@@ -105,14 +117,19 @@ export function NlExplorerPanel({
         </button>
       </form>
 
-      {result?.error && (
+      {(requestError || result?.error) && (
         <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-          {result.error}
+          {requestError || result?.error}
         </div>
       )}
 
       {result && !result.error && (
         <div className="space-y-3">
+          {result.anomalyReport && <div className="rounded-xl border border-amber-500/20 bg-zinc-950/70 p-3 space-y-3">
+            <div><h3 className="text-xs font-semibold text-amber-200">Cross-signal anomaly indicators</h3><p className="mt-1 text-[10px] text-zinc-500">Completed UTC day {result.anomalyReport.currentDate} · preceding {result.anomalyReport.baselineDays} completed days · indicators, not forecasts.</p></div>
+            {result.anomalyReport.anomalies.length ? <div className="space-y-2">{result.anomalyReport.anomalies.map((item) => <div key={item.key} className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 px-3 py-2"><div><div className="text-xs font-medium text-zinc-100">{item.label}</div><div className="text-[10px] text-zinc-500">{item.kind} · {item.severity} · {item.direction}</div></div><div className="text-right text-xs text-zinc-200">{item.currentValue.toLocaleString()}<div className="text-[10px] text-zinc-500">baseline {item.baselineMean.toLocaleString()} · {item.zScore.toFixed(1)}σ</div></div></div>)}</div> : <p className="text-xs text-zinc-400">No indicators crossed the threshold.</p>}
+            <p className="text-[10px] text-zinc-500">Available: {Object.entries(result.anomalyReport.sources).filter(([, available]) => available).map(([source]) => source).join(", ") || "no sources"}. {result.anomalyReport.caveats.slice(1).join(" ")}</p>
+          </div>}
           {result.sql && (
             <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1">
               <div className="flex items-center justify-between text-[11px] text-zinc-400">

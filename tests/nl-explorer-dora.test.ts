@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compileNlToSafeSql, validateReadOnlySelectSql } from "../src/lib/analytics/nl-explorer";
+import { compileNlToSafeSql, validateReadOnlySelectSql, isAnomalyNlPrompt, extractAnomalyBaselineDays } from "../src/lib/analytics/nl-explorer";
 import { computeDoraScorecard } from "../src/lib/analytics/dora";
 
 test("compileNlToSafeSql generates project-scoped SELECT queries and AST guardrail blocks injection", () => {
@@ -34,6 +34,16 @@ test("compileNlToSafeSql generates project-scoped SELECT queries and AST guardra
     }).valid,
     false
   );
+});
+
+test("natural-language intent recognizes anomaly questions and safely bounds explicit baselines", () => {
+  assert.equal(isAnomalyNlPrompt("What anomalies affected traffic and errors?"), true);
+  assert.equal(isAnomalyNlPrompt("Show a cross-signal spike"), true);
+  assert.equal(isAnomalyNlPrompt("Show pageviews by country"), false);
+  assert.equal(extractAnomalyBaselineDays("show anomalies with a 45 day baseline"), 45);
+  assert.equal(extractAnomalyBaselineDays("anomalies over the last 60 days"), 60);
+  assert.equal(extractAnomalyBaselineDays("outliers over 100 days lookback"), 28);
+  assert.equal(extractAnomalyBaselineDays("anomaly for 7-day baseline"), 28);
 });
 
 test("computeDoraScorecard scores Elite vs Medium deployments accurately", () => {

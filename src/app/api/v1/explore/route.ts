@@ -11,8 +11,11 @@ import {
   DEFAULT_EXPLORE_MAX_LIMIT,
   DEFAULT_EXPLORE_TIMEOUT_MS,
   validateReadOnlySelectSql,
+  isAnomalyNlPrompt,
+  extractAnomalyBaselineDays,
 } from "@/lib/analytics/nl-explorer";
-import { executeReadOnlyTenantSql } from "@/lib/db/tenant-router";
+import { executeReadOnlyTenantSql, getDbForOrganization } from "@/lib/db/tenant-router";
+import { loadProjectAnomalies } from "@/lib/intelligence/anomalies";
 import { ExploreRequestSchema } from "@/lib/openapi/schemas";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +54,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const anomalyPrompt = isAnomalyNlPrompt(prompt);
+  const anomalyBaselineDays = extractAnomalyBaselineDays(prompt);
   const compiled = compileNlToSafeSql(prompt, projectId);
   const targetSql = compiled.sql;
   const check = validateReadOnlySelectSql(targetSql, {
@@ -61,7 +66,7 @@ export async function POST(req: NextRequest) {
     maxLimit: DEFAULT_EXPLORE_MAX_LIMIT,
   });
 
-  if (!check.valid || !paramCheck.valid) {
+  if (!anomalyPrompt && (!check.valid || !paramCheck.valid)) {
     return NextResponse.json(
       {
         error: check.reason || paramCheck.reason || "Query rejected by AST SQL guardrail",
@@ -72,6 +77,22 @@ export async function POST(req: NextRequest) {
   }
 
   if (parsed.data.isDemo || projectId === "demo") {
+    if (anomalyPrompt) {
+      return NextResponse.json({
+        source: "demo_snapshot",
+        intentLabel: "Cross-signal anomaly watch",
+        description: `Demo anomaly indicators compared with ${anomalyBaselineDays} completed UTC baseline days. Indicators, not forecasts.`,
+        anomalyReport: {
+          projectId: "demo",
+          baselineDays: anomalyBaselineDays,
+          currentDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+          generatedAt: new Date().toISOString(),
+          anomalies: [],
+          sources: { errors: false, traffic: false, downloads: false, revenue: false },
+          caveats: ["Demo preview; no live project signals were queried.", "Indicators are not forecasts."],
+        },
+      });
+    }
     const demoRows = prompt.toLowerCase().includes("mcp")
       ? [
           { tool_name: "analyze_crash_stack", outcome: "success", total_calls: 1842, avg_duration_ms: 42.1 },
@@ -103,7 +124,35 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const access = await resolveProjectAccess(projectId, user);
-  if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!access?.canRead) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  if (anomalyPrompt) {
+    try {
+      const tenant = await getDbForOrganization(access.project.organizationId);
+      if (!tenant.rawClient) return NextResponse.json({ error: "Project database is unavailable" }, { status: 503 });
+      const anomalyReport = await loadProjectAnomalies(tenant.rawClient, projectId, anomalyBaselineDays);
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId: access.project.organizationId,
+        workspaceId: access.project.workspaceId,
+        projectId,
+        action: "nl_explorer.anomaly_query",
+        resourceType: "analytics_query",
+        resourceId: "cross_signal_anomalies",
+        headers: req.headers,
+        metadata: { promptLength: prompt.length, anomalyCount: anomalyReport.anomalies.length, baselineDays: anomalyBaselineDays },
+      });
+      return NextResponse.json({
+        source: "live_intelligence",
+        intentLabel: "Cross-signal anomaly watch",
+        description: `Compares the latest completed UTC day across errors, traffic, downloads, and currency-separated revenue with a ${anomalyBaselineDays}-day baseline. Indicators, not forecasts.`,
+        anomalyReport,
+      });
+    } catch {
+      return NextResponse.json({ error: "Cross-signal anomaly analysis is temporarily unavailable." }, { status: 503 });
+    }
+  }
 
   try {
     const res = await executeReadOnlyTenantSql({

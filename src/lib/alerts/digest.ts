@@ -12,6 +12,8 @@ import { decryptSecret } from "@/lib/security/crypto";
 import { computeP95Latency, computeUptimeBasisPoints } from "@/lib/monitors/checker";
 import { buildWeeklyDigestEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
 import { fetchRevenueStats } from "@/lib/integrations/revenue";
+import { getDbForOrganization } from "@/lib/db/tenant-router";
+import { loadProjectAnomalies, DEFAULT_ANOMALY_BASELINE_DAYS } from "@/lib/intelligence/anomalies";
 
 export async function compileProjectDigest(projectId: string) {
   const [project] = await db
@@ -74,6 +76,16 @@ export async function compileProjectDigest(projectId: string) {
       ? computeUptimeBasisPoints(checks.map((c) => c.status))
       : monitors[0]?.uptimeBasisPoints ?? 10000;
 
+  let anomalyReport = null;
+  try {
+    const tenant = await getDbForOrganization(project.organizationId);
+    if (tenant.rawClient) {
+      anomalyReport = await loadProjectAnomalies(tenant.rawClient, projectId, DEFAULT_ANOMALY_BASELINE_DAYS);
+    }
+  } catch {
+    // Digest delivery should remain available if an optional anomaly source is unavailable.
+  }
+
   return {
     project,
     maintainerUsername: owner?.githubUsername || "maintainer",
@@ -84,6 +96,10 @@ export async function compileProjectDigest(projectId: string) {
     unresolvedIssues: unresolved.length,
     uptimePercent: (uptimeBp / 100).toFixed(2),
     p95LatencyMs,
+    anomalies: anomalyReport?.anomalies ?? [],
+    anomalySources: anomalyReport?.sources ?? null,
+    anomalyCurrentDate: anomalyReport?.currentDate ?? null,
+    anomalyBaselineDays: anomalyReport?.baselineDays ?? DEFAULT_ANOMALY_BASELINE_DAYS,
   };
 }
 
@@ -101,7 +117,7 @@ export async function sendProjectDigest(projectId: string, overrideEmail?: strin
   const apiKey = await decryptSecret(compiled.project.emailApiKeyEncrypted);
   const res = await sendTransactionalEmail({
     to: toEmail,
-    subject: `[DevPulse Weekly Digest] ${compiled.project.name} — ${compiled.uptimePercent}% uptime, ${compiled.unresolvedIssues} open issues`,
+    subject: `[DevPulse Weekly Digest] ${compiled.project.name} — ${compiled.uptimePercent}% uptime, ${compiled.unresolvedIssues} open issues${compiled.anomalies.length ? `, ${compiled.anomalies.length} anomaly signals` : ""}`,
     html: buildWeeklyDigestEmailHtml({
       projectName: compiled.project.name,
       maintainerUsername: compiled.maintainerUsername,
@@ -111,6 +127,10 @@ export async function sendProjectDigest(projectId: string, overrideEmail?: strin
       unresolvedIssues: compiled.unresolvedIssues,
       uptimePercent: compiled.uptimePercent,
       p95LatencyMs: compiled.p95LatencyMs,
+      anomalies: compiled.anomalies,
+      anomalySources: compiled.anomalySources,
+      anomalyCurrentDate: compiled.anomalyCurrentDate,
+      anomalyBaselineDays: compiled.anomalyBaselineDays,
     }),
     provider: compiled.project.emailProvider,
     apiKey,

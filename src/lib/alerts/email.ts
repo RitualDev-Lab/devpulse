@@ -221,6 +221,10 @@ export function buildRbacInviteEmailHtml(input: {
   </div>`;
 }
 
+function escapeDigestHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[char] ?? char);
+}
+
 export function buildWeeklyDigestEmailHtml(digest: {
   projectName: string;
   maintainerUsername: string;
@@ -230,6 +234,10 @@ export function buildWeeklyDigestEmailHtml(digest: {
   unresolvedIssues: number;
   uptimePercent: string;
   p95LatencyMs: number;
+  anomalies?: Array<{ label: string; direction: "increase" | "decrease"; currentValue: number; baselineMean: number; severity: "warning" | "critical" }>;
+  anomalySources?: Record<string, boolean> | null;
+  anomalyCurrentDate?: string | null;
+  anomalyBaselineDays?: number;
   dashboardUrl?: string;
 }): string {
   const dashUrl = digest.dashboardUrl || `${PUBLIC_APP_URL}`;
@@ -272,6 +280,12 @@ export function buildWeeklyDigestEmailHtml(digest: {
         </td>
       </tr>
     </table>
+    ${digest.anomalies?.length ? `<div style="background:#18181b;border:1px solid #3f3f46;border-radius:10px;padding:16px;margin:0 0 20px;">
+      <h3 style="font-size:14px;color:#fff;margin:0 0 4px;">Cross-signal anomaly watch</h3>
+      <p style="font-size:11px;color:#a1a1aa;margin:0 0 10px;">${digest.anomalyCurrentDate ? `Completed UTC day ${digest.anomalyCurrentDate}` : "Latest completed UTC day"}; preceding ${digest.anomalyBaselineDays || 28} completed days are the baseline. Indicators, not forecasts.</p>
+      <ul style="padding-left:18px;margin:0;color:#e4e4e7;font-size:12px;line-height:1.6;">${digest.anomalies.slice(0, 8).map((signal) => `<li><strong style="color:${signal.severity === "critical" ? "#f87171" : "#fbbf24"};">${signal.severity.toUpperCase()}</strong> ${escapeDigestHtml(signal.label)}: ${signal.direction} to ${signal.currentValue.toLocaleString()} (baseline ${signal.baselineMean.toLocaleString()})</li>`).join("")}</ul>
+      ${digest.anomalySources ? `<p style="font-size:10px;color:#71717a;margin:8px 0 0;">Available sources: ${Object.entries(digest.anomalySources).filter(([, available]) => available).map(([source]) => escapeDigestHtml(source)).join(", ") || "none"}.</p>` : ""}
+    </div>` : `<p style="font-size:12px;color:#a1a1aa;margin:0 0 20px;">${digest.anomalySources ? `No cross-signal anomaly exceeded its threshold in the latest completed day${digest.anomalyCurrentDate ? ` (${digest.anomalyCurrentDate})` : ""}. ${digest.anomalyBaselineDays || 28}-day baseline; indicators, not forecasts. Available sources: ${Object.entries(digest.anomalySources).filter(([, available]) => available).map(([source]) => escapeDigestHtml(source)).join(", ") || "none"}.` : "Cross-signal anomaly analysis is unavailable; no findings were generated."}</p>`}
     <a href="${dashUrl}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#6366f1;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;">
       Open DevPulse Dashboard
     </a>

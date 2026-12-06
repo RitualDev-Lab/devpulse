@@ -30,6 +30,18 @@ export interface ValidateSqlResult {
 export const DEFAULT_EXPLORE_MAX_LIMIT = 50;
 export const DEFAULT_EXPLORE_TIMEOUT_MS = 2500;
 
+/** Detect cross-signal anomaly questions that need the shared time-series service, not SQL. */
+export function isAnomalyNlPrompt(prompt: string): boolean {
+  return /\b(anomal(?:y|ies)|anomalous|outlier|spike|surge|abnormal(?:ity|ities)?|unusual|unexpected|cross[\s-]?signal)\b/i.test(prompt);
+}
+
+/** Only treat an explicitly requested 14–90-day baseline/lookback as an override. */
+export function extractAnomalyBaselineDays(prompt: string, defaultDays = 28): number {
+  const match = prompt.match(/\b(?:baseline|lookback)(?:\s+of|\s+for)?\s+(\d{1,3})\s*(?:-\s*)?days?\b|\b(\d{1,3})\s*(?:-\s*)?days?\s+(?:baseline|lookback)\b|\b(?:last|past|previous|preceding)\s+(\d{1,3})\s+days?\b/i);
+  const requested = Number(match?.[1] ?? match?.[2] ?? match?.[3]);
+  return Number.isInteger(requested) && requested >= 14 && requested <= 90 ? requested : defaultDays;
+}
+
 const ALLOWED_TELEMETRY_TABLES = new Set([
   "error_events",
   "mcp_tool_calls",

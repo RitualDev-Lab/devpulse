@@ -584,9 +584,9 @@ export const ENDPOINT_OPERATION_OVERRIDES: Readonly<
   },
   "/api/v1/explore": {
     POST: {
-      summary: "Compile natural-language prompt to AST-validated, tenant-scoped read-only SQL",
+      summary: "Run natural-language analytics or cross-signal anomaly analysis",
       description:
-        "Rejects raw custom SQL and rejects write-only ingestion API keys (HTTP 403). Requires authenticated workspace session (or demo mode).",
+        "Runs either a cross-signal anomaly report (errors, traffic, downloads, currency-separated revenue) or compiles a prompt to AST-validated tenant-scoped read-only SQL. Anomaly prompts may specify a 14–90-day baseline; omitted/invalid requested values use the 28-day default. Rejects raw custom SQL and write-only ingestion keys. Requires authenticated workspace session (or demo mode).",
       tags: ["Analytics & Explorer"],
       security: [{ SessionCookie: [] }],
       requestBodySchema: ExploreRequestSchema,

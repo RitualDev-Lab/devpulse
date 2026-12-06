@@ -62,6 +62,17 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "get_anomalies",
+    description: "Fetch project-scoped cross-signal anomaly indicators across errors, traffic, package downloads, and currency-separated revenue.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "Optional project ID override; requires a project-scoped read API key" },
+        baselineDays: { type: "number", description: "Completed-day baseline from 14 to 90 days (default 28)" },
+      },
+    },
+  },
 ];
 
 async function runTool(name, args = {}) {
@@ -95,6 +106,14 @@ async function runTool(name, args = {}) {
     if (!API_KEY) return { error: "DEVPULSE_API_KEY env var is required for get_analytics." };
     const qs = new URLSearchParams({ days: String(Math.min(90, Math.max(1, Number(args.days || 30)))), funnel: String(args.funnel || "") });
     const res = await fetch(`${HOST}/api/v1/analytics?${qs}`, { headers: { Authorization: `Bearer ${API_KEY}` } });
+    return await res.json();
+  }
+  if (name === "get_anomalies") {
+    if (!API_KEY) return { error: "DEVPULSE_API_KEY env var is required for get_anomalies." };
+    const baselineDays = Math.min(90, Math.max(14, Math.floor(Number(args.baselineDays || 28))));
+    const qs = new URLSearchParams({ baselineDays: String(baselineDays) });
+    if (args.projectId) qs.set("projectId", String(args.projectId));
+    const res = await fetch(`${HOST}/api/v1/projects/intelligence/anomalies?${qs}`, { headers: { Authorization: `Bearer ${API_KEY}` } });
     return await res.json();
   }
   throw new Error(`Unknown tool: ${name}`);

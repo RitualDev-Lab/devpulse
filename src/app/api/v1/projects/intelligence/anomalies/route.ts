@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { client } from "@/db";
+import { getDbForOrganization } from "@/lib/db/tenant-router";
 import { getCurrentUser } from "@/lib/auth";
 import { apiError } from "@/lib/security/api-error";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
     const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
     const requestedProjectId = req.nextUrl.searchParams.get("projectId")?.trim() ?? "";
     let projectId = requestedProjectId;
+    let organizationId: string | null = null;
 
     if (bearer) {
       const verified = await verifyScopedTelemetryApiKey(bearer, "read");
@@ -28,12 +29,14 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "API key is scoped to a different project" }, { status: 403 });
       }
       projectId = verified.project.id;
+      organizationId = verified.project.organizationId;
     } else {
       if (!projectId) return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
       const user = await getCurrentUser();
       if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       const access = await resolveProjectAccess(projectId, user);
       if (!access?.canRead) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      organizationId = access.project.organizationId;
     }
 
     const baselineDays = Number(req.nextUrl.searchParams.get("baselineDays") || DEFAULT_ANOMALY_BASELINE_DAYS);
@@ -49,7 +52,9 @@ export async function GET(req: NextRequest) {
     });
     if (!limit.allowed) return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
 
-    const report = await loadProjectAnomalies(client, projectId, baselineDays);
+    const tenant = await getDbForOrganization(organizationId);
+    if (!tenant.rawClient) return NextResponse.json({ error: "Project database is unavailable" }, { status: 503 });
+    const report = await loadProjectAnomalies(tenant.rawClient, projectId, baselineDays);
     return NextResponse.json(report);
   } catch (error) {
     return apiError(error, "Could not calculate project anomalies", 500);

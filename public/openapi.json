@@ -4822,8 +4822,8 @@
     "/api/v1/explore": {
       "post": {
         "operationId": "post_v1_explore",
-        "summary": "Compile natural-language prompt to AST-validated, tenant-scoped read-only SQL",
-        "description": "Rejects raw custom SQL and rejects write-only ingestion API keys (HTTP 403). Requires authenticated workspace session (or demo mode).",
+        "summary": "Run natural-language analytics or cross-signal anomaly analysis",
+        "description": "Runs either a cross-signal anomaly report (errors, traffic, downloads, currency-separated revenue) or compiles a prompt to AST-validated tenant-scoped read-only SQL. Anomaly prompts may specify a 14–90-day baseline; omitted/invalid requested values use the 28-day default. Rejects raw custom SQL and write-only ingestion keys. Requires authenticated workspace session (or demo mode).",
         "tags": [
           "Analytics & Explorer"
         ],

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildFunnelResults, parseFunnelSteps } from "../src/lib/analytics/engagement";
 import { summarizeRevenueAtRisk } from "../src/lib/revenue/revenue-risk";
-import { parseMcpToolAllowlist } from "../src/lib/integrations/mcp-policy";
+import { DEVPULSE_MCP_TOOLS, parseMcpToolAllowlist } from "../src/lib/integrations/mcp-policy";
 
 const now = new Date("2025-05-20T12:00:00.000Z");
 
@@ -58,6 +58,7 @@ test("risk output reports when it was computed from a truncated recent sample", 
 });
 
 test("MCP allowlists default open only when no policy exists, invalid policies fail closed", () => {
+  assert.ok(DEVPULSE_MCP_TOOLS.includes("get_anomalies"));
   assert.equal(parseMcpToolAllowlist(null), null);
   assert.deepEqual(parseMcpToolAllowlist("[\"list_crashes\",\"bad\",\"list_crashes\"]"), ["list_crashes"]);
   assert.deepEqual(parseMcpToolAllowlist("not-json"), []);

@@ -1,4 +1,5 @@
 import type { Client } from "@libsql/client";
+import { minorToMajor } from "@/lib/revenue/transaction-rules";
 
 export const DEFAULT_ANOMALY_BASELINE_DAYS = 28;
 export const MIN_ANOMALY_BASELINE_DAYS = 14;
@@ -187,7 +188,7 @@ export async function loadProjectAnomalies(
   for (const currency of currencies) {
     const rows = revenue.rows
       .filter((row) => String(row.currency) === currency)
-      .map((row) => ({ date: String(row.day), value: Number(row.value ?? 0) / 100 }));
+      .map((row) => ({ date: String(row.day), value: minorToMajor(Number(row.value ?? 0), currency) }));
     const signal = makeSignal({
       key: `revenue:${currency}`,
       kind: "revenue",
