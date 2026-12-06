@@ -27,6 +27,7 @@ import { RevenueStatsCard } from "../widgets/RevenueStatsCard";
 import { BillingModal } from "../BillingModal";
 import { BillingQuotaMeters } from "../widgets/BillingQuotaMeters";
 import { UnifiedBreakdownPanel } from "../UnifiedBreakdownPanel";
+import { ReleaseCard } from "../ReleaseCard";
 import { useToast } from "../ToastContext";
 
 const PAYMENT_PROVIDERS = [
@@ -189,6 +190,7 @@ export function RevenueFullView({ workspace }: { workspace: LoadedWorkspaceReady
         {/* Built-in Stripe / Dodo / GitHub Sponsors Overview */}
         <RevenueStatsCard stats={initialData.revenueStats || null} projectId={project.id} />
         <UnifiedBreakdownPanel projectId={project.id} view="revenue" isDemo={isDemo} />
+        <ReleaseCard projectId={project.id} isDemo={isDemo} />
 
         {/* Add ANY Payment Provider Form */}
         <form
