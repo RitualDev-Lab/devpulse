@@ -39,6 +39,7 @@ export interface ProjectAccessResult {
   canWrite: boolean; // owner | admin | developer
   canManageSecurity: boolean; // owner | admin
   canManageBilling: boolean; // owner | billing
+  canReplayPayments: boolean; // owner | admin | billing, with secret access under FGA
   permissions: readonly FieldPermission[];
 }
 
@@ -75,6 +76,7 @@ export async function resolveProjectAccess(
       canWrite: true,
       canManageSecurity: true,
       canManageBilling: true,
+      canReplayPayments: true,
       permissions: resolveAbacFieldPermissions({ role: "owner", canReadSecrets: true }),
     };
   }
@@ -97,6 +99,7 @@ export async function resolveProjectAccess(
       canWrite: true,
       canManageSecurity: true,
       canManageBilling: true,
+      canReplayPayments: true,
       permissions: resolveAbacFieldPermissions({ role: "owner", canReadSecrets: true }),
     };
   }
@@ -148,6 +151,7 @@ export async function resolveProjectAccess(
   let canRead = true;
   let canWrite = roleAllowsWrite(role);
   let canManageSecurity = roleAllowsSecurityAdmin(role);
+  let secretsAllowed = true;
 
   if (fgaCfg.enabled && proj.organizationId) {
     const projectObj = `project:${proj.id}`;
@@ -161,6 +165,7 @@ export async function resolveProjectAccess(
     if (!canRead) return null;
     canWrite = fgaWrite;
     canManageSecurity = canManageSecurity && fgaSecrets;
+    secretsAllowed = fgaSecrets;
   }
 
   return {
@@ -170,6 +175,7 @@ export async function resolveProjectAccess(
     canWrite,
     canManageSecurity,
     canManageBilling: roleAllowsBilling(role),
+    canReplayPayments: canManageSecurity || (roleAllowsBilling(role) && secretsAllowed),
     permissions: resolveAbacFieldPermissions({
       role,
       canReadSecrets: canManageSecurity,

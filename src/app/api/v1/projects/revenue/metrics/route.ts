@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
-import { db } from "@/db";
+import { client, db } from "@/db";
 import { billingEvents } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { apiError } from "@/lib/security/api-error";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { computeSubscriptionMetrics } from "@/lib/revenue/subscription-metrics";
+import { loadAttributionReport } from "@/lib/revenue/attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -44,16 +45,18 @@ export async function GET(req: NextRequest) {
     const windowDays = Math.floor(daysRaw);
 
     let rows: Awaited<ReturnType<typeof loadLedger>> = [];
+    let attribution: Awaited<ReturnType<typeof loadAttributionReport>> = [];
     try {
       rows = await loadLedger(projectId);
+      attribution = await loadAttributionReport(client, projectId, windowDays);
     } catch (error) {
-      // Column not added yet (no webhook has run since deploy): report no data instead of failing.
+      // Column or table not added yet (no webhook or identify call since deploy): report no data instead of failing.
       if (!/no such (column|table)/i.test(String((error as Error)?.message || ""))) throw error;
     }
     const sampleLimited = rows.length > MAX_LEDGER_ROWS;
     const currencies = computeSubscriptionMetrics(rows.slice(0, MAX_LEDGER_ROWS), { windowDays });
 
-    return NextResponse.json({ projectId, windowDays, sampleLimited, currencies });
+    return NextResponse.json({ projectId, windowDays, sampleLimited, currencies, attribution });
   } catch (error) {
     return apiError(error, "Internal error", 500);
   }

@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     const days = Math.floor(daysRaw);
 
     const access = await resolveProjectAccess(projectId, user);
-    if (!access || !access.canManageSecurity) {
+    if (!access || !access.canReplayPayments) {
       await recordAuditEvent({
         userId: user.id,
         actorUsername: user.githubUsername,
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
         metadata: { role: access?.role || "none" },
       });
       return NextResponse.json(
-        { error: "Forbidden: Only Workspace Owners can replay payment events." },
+        { error: "Forbidden: Only workspace owners, admins, or billing members can replay payment events." },
         { status: 403 }
       );
     }

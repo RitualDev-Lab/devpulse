@@ -31,6 +31,18 @@ export interface DevPulseConfig {
   offlineStorageKey?: string;
 }
 
+function readAttributionCookie(): Record<string, string> | null {
+  if (typeof document === "undefined" || !document.cookie) return null;
+  const match = document.cookie.match(/(?:^|;\s*)dp_attr=([^;]*)/);
+  if (!match) return null;
+  try {
+    const parsed: unknown = JSON.parse(decodeURIComponent(match[1]));
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : null;
+  } catch {
+    return null;
+  }
+}
+
 const SENSITIVE_KEY_RE = /^(password|passwd|secret|token|authorization|auth|cookie|set-cookie|api_key|apikey|access_token|refresh_token|ssn|credit_card|card_number)$/i;
 const MAX_PAYLOAD_BYTES = 49_152; // 48 KiB ingest limit per request
 const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
@@ -288,6 +300,21 @@ export class DevPulseClient {
   public setUser(userId: string | null): void {
     const trimmed = typeof userId === "string" ? userId.trim().slice(0, 200) : "";
     this.userId = trimmed || null;
+  }
+
+  /**
+   * Links a signed-in end user to first-touch acquisition. Sends the user ID (hashed
+   * server-side, never stored raw) and the `dp_attr` cookie written by the tracker when
+   * present. Also sets the user for crash events.
+   */
+  public async identify(userId: string): Promise<boolean> {
+    this.setUser(userId);
+    if (!this.userId) return false;
+    return this.sendOrQueue(`${this.config.endpoint}/api/v1/identify`, {
+      project: this.config.apiKey,
+      userId: this.userId,
+      attribution: readAttributionCookie(),
+    });
   }
 
   public async captureException(
@@ -802,6 +829,11 @@ export function captureException(
 ): Promise<boolean> {
   if (!activeClient) return Promise.resolve(false);
   return activeClient.captureException(error, extra);
+}
+
+export function identify(userId: string): Promise<boolean> {
+  if (!activeClient) return Promise.resolve(false);
+  return activeClient.identify(userId);
 }
 
 export function setUser(userId: string | null): void {

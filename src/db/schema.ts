@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, primaryKey, unique } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 /**
@@ -324,6 +324,7 @@ export const billingEvents = sqliteTable("billing_events", {
   paymentId: text("payment_id"),
   subscriptionId: text("subscription_id"),
   eventKind: text("event_kind"), // normalized kind: subscription_payment | refund | ...; NULL = pre-Phase 4 row
+  customerUserHash: text("customer_user_hash"), // project-scoped HMAC of the app user; joins user_acquisitions (Phase 4c)
   productId: text("product_id"),
   itemKey: text("item_key"), // 'pro' | 'team' | 'extra_domain' | 'extra_storage'
   amountCents: integer("amount_cents").default(0).notNull(),
@@ -333,6 +334,21 @@ export const billingEvents = sqliteTable("billing_events", {
   rawPayloadJson: text("raw_payload_json"),
   createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
+
+/**
+ * First-touch acquisition per end user (Phase 4c). user_hash is a project-scoped HMAC; the raw app
+ * user ID is never stored. One row per (project, user): the first recorded touch wins.
+ */
+export const userAcquisitions = sqliteTable("user_acquisitions", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  userHash: text("user_hash").notNull(),
+  source: text("source"),
+  medium: text("medium"),
+  campaign: text("campaign"),
+  referrer: text("referrer"),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+}, (table) => [unique().on(table.projectId, table.userHash)]);
 
 /**
  * Organizations -> Workspaces -> Projects Hierarchy & 5-Role RBAC

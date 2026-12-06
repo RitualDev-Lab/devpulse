@@ -33,6 +33,14 @@ export interface NormalizedPaymentWebhookEvent {
   invoiceUrl?: string | null;
   subscriptionId: string | null;
   eventKind: PaymentEventKind;
+  /** Raw app user reference from `devpulse_user_ref` metadata (Stripe). Hashed before storage. */
+  customerRef: string | null;
+}
+
+function asMetadataRef(metadata: unknown): string | null {
+  if (typeof metadata !== "object" || metadata === null) return null;
+  const raw = (metadata as Record<string, unknown>).devpulse_user_ref;
+  return typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 200) : null;
 }
 
 function asProviderId(value: unknown): string | null {
@@ -274,6 +282,12 @@ export function normalizePaymentWebhookPayload(
       "Customer"
   ).slice(0, 120);
 
+  // Stripe copies subscription metadata onto invoices under subscription_details.metadata.
+  const customerRef =
+    asMetadataRef(data.subscription_details?.metadata) ??
+    asMetadataRef(data.metadata) ??
+    asMetadataRef(attrs.metadata);
+
   const externalEventId = resolvePaymentEventId(provider, obj, options);
 
   return {
@@ -291,6 +305,7 @@ export function normalizePaymentWebhookPayload(
     ).toISOString(),
     invoiceUrl: attrs.hosted_invoice_url || attrs.receipt_url || attrs.urls?.receipt || null,
     subscriptionId,
+    customerRef,
     eventKind: classifyPaymentEventKind({
       eventType,
       status,

@@ -1,6 +1,7 @@
 import type { db as appDb } from "@/db";
 import { billingEvents } from "@/db/schema";
 import type { NormalizedPaymentWebhookEvent } from "@/lib/integrations/payment-webhooks";
+import { buildAcquisitionUserHash } from "@/lib/revenue/attribution";
 
 export type PaymentLedgerDb = typeof appDb;
 
@@ -13,9 +14,19 @@ export type PaymentLedgerResult = "inserted" | "duplicate";
  */
 export async function recordPaymentEvent(
   db: PaymentLedgerDb,
-  input: { userId: string; projectId: string; event: NormalizedPaymentWebhookEvent }
+  input: {
+    userId: string;
+    projectId: string;
+    event: NormalizedPaymentWebhookEvent;
+  }
 ): Promise<PaymentLedgerResult> {
   const { event } = input;
+  const customerUserHash = await buildAcquisitionUserHash({
+    // Without ANALYTICS_HASH_SECRET the payment is recorded but cannot link to an acquisition.
+    secret: process.env.ANALYTICS_HASH_SECRET || "",
+    projectId: input.projectId,
+    userRef: event.customerRef,
+  });
   const inserted = await db
     .insert(billingEvents)
     .values({
@@ -28,6 +39,7 @@ export async function recordPaymentEvent(
       paymentId: event.externalEventId,
       subscriptionId: event.subscriptionId,
       eventKind: event.eventKind,
+      customerUserHash,
       itemKey: event.isRecurring ? `sub_${event.interval}` : "one_time",
       amountCents: event.amountCents,
       currency: event.currency,

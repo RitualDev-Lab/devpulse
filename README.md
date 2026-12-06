@@ -86,7 +86,7 @@ Modern developers and maintainers ship across too many disconnected dashboards:
 ### 3. 🔭 Full-Stack Observability (OTLP Traces, Loki Logs, RUM & Synthetics)
 * **OpenTelemetry OTLP/HTTP Traces:** `POST /api/v1/ingest/otlp/traces` with flame-graph span waterfalls linked bi-directionally to crash events.
 * **Grafana Loki Push Compatible:** `POST /api/v1/loki/api/v1/push` with spike detection, PII scrubbing, and saved log queries.
-* **Cookie-Free Web Analytics & RUM:** `<script defer src="https://devpulse.ritualdev.in/tracker.js" data-project="YOUR_PUBLIC_WRITE_KEY"></script>` (`<2KB`, zero cookies, HMAC rotating visitor IDs) + p75 Core Web Vitals (`LCP`, `INP`, `CLS`, `TTFB`).
+* **Cookie-Free Web Analytics & RUM:** `<script defer src="https://devpulse.ritualdev.in/tracker.js" data-project="YOUR_PUBLIC_WRITE_KEY"></script>` (`<2KB`, zero cookies by default, HMAC rotating visitor IDs) + p75 Core Web Vitals (`LCP`, `INP`, `CLS`, `TTFB`).
 * **Uptime, Cron Heartbeats & SLA:** Edge HTTP monitors, P95 latency tracking, cron dead-man switches, and maintenance suppression windows.
 
 ### 4. 🤖 MCP Analytics, Feature Flags & Security Center
