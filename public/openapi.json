@@ -30,6 +30,12 @@
         "name": "sb-access-token",
         "description": "Authenticated workspace user session cookie (GitHub OAuth, Supabase Auth, SAML 2.0 SSO, or OIDC) protected by project/organization RBAC."
       },
+      "ReadProjectKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "dp_rw_<hex> | dp_adm_<hex>",
+        "description": "Project-scoped read Bearer key. Requires `read_write` or `admin` scope; ingestion-only keys are rejected."
+      },
       "AdminApiKey": {
         "type": "http",
         "scheme": "bearer",
@@ -7930,6 +7936,195 @@
         }
       }
     },
+    "/api/v1/projects/intelligence/anomalies": {
+      "get": {
+        "operationId": "get_v1_projects_intelligence_anomalies",
+        "summary": "Get cross-signal project anomaly indicators",
+        "description": "Compares yesterday's completed UTC-day error, pageview, package-download, and gross-revenue totals with a bounded 14–90-day baseline. Requires a workspace session or a project-scoped read-capable API key. Download signals are omitted when snapshot coverage is incomplete; revenue is separated by currency. Indicators are not forecasts.",
+        "tags": [
+          "Projects & Storage"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "ReadProjectKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "description": "Project ID; required for session authentication and inferred from a project-scoped Bearer key",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "baselineDays",
+            "in": "query",
+            "required": false,
+            "description": "Completed-day baseline from 14 to 90 days; defaults to 28",
+            "schema": {
+              "type": "integer",
+              "minimum": 14,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string"
+                    },
+                    "baselineDays": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "currentDate": {
+                      "type": "string"
+                    },
+                    "generatedAt": {
+                      "type": "string"
+                    },
+                    "anomalies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "errors",
+                              "traffic",
+                              "downloads",
+                              "revenue"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "direction": {
+                            "type": "string",
+                            "enum": [
+                              "increase",
+                              "decrease"
+                            ]
+                          },
+                          "currentDate": {
+                            "type": "string"
+                          },
+                          "currentValue": {
+                            "type": "number"
+                          },
+                          "baselineMean": {
+                            "type": "number"
+                          },
+                          "baselineStdDev": {
+                            "type": "number"
+                          },
+                          "zScore": {
+                            "type": "number"
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "warning",
+                              "critical"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "kind",
+                          "label",
+                          "direction",
+                          "currentDate",
+                          "currentValue",
+                          "baselineMean",
+                          "baselineStdDev",
+                          "zScore",
+                          "severity"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "errors": {
+                          "type": "boolean"
+                        },
+                        "traffic": {
+                          "type": "boolean"
+                        },
+                        "downloads": {
+                          "type": "boolean"
+                        },
+                        "revenue": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "errors",
+                        "traffic",
+                        "downloads",
+                        "revenue"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "caveats": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "projectId",
+                    "baselineDays",
+                    "currentDate",
+                    "generatedAt",
+                    "anomalies",
+                    "sources",
+                    "caveats"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited429"
+          }
+        }
+      }
+    },
     "/api/v1/projects/layout": {
       "get": {
         "operationId": "get_v1_projects_layout",
@@ -8164,9 +8359,10 @@
     "/api/v1/projects/release-timeline": {
       "get": {
         "operationId": "get_v1_projects_release_timeline",
-        "summary": "GET /api/v1/projects/release-timeline",
+        "summary": "Get release-level daily downloads and crash impact",
+        "description": "Authenticated project reader. Returns per-version registry snapshots, release-tagged daily crashes, lifetime session crash-free rate, and data caveats. Missing download days are unknown, not zero.",
         "tags": [
-          "Projects & Storage"
+          "Feature Flags & Releases"
         ],
         "security": [
           {
@@ -8177,10 +8373,33 @@
           {
             "name": "projectId",
             "in": "query",
-            "required": false,
-            "description": "Target project ID (required for tenant-scoped workspace reads)",
+            "required": true,
+            "description": "Project ID",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "description": "Recorded SDK release version",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Release window from 1 to 90 days",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
             }
           }
         ],
@@ -8215,6 +8434,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound404"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited429"
           }
         }
       }

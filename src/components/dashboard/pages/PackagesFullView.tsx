@@ -27,6 +27,7 @@ import { SnapshotSyncBar } from "../SnapshotSyncBar";
 import { QuickConnectPanel } from "../QuickConnectPanel";
 import { PackageSearchPicker } from "../PackageSearchPicker";
 import { ReleasePulseTimeline } from "../widgets/ReleasePulseTimeline";
+import { ReleaseTimelineDetails } from "../widgets/ReleaseTimelineDetails";
 import { ChartTableToggle } from "../widgets/ChartTableToggle";
 import { formatMetricNumber } from "@/lib/charts/formatters";
 import { securitySummaryKey } from "@/lib/integrations/registry-adapter";
@@ -279,6 +280,7 @@ export function PackagesFullView({ workspace }: { workspace: LoadedWorkspaceRead
 
         {/* Release Version Adoption & Registry Matrix Table */}
         <ReleasePulseTimeline data={initialData} />
+        <ReleaseTimelineDetails projectId={project.id} releases={initialData.releases || []} isDemo={isDemo} />
 
         <div className="rounded-2xl bg-zinc-900/90 border border-zinc-800 overflow-hidden">
           <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between">

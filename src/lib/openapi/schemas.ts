@@ -247,6 +247,13 @@ export const OPENAPI_SECURITY_SCHEMES = {
     description:
       "Authenticated workspace user session cookie (GitHub OAuth, Supabase Auth, SAML 2.0 SSO, or OIDC) protected by project/organization RBAC.",
   },
+  ReadProjectKey: {
+    type: "http",
+    scheme: "bearer",
+    bearerFormat: "dp_rw_<hex> | dp_adm_<hex>",
+    description:
+      "Project-scoped read Bearer key. Requires `read_write` or `admin` scope; ingestion-only keys are rejected.",
+  },
   AdminApiKey: {
     type: "http",
     scheme: "bearer",
@@ -354,6 +361,53 @@ export const ENDPOINT_OPERATION_OVERRIDES: Readonly<
       successContentType: "image/svg+xml; charset=utf-8",
       successSchema: z.string(),
       errorStatuses: ["400", "404"],
+    },
+  },
+  "/api/v1/projects/release-timeline": {
+    GET: {
+      summary: "Get release-level daily downloads and crash impact",
+      description: "Authenticated project reader. Returns per-version registry snapshots, release-tagged daily crashes, lifetime session crash-free rate, and data caveats. Missing download days are unknown, not zero.",
+      tags: ["Feature Flags & Releases"],
+      security: [{ SessionCookie: [] }],
+      queryParams: [
+        { name: "projectId", required: true, description: "Project ID", schema: z.string().min(1) },
+        { name: "version", required: true, description: "Recorded SDK release version", schema: z.string().min(1).max(64) },
+        { name: "days", description: "Release window from 1 to 90 days", schema: z.number().int().min(1).max(90) },
+      ],
+      errorStatuses: ["400", "401", "403", "404", "429"],
+    },
+  },
+  "/api/v1/projects/intelligence/anomalies": {
+    GET: {
+      summary: "Get cross-signal project anomaly indicators",
+      description: "Compares yesterday's completed UTC-day error, pageview, package-download, and gross-revenue totals with a bounded 14–90-day baseline. Requires a workspace session or a project-scoped read-capable API key. Download signals are omitted when snapshot coverage is incomplete; revenue is separated by currency. Indicators are not forecasts.",
+      tags: ["Projects & Storage"],
+      security: [{ SessionCookie: [] }, { ReadProjectKey: [] }],
+      queryParams: [
+        { name: "projectId", description: "Project ID; required for session authentication and inferred from a project-scoped Bearer key", schema: z.string().min(1) },
+        { name: "baselineDays", description: "Completed-day baseline from 14 to 90 days; defaults to 28", schema: z.number().int().min(14).max(90) },
+      ],
+      successSchema: z.object({
+        projectId: z.string(),
+        baselineDays: z.number().int(),
+        currentDate: z.string(),
+        generatedAt: z.string(),
+        anomalies: z.array(z.object({
+          key: z.string(),
+          kind: z.enum(["errors", "traffic", "downloads", "revenue"]),
+          label: z.string(),
+          direction: z.enum(["increase", "decrease"]),
+          currentDate: z.string(),
+          currentValue: z.number(),
+          baselineMean: z.number(),
+          baselineStdDev: z.number(),
+          zScore: z.number(),
+          severity: z.enum(["warning", "critical"]),
+        })),
+        sources: z.object({ errors: z.boolean(), traffic: z.boolean(), downloads: z.boolean(), revenue: z.boolean() }),
+        caveats: z.array(z.string()),
+      }),
+      errorStatuses: ["400", "401", "403", "404", "429"],
     },
   },
   "/api/v1/projects/revenue/metrics": {

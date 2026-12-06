@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { BarChart3, Users, Globe, Laptop, Smartphone } from "lucide-react";
+import { BarChart3, Users, Globe, Laptop } from "lucide-react";
 import {
   AreaChart,
   Area,
@@ -22,6 +22,7 @@ import { RumWebVitalsPanel } from "../widgets/RumWebVitalsPanel";
 import { NlExplorerPanel } from "../widgets/NlExplorerPanel";
 import { SeoAuditCard } from "../widgets/SeoAuditCard";
 import { SearchConsoleCard } from "../widgets/SearchConsoleCard";
+import { IntelligenceAnomaliesCard } from "../widgets/IntelligenceAnomaliesCard";
 import { ChartTableToggle } from "../widgets/ChartTableToggle";
 import { formatMetricNumber } from "@/lib/charts/formatters";
 
@@ -54,6 +55,8 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
             Track daily active sessions, web pageviews, desktop/CLI launches, custom events, OS, and geography.
           </p>
         </div>
+
+        <IntelligenceAnomaliesCard projectId={project.id} isDemo={isDemo} />
 
         {/* DAU / WAU / MAU + Platform Cohort KPIs */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
