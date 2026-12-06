@@ -1,4 +1,5 @@
-import { db } from "@/db";
+import { client, db } from "@/db";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { dashboardWidgets, projectConnectors, projects, projectSnapshots } from "@/db/schema";
 import { and, desc, eq } from "drizzle-orm";
 import { decryptSecret } from "@/lib/security/crypto";
@@ -17,7 +18,9 @@ import { fetchVsCodeStats, type VsCodeStats } from "@/lib/integrations/vscode";
 import { fetchMcpStats, type McpServerStats } from "@/lib/integrations/mcp";
 import { fetchRevenueStats, type RevenueStats } from "@/lib/integrations/revenue";
 import { fetchNuGetStats } from "@/lib/integrations/nuget";
-import { fetchRubyGemStats } from "@/lib/integrations/rubygems";
+import { fetchRubyGemStats, fetchRubyGemVersionTotals } from "@/lib/integrations/rubygems";
+import { fetchGitHubReleaseTotals } from "@/lib/integrations/github-release-assets";
+import { recordVersionCounts, utcDate, type RecordVersionCountsInput } from "@/lib/distribution/version-snapshots";
 import { fetchPackagistStats } from "@/lib/integrations/packagist";
 import { fetchPubDevStats } from "@/lib/integrations/pubdev";
 import { fetchJsrStats } from "@/lib/integrations/jsr";
@@ -160,6 +163,16 @@ export async function readProjectSnapshots(projectId: string): Promise<ProjectSn
 
   bundle.isStale = latestMs === 0 || Date.now() - latestMs > SNAPSHOT_TTL_MS;
   return bundle;
+}
+
+/** Best-effort per-version download write; a failed write never fails the snapshot refresh. */
+async function recordDistributionCounts(input: RecordVersionCountsInput): Promise<void> {
+  try {
+    await ensurePhase4Schema();
+    await recordVersionCounts(client, input);
+  } catch (err) {
+    console.warn("Failed to record version counts", input.source, input.packageName, err);
+  }
 }
 
 async function upsertSnapshot(projectId: string, key: SnapshotKey, payload: unknown) {
@@ -460,7 +473,13 @@ export async function refreshProjectSnapshots(
                 };
               }
               case "rubygems": {
-                const s = await cap(fetchRubyGemStats(identifier));
+                const [s, versionTotals] = await Promise.all([
+                  cap(fetchRubyGemStats(identifier)),
+                  cap(fetchRubyGemVersionTotals(identifier)),
+                ]);
+                if (versionTotals) {
+                  await recordDistributionCounts({ projectId: projectRow.id, source: "rubygems", packageName: identifier, asOfDate: utcDate(), totals: versionTotals, derivesDaily: true });
+                }
                 return {
                   connectorId: row.id,
                   provider,
@@ -725,9 +744,19 @@ export async function refreshProjectSnapshots(
   }
 
   await Promise.all([
+    (() => {
+      const repo = want("github") ? projectRow.githubRepo : null;
+      if (!repo) return Promise.resolve();
+      return cap(fetchGitHubReleaseTotals(repo, effectiveGhToken ?? undefined)).then((totals) =>
+        totals ? recordDistributionCounts({ projectId: projectRow.id, source: "github", packageName: repo, asOfDate: utcDate(), totals, derivesDaily: true }) : undefined
+      );
+    })(),
     upsertSnapshot(projectRow.id, "github", githubStats),
     upsertSnapshot(projectRow.id, "npm", npmStats),
     upsertSnapshot(projectRow.id, "pypi", pypiStats),
+    rustStats?.versionDownloads && projectRow.rustCrate
+      ? recordDistributionCounts({ projectId: projectRow.id, source: "crates", packageName: projectRow.rustCrate, asOfDate: utcDate(), totals: rustStats.versionDownloads.totals, daily: rustStats.versionDownloads.daily })
+      : Promise.resolve(),
     upsertSnapshot(projectRow.id, "crates", rustStats),
     upsertSnapshot(projectRow.id, "go", goStats),
     upsertSnapshot(projectRow.id, "docker", dockerStats),

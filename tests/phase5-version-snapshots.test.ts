@@ -165,3 +165,20 @@ test("recordVersionCounts rejects an invalid asOfDate and skips empty package na
     0
   );
 });
+
+test("buildGitHubReleaseTotals sums asset downloads per release and skips drafts", async () => {
+  const { buildGitHubReleaseTotals } = await import("../src/lib/integrations/github-release-assets");
+  const totals = buildGitHubReleaseTotals([
+    { tag_name: "v1.2.0", draft: false, assets: [{ download_count: 10 }, { download_count: 5 }] },
+    { tag_name: "v1.3.0", draft: true, assets: [{ download_count: 99 }] },
+    { tag_name: "v1.1.0", assets: [] },
+    { tag_name: "v1.0.0", assets: [{ download_count: "x" }, { download_count: -4 }, { download_count: 2 }] },
+    { assets: [{ download_count: 1 }] },
+  ]);
+  assert.deepEqual(totals, [
+    { version: "1.2.0", downloads: 15 },
+    { version: "1.1.0", downloads: 0 },
+    { version: "1.0.0", downloads: 2 },
+  ]);
+  assert.deepEqual(buildGitHubReleaseTotals({ message: "Not Found" }), []);
+});
