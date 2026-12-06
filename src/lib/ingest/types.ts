@@ -31,6 +31,13 @@ export interface LokiLogsQueueMessage {
   receivedAt: string;
 }
 
+export interface SeoAuditQueueMessage {
+  kind: "seo_audit";
+  runId: string;
+  projectId: string;
+  requestedAt: string;
+}
+
 export interface SnapshotRefreshQueueMessage {
   kind: "snapshot_refresh";
   projectId: string;
@@ -73,4 +80,5 @@ export type DevPulseIngestQueueMessage =
   | SnapshotRefreshQueueMessage
   | R2ClaimCheckQueueMessage
   | ResymbolicateReleaseQueueMessage
-  | RegistrySyncShardQueueMessage;
+  | RegistrySyncShardQueueMessage
+  | SeoAuditQueueMessage;

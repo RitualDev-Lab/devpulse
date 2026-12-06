@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { client, db } from "@/db";
 import {
   deployments,
   errorEvents,
@@ -51,6 +51,8 @@ import type {
 } from "./types";
 import { refreshProjectSnapshots, type SnapshotKey } from "@/lib/dashboard/snapshots";
 import { syncProjectBatchByIds } from "@/lib/sync/sync-metrics";
+import { executeSeoAuditRun } from "@/lib/seo/audit/runs";
+import { createSafePageFetcher } from "@/lib/seo/audit/fetcher";
 
 const R2_OFFLOAD_THRESHOLD_BYTES = 4096;
 const MAX_TURSO_PREVIEW_CHARS = 2000;
@@ -996,6 +998,8 @@ export async function processIngestQueueBatch(
       } else if (body.kind === "registry_sync_shard") {
         const shardMsg = body as RegistrySyncShardQueueMessage;
         await syncProjectBatchByIds(shardMsg.projectIds, shardMsg.todayStr);
+      } else if (body.kind === "seo_audit") {
+        await executeSeoAuditRun(client, body.runId, createSafePageFetcher());
       } else if (body.kind === "snapshot_refresh") {
         const snapMsg = body as SnapshotRefreshQueueMessage;
         const [projRow] = await db

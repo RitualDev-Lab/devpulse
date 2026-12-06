@@ -6,6 +6,9 @@ import { formatMetricNumber } from "@/lib/charts/formatters";
 
 type AuditResponse = { trafficWindowDays: number; report: SiteAuditReport };
 
+const POLL_INTERVAL_MS = 3000;
+const MAX_POLLS = 100;
+
 const SEVERITY_CLASS: Record<string, string> = {
   critical: "text-red-500 bg-red-500/15 border-red-500/40",
   high: "text-red-400 bg-red-500/10 border-red-500/30",
@@ -19,6 +22,26 @@ export function SeoAuditCard({ projectId, isDemo = false }: { projectId: string;
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AuditResponse | null>(null);
 
+  async function waitForReport(runId: string): Promise<AuditResponse> {
+    for (let attempt = 0; attempt < MAX_POLLS; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+      const res = await fetch(
+        `/api/v1/projects/seo-audit?projectId=${encodeURIComponent(projectId)}&runId=${encodeURIComponent(runId)}`
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        trafficWindowDays?: number;
+        run?: { status: string; error: string | null; report: SiteAuditReport | null };
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Audit failed");
+      if (data.run?.status === "failed") throw new Error(data.run.error || "Audit failed");
+      if (data.run?.status === "done" && data.run.report) {
+        return { trafficWindowDays: data.trafficWindowDays ?? 30, report: data.run.report };
+      }
+    }
+    throw new Error("The audit is taking longer than expected. Run it again later.");
+  }
+
   async function runAudit(e: React.FormEvent) {
     e.preventDefault();
     if (isDemo || running) return;
@@ -30,9 +53,9 @@ export function SeoAuditCard({ projectId, isDemo = false }: { projectId: string;
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId, startUrl: startUrl.trim() }),
       });
-      const data = (await res.json().catch(() => ({}))) as AuditResponse & { error?: string };
-      if (!res.ok) throw new Error(data.error || "Audit failed");
-      setResult(data);
+      const data = (await res.json().catch(() => ({}))) as { runId?: string; error?: string };
+      if (!res.ok || !data.runId) throw new Error(data.error || "Audit failed");
+      setResult(await waitForReport(data.runId));
     } catch (err) {
       setResult(null);
       setError(err instanceof Error ? err.message : "Audit failed");
