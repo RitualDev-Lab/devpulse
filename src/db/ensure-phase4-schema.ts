@@ -12,6 +12,8 @@ const MIGRATION_STATEMENTS = [
   `ALTER TABLE billing_events ADD COLUMN event_kind TEXT`,
   `CREATE INDEX IF NOT EXISTS idx_billing_events_project_kind ON billing_events(project_id, event_kind, created_at)`,
   `ALTER TABLE billing_events ADD COLUMN customer_user_hash TEXT`,
+  `ALTER TABLE billing_events ADD COLUMN app_user_hash TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_billing_events_app_user_hash ON billing_events(project_id, app_user_hash)`,
   `CREATE TABLE IF NOT EXISTS user_acquisitions (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

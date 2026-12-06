@@ -1,6 +1,7 @@
 import type { db as appDb } from "@/db";
 import { billingEvents } from "@/db/schema";
 import type { NormalizedPaymentWebhookEvent } from "@/lib/integrations/payment-webhooks";
+import { buildCrashUserHash } from "@/lib/flags/user-hash";
 import { buildAcquisitionUserHash } from "@/lib/revenue/attribution";
 
 export type PaymentLedgerDb = typeof appDb;
@@ -27,6 +28,12 @@ export async function recordPaymentEvent(
     projectId: input.projectId,
     userRef: event.customerRef,
   });
+  // Same HMAC as crash user counting, so error-affected revenue joins on crash_issue_users.user_hash.
+  const appUserHash = await buildCrashUserHash({
+    secret: process.env.ANALYTICS_HASH_SECRET || "",
+    projectId: input.projectId,
+    userId: event.customerRef,
+  });
   const inserted = await db
     .insert(billingEvents)
     .values({
@@ -40,6 +47,7 @@ export async function recordPaymentEvent(
       subscriptionId: event.subscriptionId,
       eventKind: event.eventKind,
       customerUserHash,
+      appUserHash,
       itemKey: event.isRecurring ? `sub_${event.interval}` : "one_time",
       amountCents: event.amountCents,
       currency: event.currency,

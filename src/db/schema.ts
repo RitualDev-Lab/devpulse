@@ -325,6 +325,7 @@ export const billingEvents = sqliteTable("billing_events", {
   subscriptionId: text("subscription_id"),
   eventKind: text("event_kind"), // normalized kind: subscription_payment | refund | ...; NULL = pre-Phase 4 row
   customerUserHash: text("customer_user_hash"), // project-scoped HMAC of the app user; joins user_acquisitions (Phase 4c)
+  appUserHash: text("app_user_hash"), // crash-user HMAC of the same user ID; joins crash_issue_users (Phase 4e)
   productId: text("product_id"),
   itemKey: text("item_key"), // 'pro' | 'team' | 'extra_domain' | 'extra_storage'
   amountCents: integer("amount_cents").default(0).notNull(),

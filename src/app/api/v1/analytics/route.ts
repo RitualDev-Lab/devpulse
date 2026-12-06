@@ -15,6 +15,7 @@ import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { validateUnifiedEvent } from "@/lib/events/contract";
 import { insertUnifiedEvents } from "@/lib/events/store";
+import { normalizeAttribution } from "@/lib/revenue/attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -331,6 +332,8 @@ export async function POST(req: NextRequest) {
 
     // Dual-write to the unified data plane. The legacy write above still feeds existing dashboards.
     // The quota above already counted this beacon, so no second quota check here.
+    // UTM from the tracker lands in unified properties only (no new pageviews column).
+    const utm = normalizeAttribution(body.utm);
     const unified = validateUnifiedEvent({
       id: hitId,
       kind: hasCustomMetric ? "custom" : "pageview",
@@ -344,6 +347,9 @@ export async function POST(req: NextRequest) {
         device,
         browser,
         sourceType,
+        ...(utm.source ? { utm_source: utm.source } : {}),
+        ...(utm.medium ? { utm_medium: utm.medium } : {}),
+        ...(utm.campaign ? { utm_campaign: utm.campaign } : {}),
         ...(hasCustomMetric ? { value: rawMetricValue as number } : {}),
       },
     });
