@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export type SupportedPaymentWebhookProvider =
   | "stripe"
   | "dodo"
@@ -177,9 +179,48 @@ export async function verifyPaymentWebhookSignature(params: {
   return false;
 }
 
+export interface PaymentEventIdOptions {
+  /** Standard Webhooks `webhook-id` (or provider equivalent); stable across retries of one delivery. */
+  webhookId?: string | null;
+  /** Raw request body, hashed as the last resort so identical redeliveries still dedupe. */
+  rawBody?: string;
+}
+
+/**
+ * Deterministic idempotency key for a provider event. Same event => same key on live
+ * webhook, retry, and replay, so billing_events.external_event_id dedupes them.
+ * Never random: a random fallback would double-count every redelivery.
+ */
+export function resolvePaymentEventId(
+  provider: SupportedPaymentWebhookProvider,
+  obj: Record<string, unknown>,
+  options: PaymentEventIdOptions = {}
+): string {
+  const meta = obj.meta as { event_name?: unknown } | undefined;
+  const data = obj.data as { id?: unknown; type?: unknown; attributes?: { updated_at?: unknown } } | undefined;
+  // Lemon Squeezy: meta.webhook_id is shared by every event from one webhook config, so key on the event itself.
+  if (provider === "lemonsqueezy" && meta?.event_name && data?.id) {
+    const updatedAt = data.attributes?.updated_at ?? "";
+    return [meta.event_name, data.type ?? "", data.id, updatedAt].map(String).join(":");
+  }
+  // Gumroad ping: sale_id is stable per sale; resource_name separates sale and refund pings.
+  if (provider === "gumroad" && obj.sale_id) {
+    return `${obj.resource_name || "sale"}:${String(obj.sale_id)}`;
+  }
+  // Only top-level ids: nested object ids (e.g. invoice ids) are shared across different events.
+  const native = obj.id ?? obj.event_id;
+  if (typeof native === "string" || typeof native === "number") {
+    if (String(native).trim()) return String(native);
+  }
+  if (options.webhookId?.trim()) return `wh:${options.webhookId.trim()}`;
+  const body = options.rawBody ?? JSON.stringify(obj);
+  return `sha256:${createHash("sha256").update(body).digest("hex")}`;
+}
+
 export function normalizePaymentWebhookPayload(
   provider: SupportedPaymentWebhookProvider,
-  rawJson: Record<string, unknown>
+  rawJson: Record<string, unknown>,
+  options: PaymentEventIdOptions = {}
 ): NormalizedPaymentWebhookEvent {
   const obj = rawJson as Record<string, any>;
   const data = (obj.data?.object || obj.data || obj.payload?.payment?.entity || obj) as Record<string, any>;
@@ -233,9 +274,7 @@ export function normalizePaymentWebhookPayload(
       "Customer"
   ).slice(0, 120);
 
-  const externalEventId = String(
-    obj.id || obj.event_id || obj.meta?.webhook_id || data.id || crypto.randomUUID()
-  );
+  const externalEventId = resolvePaymentEventId(provider, obj, options);
 
   return {
     externalEventId: `${provider}:${externalEventId}`.slice(0, 180),

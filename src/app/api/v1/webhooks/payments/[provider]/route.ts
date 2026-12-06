@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
-import { billingEvents, projectConnectors, projects } from "@/db/schema";
+import { projectConnectors, projects } from "@/db/schema";
 import { decryptSecret } from "@/lib/security/crypto";
 import { readBoundedRequestText } from "@/lib/validation/event-ingest";
 import {
@@ -10,6 +10,7 @@ import {
   verifyPaymentWebhookSignature,
   type SupportedPaymentWebhookProvider,
 } from "@/lib/integrations/payment-webhooks";
+import { recordPaymentEvent } from "@/lib/revenue/payment-ledger";
 
 export const dynamic = "force-dynamic";
 
@@ -93,34 +94,19 @@ export async function POST(
     }
 
     const payload = JSON.parse(bounded.text) as Record<string, unknown>;
-    const normalized = normalizePaymentWebhookPayload(provider, payload);
+    const webhookId = req.headers.get("webhook-id") || req.headers.get("x-razorpay-event-id");
+    const normalized = normalizePaymentWebhookPayload(provider, payload, {
+      webhookId,
+      rawBody: bounded.text,
+    });
     await ensurePhase4Schema();
 
-    await db
-      .insert(billingEvents)
-      .values({
-        id: `be_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`,
-        userId: project.userId,
-        projectId: project.id,
-        provider: normalized.provider,
-        externalEventId: normalized.externalEventId,
-        eventType: normalized.eventType,
-        paymentId: normalized.externalEventId,
-        subscriptionId: normalized.subscriptionId,
-        eventKind: normalized.eventKind,
-        itemKey: normalized.isRecurring ? `sub_${normalized.interval}` : "one_time",
-        amountCents: normalized.amountCents,
-        currency: normalized.currency,
-        status: normalized.status,
-        invoiceUrl: normalized.invoiceUrl || null,
-        rawPayloadJson: JSON.stringify({
-          customer: normalized.customer,
-          interval: normalized.interval,
-          isRecurring: normalized.isRecurring,
-        }),
-        createdAt: normalized.createdAt,
-      })
-      .onConflictDoNothing();
+    // Deduped on external_event_id, so redeliveries of the same event are no-ops.
+    const outcome = await recordPaymentEvent(db, {
+      userId: project.userId,
+      projectId: project.id,
+      event: normalized,
+    });
 
     if (connectorRows[0]) {
       await db
@@ -135,6 +121,7 @@ export async function POST(
 
     return NextResponse.json({
       received: true,
+      outcome,
       provider: normalized.provider,
       externalEventId: normalized.externalEventId,
       amountCents: normalized.amountCents,
