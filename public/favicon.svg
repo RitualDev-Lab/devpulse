@@ -1,15 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none">
   <defs>
-    <linearGradient id="dp-bg-ring" x1="0" y1="32" x2="32" y2="0" gradientUnits="userSpaceOnUse">
+    <linearGradient id="devpulse-border" x1="0" y1="36" x2="36" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#4f46e5" />
-      <stop offset="55%" stop-color="#6366f1" />
-      <stop offset="100%" stop-color="#22d3ee" />
-    </linearGradient>
-    <linearGradient id="dp-plus" x1="8" y1="24" x2="24" y2="8" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#818cf8" />
+      <stop offset="50%" stop-color="#6366f1" />
       <stop offset="100%" stop-color="#22d3ee" />
     </linearGradient>
   </defs>
-  <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#09090b" stroke="url(#dp-bg-ring)" stroke-width="2" />
-  <path d="M16 8.5V23.5M8.5 16H23.5" stroke="url(#dp-plus)" stroke-width="3.2" stroke-linecap="round" />
+  <rect x="1" y="1" width="34" height="34" rx="11" fill="#09090b" stroke="url(#devpulse-border)" stroke-width="1.5" />
+  <g transform="translate(6 6)">
+    <path
+      d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
+      stroke="#818cf8"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
 </svg>
