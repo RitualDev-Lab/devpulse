@@ -266,7 +266,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
           <div className="space-y-2">
             <div className="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
               <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-1">
-                <span>Web Site + Auto Crash Tag (&lt;2 KB, Zero Cookies):</span>
+                <span>Web Site + Auto Crash Tag (&lt;2 KB, Zero Cookies by Default):</span>
                 <button
                   onClick={() => copySnippet(webScriptSnippet)}
                   className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300"
@@ -299,7 +299,7 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
       </div>
 
       <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
-        <span>Zero cookies &bull; GDPR &amp; App Ready</span>
+        <span>Zero cookies by default &bull; GDPR &amp; App Ready</span>
         <button
           type="button"
           disabled={pinging}

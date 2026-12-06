@@ -53,7 +53,7 @@ export const metadata = {
 const HOME_FAQ_ITEMS = [
   {
     q: "What is DevPulse and what problem does it solve?",
-    a: "DevPulse is an open-source developer headquarters and telemetry engine built by RitualDev-Lab. It consolidates GitHub, GitLab, Bitbucket, and Codeberg repository activity, 23+ package registries (npm, PyPI, Crates.io, Docker, Go, NuGet, Homebrew), runtime crash reporting, OpenTelemetry OTLP traces, Loki logs, cookie-free web analytics, SBOM CVE scanning, and Stripe/Dodo MRR into a single modular dashboard.",
+    a: "DevPulse is an open-source developer headquarters and telemetry engine built by RitualDev-Lab. It consolidates GitHub, GitLab, Bitbucket, and Codeberg repository activity, 23+ package registries (npm, PyPI, Crates.io, Docker, Go, NuGet, Homebrew), runtime crash reporting, OpenTelemetry OTLP traces, Loki logs, cookie-free by default web analytics, SBOM CVE scanning, and Stripe/Dodo MRR into a single modular dashboard.",
   },
   {
     q: "How does DevPulse replace OSSInsight README badges and GitHub traffic history?",
@@ -61,7 +61,7 @@ const HOME_FAQ_ITEMS = [
   },
   {
     q: "Can I use DevPulse as a lightweight Sentry or PostHog alternative?",
-    a: "Yes. DevPulse supports Sentry v11 envelope ingestion, 12 zero-bloat language SDKs, source map and Rust DWARF symbolication, R2 payload offloading, cookie-free <2KB web analytics with Core Web Vitals RUM, and A/B feature flags with crash-triggered auto-rollback.",
+    a: "Yes. DevPulse supports Sentry v11 envelope ingestion, 12 zero-bloat language SDKs, source map and Rust DWARF symbolication, R2 payload offloading, <2KB web analytics (no cookies by default) with Core Web Vitals RUM, and A/B feature flags with crash-triggered auto-rollback.",
   },
   {
     q: "Can DevPulse be self-hosted or deployed on Cloudflare?",
@@ -196,7 +196,7 @@ export default async function HomePage() {
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span className="font-semibold text-emerald-400">Zero-Leak Sovereign Telemetry</span>
             <span className="text-zinc-400">&bull;</span>
-            <span>Cookie-Free Analytics, Edge PII Scrubbing &amp; Self-Hostable HQ</span>
+            <span>Cookie-Free by Default Analytics, Edge PII Scrubbing &amp; Self-Hostable HQ</span>
           </div>
 
           <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-[1.1]">
@@ -354,7 +354,7 @@ export default async function HomePage() {
               {/* Web Analytics Preview */}
               <div className="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Cookie-Free Web Analytics</span>
+                  <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Cookie-Free by Default Web Analytics</span>
                   <span className="text-xs text-indigo-400 font-mono">&lt;2KB script</span>
                 </div>
                 <div className="flex items-baseline gap-2">
@@ -363,7 +363,7 @@ export default async function HomePage() {
                   </span>
                   <span className="text-xs text-zinc-400 font-medium">Recorded Events</span>
                 </div>
-                <p className="text-xs text-zinc-400">Zero cookies &bull; HMAC monthly visitor rotation</p>
+                <p className="text-xs text-zinc-400">Zero cookies by default &bull; HMAC monthly visitor rotation</p>
               </div>
             </div>
           </div>
