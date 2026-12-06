@@ -106,6 +106,50 @@ func (c *Client) CaptureError(errorName, message, stackTrace string) error {
 	return c.postJSON(c.cfg.Endpoint+"/api/v1/event", payload, false)
 }
 
+// TrackEvent records an application event using the configured project API key.
+// An empty path defaults to "/" and an empty sourceType defaults to "app".
+func (c *Client) TrackEvent(eventName, path, sourceType string) error {
+	if path == "" {
+		path = "/"
+	}
+	if sourceType == "" {
+		sourceType = "app"
+	}
+	payload := map[string]any{
+		"project":    c.cfg.APIKey,
+		"eventName":  eventName,
+		"path":       path,
+		"sourceType": sourceType,
+		"os":         runtime.GOOS + " " + runtime.GOARCH,
+		"appVersion": c.cfg.Release,
+	}
+	return c.postJSON(c.cfg.Endpoint+"/api/v1/analytics", payload, false)
+}
+
+// TrackReleaseSession records release sessions, defaulting metadata from Config.
+// Session increments are bounded to the API's supported range of 1 through 1000.
+func (c *Client) TrackReleaseSession(version, commitSHA string, sessions int) error {
+	if version == "" {
+		version = c.cfg.Release
+	}
+	if commitSHA == "" {
+		commitSHA = c.cfg.CommitSHA
+	}
+	if sessions <= 0 {
+		sessions = 1
+	} else if sessions > 1000 {
+		sessions = 1000
+	}
+	payload := map[string]any{
+		"apiKey":    c.cfg.APIKey,
+		"action":    "session",
+		"version":   version,
+		"commitSha": commitSHA,
+		"sessions":  sessions,
+	}
+	return c.postJSON(c.cfg.Endpoint+"/api/v1/releases", payload, false)
+}
+
 func (c *Client) TrackMetric(metricName string, metricValue float64) error {
 	payload := map[string]any{
 		"project":     c.cfg.APIKey,
