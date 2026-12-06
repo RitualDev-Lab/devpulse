@@ -151,3 +151,30 @@ test("SQLite CURRENT_TIMESTAMP strings are read as UTC", () => {
   );
   assert.equal(metrics[0].grossMinor, 700);
 });
+
+test("money at risk counts subscriptions in dunning at their failed amount, not paid-up ones", () => {
+  const metrics = computeSubscriptionMetrics(
+    [
+      // "a" paid, then failed inside the grace period: in dunning
+      row({ eventKind: "subscription_payment", subscriptionId: "a", amountCents: 1000, createdAt: daysAgo(10) }),
+      row({ eventKind: "payment_failed", subscriptionId: "a", amountCents: 1200, createdAt: daysAgo(2) }),
+      // "b" failed, then recovered: not in dunning
+      row({ eventKind: "subscription_payment", subscriptionId: "b", amountCents: 1000, createdAt: daysAgo(10) }),
+      row({ eventKind: "payment_failed", subscriptionId: "b", amountCents: 1000, createdAt: daysAgo(5) }),
+      row({ eventKind: "subscription_payment", subscriptionId: "b", amountCents: 1000, createdAt: daysAgo(1) }),
+      // "c" failed then canceled: churn, not dunning
+      row({ eventKind: "payment_failed", subscriptionId: "c", amountCents: 1000, createdAt: daysAgo(3) }),
+      row({ eventKind: "subscription_canceled", subscriptionId: "c", createdAt: daysAgo(1) }),
+      // "d" failed long ago and never recovered: past grace, not counted
+      row({ eventKind: "payment_failed", subscriptionId: "d", amountCents: 1000, createdAt: daysAgo(60) }),
+      // yearly "e" failed: monthly equivalent of 12000 is 1000
+      row({ eventKind: "payment_failed", subscriptionId: "e", amountCents: 12000, itemKey: "sub_year", createdAt: daysAgo(2) }),
+      row({ eventKind: "chargeback", amountCents: 500, createdAt: daysAgo(1) }),
+    ],
+    { now: NOW }
+  );
+  const usd = metrics[0];
+  assert.equal(usd.dunningSubscriptions, 2);
+  assert.equal(usd.dunningMrrMinor, 1200 + 1000);
+  assert.equal(usd.moneyAtRiskMinor, 2200 + 500);
+});

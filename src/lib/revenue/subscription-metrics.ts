@@ -39,6 +39,12 @@ export interface CurrencyMetrics {
   netRevenueMinor: number;
   failedPaymentCount: number;
   failedPaymentMinor: number;
+  /** Subscriptions with a failed payment inside the grace period and no later success or cancel. */
+  dunningSubscriptions: number;
+  /** Monthly-equivalent value of those subscriptions' failed payments (part of MRR). */
+  dunningMrrMinor: number;
+  /** dunningMrrMinor + disputed amount in the window. Disputes are held until resolved, so this is exposure, not loss. */
+  moneyAtRiskMinor: number;
 }
 
 interface SubscriptionState {
@@ -47,6 +53,9 @@ interface SubscriptionState {
   lastPaymentAt: number | null;
   lastAmountMinor: number;
   lastItemKey: string | null;
+  failedAt: number | null;
+  failedMinor: number;
+  failedItemKey: string | null;
 }
 
 interface CurrencyAccumulator {
@@ -116,13 +125,16 @@ export function computeSubscriptionMetrics(
     const acc = accumulatorFor(row.currency);
     const amount = Math.max(0, row.amountCents);
 
-    if (row.subscriptionId && kind.startsWith("subscription_")) {
+    if (row.subscriptionId && (kind.startsWith("subscription_") || kind === "payment_failed")) {
       const state = subscriptions.get(row.subscriptionId) ?? {
         currency: row.currency,
         canceledAt: null,
         lastPaymentAt: null,
         lastAmountMinor: 0,
         lastItemKey: null,
+        failedAt: null,
+        failedMinor: 0,
+        failedItemKey: null,
       };
       state.currency = row.currency;
       if (kind === "subscription_payment") {
@@ -130,8 +142,13 @@ export function computeSubscriptionMetrics(
         state.lastAmountMinor = amount;
         state.lastItemKey = row.itemKey;
         state.canceledAt = null; // a payment after cancellation means the customer came back
+        state.failedAt = null; // a successful payment ends dunning
       } else if (kind === "subscription_canceled") {
         state.canceledAt = row.t;
+      } else if (kind === "payment_failed") {
+        state.failedAt = row.t;
+        state.failedMinor = amount;
+        state.failedItemKey = row.itemKey;
       }
       subscriptions.set(row.subscriptionId, state);
     }
@@ -153,6 +170,7 @@ export function computeSubscriptionMetrics(
 
   const activeByCurrency = new Map<string, { count: number; mrr: number }>();
   const churnedByCurrency = new Map<string, number>();
+  const dunningByCurrency = new Map<string, { count: number; mrr: number }>();
   for (const state of subscriptions.values()) {
     const isActive =
       state.lastPaymentAt !== null &&
@@ -164,6 +182,18 @@ export function computeSubscriptionMetrics(
       entry.mrr += monthlyEquivalent(state.lastAmountMinor, state.lastItemKey);
       activeByCurrency.set(state.currency, entry);
     }
+    const failedItemKey = state.failedItemKey ?? state.lastItemKey;
+    const inDunning =
+      state.failedAt !== null &&
+      state.canceledAt === null &&
+      now - state.failedAt <= periodMsFor(failedItemKey);
+    if (inDunning) {
+      const amount = state.failedMinor > 0 ? state.failedMinor : state.lastAmountMinor;
+      const entry = dunningByCurrency.get(state.currency) ?? { count: 0, mrr: 0 };
+      entry.count += 1;
+      entry.mrr += monthlyEquivalent(amount, failedItemKey);
+      dunningByCurrency.set(state.currency, entry);
+    }
     if (state.canceledAt !== null && state.canceledAt >= windowStart && state.canceledAt <= now) {
       churnedByCurrency.set(state.currency, (churnedByCurrency.get(state.currency) ?? 0) + 1);
     }
@@ -173,6 +203,7 @@ export function computeSubscriptionMetrics(
     ...accumulators.keys(),
     ...activeByCurrency.keys(),
     ...churnedByCurrency.keys(),
+    ...dunningByCurrency.keys(),
   ]);
 
   return [...currencies]
@@ -181,6 +212,7 @@ export function computeSubscriptionMetrics(
       const acc = accumulators.get(currency) ?? accumulatorFor(currency);
       const active = activeByCurrency.get(currency) ?? { count: 0, mrr: 0 };
       const churned = churnedByCurrency.get(currency) ?? 0;
+      const dunning = dunningByCurrency.get(currency) ?? { count: 0, mrr: 0 };
       const base = active.count + churned;
       const churnRate = base > 0 ? churned / base : null;
       const arpu = active.count > 0 ? round(active.mrr / active.count) : null;
@@ -203,6 +235,9 @@ export function computeSubscriptionMetrics(
         netRevenueMinor: acc.grossMinor - acc.refundsMinor - acc.chargebacksMinor,
         failedPaymentCount: acc.failedPaymentCount,
         failedPaymentMinor: acc.failedPaymentMinor,
+        dunningSubscriptions: dunning.count,
+        dunningMrrMinor: dunning.mrr,
+        moneyAtRiskMinor: dunning.mrr + acc.chargebacksMinor,
       };
     });
 }
