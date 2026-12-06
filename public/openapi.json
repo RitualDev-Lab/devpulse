@@ -242,6 +242,24 @@
             "type": "string",
             "maxLength": 64
           },
+          "utm": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "medium": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "campaign": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "additionalProperties": false
+          },
           "properties": {
             "type": "object",
             "propertyNames": {
@@ -3028,6 +3046,24 @@
                   "traceId": {
                     "type": "string",
                     "maxLength": 64
+                  },
+                  "utm": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "medium": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "campaign": {
+                        "type": "string",
+                        "maxLength": 120
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "properties": {
                     "type": "object",

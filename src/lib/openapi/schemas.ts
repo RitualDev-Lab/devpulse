@@ -46,6 +46,13 @@ export const AnalyticsBeaconRequestSchema = z.object({
   appVersion: z.string().max(48).optional(),
   os: z.string().max(40).optional(),
   traceId: z.string().max(64).optional(),
+  utm: z
+    .object({
+      source: z.string().max(80).optional(),
+      medium: z.string().max(80).optional(),
+      campaign: z.string().max(120).optional(),
+    })
+    .optional(),
   properties: z.record(z.string(), z.unknown()).optional(),
 });
 
