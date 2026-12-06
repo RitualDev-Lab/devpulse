@@ -352,6 +352,23 @@ export const userAcquisitions = sqliteTable("user_acquisitions", {
 }, (table) => [unique().on(table.projectId, table.userHash)]);
 
 /**
+ * Per-version download counts (Phase 5). One row per (project, source, package, version, day).
+ * downloads_total is the cumulative registry count observed on snapshot_date; downloads_day is the
+ * downloads that day (reported by the registry, or derived from consecutive totals). Public registry
+ * counts only: no IPs and no user identifiers.
+ */
+export const packageVersionSnapshots = sqliteTable("package_version_snapshots", {
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  source: text("source").notNull(),
+  packageName: text("package_name").notNull(),
+  version: text("version").notNull(),
+  snapshotDate: text("snapshot_date").notNull(),
+  downloadsTotal: integer("downloads_total"),
+  downloadsDay: integer("downloads_day"),
+  fetchedAt: text("fetched_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+}, (table) => [primaryKey({ columns: [table.projectId, table.source, table.packageName, table.version, table.snapshotDate] })]);
+
+/**
  * Organizations -> Workspaces -> Projects Hierarchy & 5-Role RBAC
  * Roles: owner, admin, developer (alias: maintainer), viewer, billing
  */

@@ -1,4 +1,5 @@
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { normalizeVersionKey, type VersionTotal } from "@/lib/distribution/version-snapshots";
 
 export interface RubyGemStats {
   name: string;
@@ -68,6 +69,35 @@ export async function fetchRubyGemStats(gemName: string): Promise<RubyGemStats |
       licenses: Array.isArray(gem.licenses) ? gem.licenses.map(String) : [],
       homepageUri: gem.homepage_uri || gem.project_uri || undefined,
     };
+  } catch {
+    return null;
+  }
+}
+
+/** Maps RubyGems /api/v1/versions/{gem}.json to cumulative per-version download counts. */
+export function buildRubyGemVersionTotals(json: unknown): VersionTotal[] {
+  if (!Array.isArray(json)) return [];
+  const totals: VersionTotal[] = [];
+  for (const item of json.slice(0, 200)) {
+    const version = normalizeVersionKey((item as { number?: unknown })?.number);
+    const downloads = Number((item as { downloads_count?: unknown })?.downloads_count);
+    if (version && Number.isFinite(downloads) && downloads >= 0) totals.push({ version, downloads });
+  }
+  return totals;
+}
+
+/** Per-version cumulative downloads for one gem. Returns null when the registry call fails. */
+export async function fetchRubyGemVersionTotals(gemName: string): Promise<VersionTotal[] | null> {
+  try {
+    const clean = gemName.trim();
+    if (!clean) return null;
+    const res = await fetch(`https://rubygems.org/api/v1/versions/${encodeURIComponent(clean)}.json`, {
+      headers: HEADERS,
+      signal: AbortSignal.timeout(4500),
+      cache: "no-store",
+    }).catch(() => null);
+    if (!res || !res.ok) return null;
+    return buildRubyGemVersionTotals(await res.json());
   } catch {
     return null;
   }

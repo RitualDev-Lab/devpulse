@@ -100,6 +100,17 @@ const MIGRATION_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
     updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
   )`,
+  `CREATE TABLE IF NOT EXISTS package_version_snapshots (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    package_name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    snapshot_date TEXT NOT NULL,
+    downloads_total INTEGER,
+    downloads_day INTEGER,
+    fetched_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+    PRIMARY KEY (project_id, source, package_name, version, snapshot_date)
+  )`,
   `DELETE FROM error_events WHERE project_id = 'prj_ritual_core' AND (error_name IN ('VerificationTestError', 'SessionVerificationError') OR message LIKE '%Automated post-deploy%' OR message LIKE '%Simulated telemetry beacon%')`,
   `UPDATE projects SET docker_image = NULL WHERE id = 'prj_ritual_core' AND (docker_image IN ('node', 'alpine', 'python', 'golang', 'rust', 'ubuntu', 'debian', 'nginx') OR docker_image LIKE 'library/%')`,
   `DELETE FROM project_snapshots WHERE project_id = 'prj_ritual_core' AND snapshot_key = 'docker' AND (payload_json LIKE '%"library"%' OR payload_json LIKE '%"node"%' OR payload_json LIKE '%12595292%')`,
