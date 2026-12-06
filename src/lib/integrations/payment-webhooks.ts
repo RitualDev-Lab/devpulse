@@ -7,6 +7,16 @@ export type SupportedPaymentWebhookProvider =
   | "gumroad"
   | "razorpay";
 
+export type PaymentEventKind =
+  | "subscription_started"
+  | "subscription_payment"
+  | "subscription_canceled"
+  | "one_time_payment"
+  | "refund"
+  | "chargeback"
+  | "payment_failed"
+  | "other";
+
 export interface NormalizedPaymentWebhookEvent {
   externalEventId: string;
   eventType: string;
@@ -19,6 +29,34 @@ export interface NormalizedPaymentWebhookEvent {
   interval: "month" | "year" | "one_time";
   createdAt: string;
   invoiceUrl?: string | null;
+  subscriptionId: string | null;
+  eventKind: PaymentEventKind;
+}
+
+function asProviderId(value: unknown): string | null {
+  const raw = typeof value === "object" && value !== null ? (value as { id?: unknown }).id : value;
+  return typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 120) : null;
+}
+
+/** Maps a provider event onto the normalized kinds used by revenue metrics. Order matters. */
+export function classifyPaymentEventKind(input: {
+  eventType: string;
+  status: NormalizedPaymentWebhookEvent["status"];
+  isRecurring: boolean;
+  hasSubscription: boolean;
+  amountCents: number;
+}): PaymentEventKind {
+  const type = input.eventType.toLowerCase();
+  if (/dispute|chargeback/.test(type)) return "chargeback";
+  if (input.status === "refunded" || /refund/.test(type)) return "refund";
+  if (input.status === "failed") return "payment_failed";
+  if (/cancel|subscription[._]deleted/.test(type)) return "subscription_canceled";
+  if (/subscription[._](created|activated|started|active)/.test(type)) return "subscription_started";
+  if (input.status === "pending") return "other";
+  if (input.isRecurring || input.hasSubscription) {
+    return input.amountCents > 0 ? "subscription_payment" : "other";
+  }
+  return input.amountCents > 0 ? "one_time_payment" : "other";
 }
 
 const textEncoder = new TextEncoder();
@@ -178,6 +216,14 @@ export function normalizePaymentWebhookPayload(
   const interval: NormalizedPaymentWebhookEvent["interval"] =
     intervalRaw === "year" ? "year" : isRecurring ? "month" : "one_time";
 
+  const subscriptionId =
+    asProviderId(attrs.subscription_id) ??
+    asProviderId(attrs.subscription) ??
+    asProviderId(data.subscription_id) ??
+    (lowerType.includes("subscription") && typeof data.id === "string" && data.id.startsWith("sub")
+      ? asProviderId(data.id)
+      : null);
+
   const customer = String(
     attrs.customer_email ||
       attrs.user_email ||
@@ -205,5 +251,13 @@ export function normalizePaymentWebhookPayload(
       typeof obj.created === "number" ? obj.created * 1000 : Date.now()
     ).toISOString(),
     invoiceUrl: attrs.hosted_invoice_url || attrs.receipt_url || attrs.urls?.receipt || null,
+    subscriptionId,
+    eventKind: classifyPaymentEventKind({
+      eventType,
+      status,
+      isRecurring,
+      hasSubscription: Boolean(subscriptionId),
+      amountCents,
+    }),
   };
 }

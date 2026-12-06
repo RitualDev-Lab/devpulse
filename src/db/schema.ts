@@ -323,6 +323,7 @@ export const billingEvents = sqliteTable("billing_events", {
   eventType: text("event_type").notNull(),
   paymentId: text("payment_id"),
   subscriptionId: text("subscription_id"),
+  eventKind: text("event_kind"), // normalized kind: subscription_payment | refund | ...; NULL = pre-Phase 4 row
   productId: text("product_id"),
   itemKey: text("item_key"), // 'pro' | 'team' | 'extra_domain' | 'extra_storage'
   amountCents: integer("amount_cents").default(0).notNull(),

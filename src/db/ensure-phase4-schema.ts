@@ -8,6 +8,9 @@ let inflight: Promise<void> | null = null;
 const MIGRATION_STATEMENTS = [
   `ALTER TABLE pageviews ADD COLUMN trace_id TEXT`,
   `ALTER TABLE billing_events ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL`,
+  `ALTER TABLE billing_events ADD COLUMN subscription_id TEXT`,
+  `ALTER TABLE billing_events ADD COLUMN event_kind TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_billing_events_project_kind ON billing_events(project_id, event_kind, created_at)`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN trace_id TEXT`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN model TEXT`,
   `ALTER TABLE mcp_tool_calls ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0`,

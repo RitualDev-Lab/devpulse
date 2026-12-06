@@ -106,6 +106,8 @@ export async function POST(
         externalEventId: normalized.externalEventId,
         eventType: normalized.eventType,
         paymentId: normalized.externalEventId,
+        subscriptionId: normalized.subscriptionId,
+        eventKind: normalized.eventKind,
         itemKey: normalized.isRecurring ? `sub_${normalized.interval}` : "one_time",
         amountCents: normalized.amountCents,
         currency: normalized.currency,
