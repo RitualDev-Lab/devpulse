@@ -270,7 +270,7 @@ export default async function HomePage() {
             <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="font-semibold text-emerald-400">Zero-Leak Sovereign Telemetry</span>
-              <span className="text-zinc-500">&bull;</span>
+              <span className="text-zinc-400">&bull;</span>
               <span>3D WebGL Visual Engines, Cookie-Free RUM, 23+ Registries &amp; Self-Hostable MIT</span>
             </div>
 
@@ -536,7 +536,7 @@ export default async function HomePage() {
                       >
                         {pkg.registry}
                       </span>
-                      <span className="text-[10px] text-zinc-500 font-mono">v1.0.0</span>
+                      <span className="text-[10px] text-zinc-400 font-mono">v1.0.0</span>
                     </div>
                     <div className="text-xs font-mono font-bold text-cyan-300 truncate">{pkg.name}</div>
                     <p className="text-[11px] text-zinc-400 leading-relaxed">{pkg.purpose}</p>
@@ -652,7 +652,7 @@ export default async function HomePage() {
                 Unified developer headquarters for multi-Git repositories, 23+ package registries, 3D WebGL telemetry,
                 OTLP traces, Loki logs, crash symbolication, MCP agents, and read-only SaaS revenue.
               </p>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-zinc-400">
                 Security: <a href="mailto:security@ritualdev.in" className="text-zinc-300 underline">security@ritualdev.in</a> &bull;{" "}
                 Privacy: <a href="mailto:privacy@ritualdev.in" className="text-zinc-300 underline">privacy@ritualdev.in</a> &bull;{" "}
                 Legal: <a href="mailto:legal@ritualdev.in" className="text-zinc-300 underline">legal@ritualdev.in</a>
@@ -702,7 +702,7 @@ export default async function HomePage() {
             </div>
           </div>
 
-          <div className="pt-6 border-t border-zinc-900 flex flex-wrap items-center justify-between gap-4 text-[11px] text-zinc-500">
+          <div className="pt-6 border-t border-zinc-900 flex flex-wrap items-center justify-between gap-4 text-[11px] text-zinc-400">
             <span>
               &copy; {new Date().getFullYear()} RitualDev Lab &bull; Open-Source Core (MIT) &bull; DevPulse Cloud ({PORTAL_DOMAIN})
             </span>

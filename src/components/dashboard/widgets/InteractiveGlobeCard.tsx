@@ -515,7 +515,7 @@ export function InteractiveGlobeCard({
 
         <div className="lg:col-span-6 space-y-2 max-h-72 overflow-y-auto pr-1">
           {sortedRegions.length === 0 ? (
-            <div className="text-xs text-zinc-500 p-4 rounded-xl bg-zinc-950 border border-zinc-800">
+            <div className="text-xs text-zinc-400 p-4 rounded-xl bg-zinc-950 border border-zinc-800">
               {emptyMessage}
             </div>
           ) : (
@@ -566,7 +566,7 @@ export function InteractiveGlobeCard({
                     />
                   </div>
                   {item.subtitle && (
-                    <div className="text-[10px] text-zinc-500 truncate font-mono">
+                    <div className="text-[10px] text-zinc-400 truncate font-mono">
                       {item.subtitle}
                     </div>
                   )}

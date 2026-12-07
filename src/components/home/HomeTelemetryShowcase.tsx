@@ -508,11 +508,11 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
               ))}
               {activeProfile.hiddenTabs.length > 0 && (
                 <>
-                  <span className="text-zinc-500 font-semibold ml-1">Auto-hidden:</span>
+                  <span className="text-zinc-400 font-semibold ml-1">Auto-hidden:</span>
                   {activeProfile.hiddenTabs.map((tab) => (
                     <span
                       key={tab}
-                      className="px-2 py-0.5 rounded-md bg-zinc-950 text-zinc-500 border border-zinc-800 line-through font-mono"
+                      className="px-2 py-0.5 rounded-md bg-zinc-950 text-zinc-400 border border-zinc-800 line-through font-mono"
                     >
                       {tab}
                     </span>
@@ -548,8 +548,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                     <button
                       type="button"
                       onClick={() => setGlobeMode("traffic")}
-                      className={`px-2 py-0.5 rounded-md font-medium ${
-                        globeMode === "traffic" ? "bg-cyan-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        globeMode === "traffic" ? "bg-cyan-400 text-zinc-950" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       Traffic
@@ -557,8 +557,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                     <button
                       type="button"
                       onClick={() => setGlobeMode("errors")}
-                      className={`px-2 py-0.5 rounded-md font-medium ${
-                        globeMode === "errors" ? "bg-amber-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        globeMode === "errors" ? "bg-amber-400 text-zinc-950" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       Crashes
@@ -647,8 +647,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                     <button
                       type="button"
                       onClick={() => setEchartMode("bar3d")}
-                      className={`px-2 py-0.5 rounded-md font-medium ${
-                        echartMode === "bar3d" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        echartMode === "bar3d" ? "bg-emerald-400 text-zinc-950" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       3D Velocity
@@ -656,8 +656,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                     <button
                       type="button"
                       onClick={() => setEchartMode("sankey")}
-                      className={`px-2 py-0.5 rounded-md font-medium ${
-                        echartMode === "sankey" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        echartMode === "sankey" ? "bg-emerald-400 text-zinc-950" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       Sankey Funnel
@@ -665,8 +665,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                     <button
                       type="button"
                       onClick={() => setEchartMode("sunburst")}
-                      className={`px-2 py-0.5 rounded-md font-medium ${
-                        echartMode === "sunburst" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        echartMode === "sunburst" ? "bg-emerald-400 text-zinc-950" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       SBOM Sunburst
@@ -714,8 +714,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                     <button
                       type="button"
                       onClick={() => setPlotlyMode("vitals")}
-                      className={`px-2 py-0.5 rounded-md font-medium ${
-                        plotlyMode === "vitals" ? "bg-amber-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        plotlyMode === "vitals" ? "bg-amber-400 text-zinc-950" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       Web Vitals 3D
@@ -723,8 +723,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                     <button
                       type="button"
                       onClick={() => setPlotlyMode("anomaly")}
-                      className={`px-2 py-0.5 rounded-md font-medium ${
-                        plotlyMode === "anomaly" ? "bg-amber-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                        plotlyMode === "anomaly" ? "bg-amber-400 text-zinc-950" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       Z-Score Surface

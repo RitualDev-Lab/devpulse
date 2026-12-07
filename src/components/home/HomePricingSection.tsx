@@ -484,7 +484,7 @@ export function HomePricingSection() {
             <Link href="/docs" className="text-cyan-300 hover:text-cyan-200 underline font-semibold">
               Self-Hosting &amp; Helm Guide
             </Link>
-            <span className="text-zinc-600">&bull;</span>
+            <span className="text-zinc-400">&bull;</span>
             <Link href="/trust" className="text-zinc-300 hover:text-white underline">
               MIT vs Cloud Scope
             </Link>

@@ -174,7 +174,7 @@ export function ForceGraph3DCard({
         </div>
 
         {dataset.nodes.length === 0 ? (
-          <div className="h-[260px] rounded-xl bg-zinc-950/70 border border-zinc-800 flex items-center justify-center text-xs text-zinc-500 p-4 text-center">
+          <div className="h-[260px] rounded-xl bg-zinc-950/70 border border-zinc-800 flex items-center justify-center text-xs text-zinc-400 p-4 text-center">
             {emptyMessage}
           </div>
         ) : useWebGl ? (

@@ -286,7 +286,7 @@ export function VizCanvasFrame({
             )}
             {subtitle && (
               <details className="mt-0.5 text-xs text-zinc-400">
-                <summary className="w-fit cursor-pointer select-none text-[10px] text-zinc-500 hover:text-zinc-300">
+                <summary className="w-fit cursor-pointer select-none text-[10px] text-zinc-400 hover:text-zinc-200">
                   Chart details
                 </summary>
                 <p className="mt-1 max-w-2xl">{subtitle}</p>
