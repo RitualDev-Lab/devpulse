@@ -17,6 +17,8 @@ import { SlaCompliancePanel } from "../widgets/SlaCompliancePanel";
 import { SyntheticsPanel } from "../widgets/SyntheticsPanel";
 import { CronHeartbeatsPanel } from "../widgets/CronHeartbeatsPanel";
 import { MaintenanceWindowsPanel } from "../widgets/MaintenanceWindowsPanel";
+import { Plotly3DCard } from "@/components/charts/Plotly3DCard";
+import { buildLatencySurface3DFigure } from "@/lib/charts/plotly-builders";
 
 export function UptimeFullView({ workspace }: { workspace: LoadedWorkspaceReady }) {
   const { initialData, projects, customDomain, storageTier, user, isDemo } = workspace;
@@ -143,6 +145,23 @@ export function UptimeFullView({ workspace }: { workspace: LoadedWorkspaceReady 
             )}
           </div>
         </div>
+
+        {filteredChecks.length > 0 && (
+          <Plotly3DCard
+            title="3D Regional Latency Quantile Surface"
+            subtitle="Percentile latency distribution (p10 → p99) across edge regions with P95 peak markers"
+            height={300}
+            buildFigure={(palette) =>
+              buildLatencySurface3DFigure(
+                filteredChecks.map((c) => ({
+                  label: c.edgeRegion || "global-edge",
+                  latencyMs: c.latencyMs,
+                })),
+                palette
+              )
+            }
+          />
+        )}
 
         <CronHeartbeatsPanel projectId={project.id} isDemo={isDemo} />
 

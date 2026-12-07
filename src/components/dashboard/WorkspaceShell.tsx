@@ -30,6 +30,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Building2,
+  Box,
 } from "lucide-react";
 import { AuthButton } from "@/components/auth/AuthButton";
 import {
@@ -52,10 +53,15 @@ import {
   scopeCustomCss,
   type AppearancePreferences,
 } from "@/lib/layout/css-scoper";
+import {
+  getWorkspaceCapabilities,
+  isNavRequirementSatisfied,
+  type WorkspaceNavRequirement,
+} from "@/lib/dashboard/workspace-nav";
 
 interface WorkspaceShellProps {
   currentProject: ProjectSummary & {
-    stackPreset?: string;
+    stackPreset?: string | null;
     hasNpmToken?: boolean;
     hasGithubToken?: boolean;
   };
@@ -67,15 +73,19 @@ interface WorkspaceShellProps {
   children: React.ReactNode;
 }
 
+export type VizPerformanceMode = "rich" | "minimal";
+
 interface WorkspaceShellContextValue {
   isInsideShell: boolean;
   setHeaderActions: (node: React.ReactNode) => void;
   theme: string;
   customCss: string;
   appearancePrefs: AppearancePreferences;
+  vizMode: VizPerformanceMode;
   setTheme: (theme: string) => void;
   setCustomCss: (css: string) => void;
   setAppearancePrefs: (prefs: AppearancePreferences) => void;
+  setVizMode: (mode: VizPerformanceMode) => void;
   openThemeStudio: () => void;
 }
 
@@ -85,9 +95,11 @@ const WorkspaceShellContext = createContext<WorkspaceShellContextValue>({
   theme: "obsidian",
   customCss: "",
   appearancePrefs: DEFAULT_APPEARANCE_PREFS,
+  vizMode: "rich",
   setTheme: () => {},
   setCustomCss: () => {},
   setAppearancePrefs: () => {},
+  setVizMode: () => {},
   openThemeStudio: () => {},
 });
 
@@ -97,42 +109,48 @@ export function useWorkspaceAppearance() {
 
 const NAV_GROUPS: Array<{
   title: string;
-  items: Array<{ href: string; label: string; icon: React.ComponentType<{ className?: string }>; exact?: boolean }>;
+  items: Array<{
+    href: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    exact?: boolean;
+    requires: WorkspaceNavRequirement;
+  }>;
 }> = [
   {
     title: "Core",
     items: [
-      { href: "/dashboard", label: "Overview", icon: LayoutGrid, exact: true },
-      { href: "/dashboard/github", label: "Git & PRs", icon: GitBranch },
-      { href: "/dashboard/packages", label: "Packages", icon: Package },
-      { href: "/dashboard/analytics", label: "Daily Users", icon: BarChart3 },
+      { href: "/dashboard", label: "Overview", icon: LayoutGrid, exact: true, requires: "always" },
+      { href: "/dashboard/github", label: "Git & PRs", icon: GitBranch, requires: "git" },
+      { href: "/dashboard/packages", label: "Packages", icon: Package, requires: "packages" },
+      { href: "/dashboard/analytics", label: "Daily Users", icon: BarChart3, requires: "analytics" },
     ],
   },
   {
     title: "Observability",
     items: [
-      { href: "/dashboard/crashes", label: "Crashes & Maps", icon: Bug },
-      { href: "/dashboard/traces", label: "Traces (OTEL)", icon: Workflow },
-      { href: "/dashboard/logs", label: "Logs (Loki)", icon: ScrollText },
-      { href: "/dashboard/uptime", label: "Uptime & P95", icon: HeartPulse },
+      { href: "/dashboard/crashes", label: "Crashes & Maps", icon: Bug, requires: "always" },
+      { href: "/dashboard/traces", label: "Traces (OTEL)", icon: Workflow, requires: "traces" },
+      { href: "/dashboard/logs", label: "Logs (Loki)", icon: ScrollText, requires: "logs" },
+      { href: "/dashboard/uptime", label: "Uptime & P95", icon: HeartPulse, requires: "uptime" },
     ],
   },
   {
     title: "Security & AI",
     items: [
-      { href: "/dashboard/security", label: "Security & SBOM", icon: ShieldAlert },
-      { href: "/dashboard/defense", label: "Defense Suite", icon: Sparkles },
-      { href: "/dashboard/mcp", label: "MCP & AI Agents", icon: Bot },
-      { href: "/dashboard/flags", label: "Flags & A/B", icon: Flag },
-      { href: "/dashboard/feedback", label: "Feedback & Releases", icon: MessageSquare },
+      { href: "/dashboard/security", label: "Security & SBOM", icon: ShieldAlert, requires: "security" },
+      { href: "/dashboard/defense", label: "Defense Suite", icon: Sparkles, requires: "defense" },
+      { href: "/dashboard/mcp", label: "MCP & AI Agents", icon: Bot, requires: "mcp" },
+      { href: "/dashboard/flags", label: "Flags & A/B", icon: Flag, requires: "flags" },
+      { href: "/dashboard/feedback", label: "Feedback & Releases", icon: MessageSquare, requires: "feedback" },
     ],
   },
   {
     title: "Platform",
     items: [
-      { href: "/dashboard/revenue", label: "Revenue & Plan", icon: CreditCard },
-      { href: "/dashboard/admin", label: "Org & RBAC Admin", icon: Building2 },
-      { href: "/dashboard/settings", label: "Settings", icon: Settings },
+      { href: "/dashboard/revenue", label: "Revenue & Plan", icon: CreditCard, requires: "revenue" },
+      { href: "/dashboard/admin", label: "Org & RBAC Admin", icon: Building2, requires: "admin" },
+      { href: "/dashboard/settings", label: "Settings", icon: Settings, requires: "always" },
     ],
   },
 ];
@@ -154,6 +172,8 @@ export function WorkspaceShell({
   const [childHeaderActions, setChildHeaderActions] = useState<React.ReactNode>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [showAllNavTabs, setShowAllNavTabs] = useState(false);
+  const [vizMode, setVizModeState] = useState<VizPerformanceMode>("rich");
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isQuickConnectOpen, setIsQuickConnectOpen] = useState(false);
   const [isPackageAdderOpen, setIsPackageAdderOpen] = useState(false);
@@ -172,6 +192,10 @@ export function WorkspaceShell({
     if (isInsideShell) return;
     try {
       setCollapsed(localStorage.getItem("devpulse_sidebar_collapsed") === "1");
+      setShowAllNavTabs(localStorage.getItem("devpulse_nav_show_all") === "1");
+      if (localStorage.getItem("devpulse_viz_mode") === "minimal") {
+        setVizModeState("minimal");
+      }
     } catch {
       // ignore
     }
@@ -226,6 +250,15 @@ export function WorkspaceShell({
 
   const openThemeStudio = useCallback(() => setIsStylingOpen(true), []);
 
+  const setVizMode = useCallback((mode: VizPerformanceMode) => {
+    setVizModeState(mode);
+    try {
+      localStorage.setItem("devpulse_viz_mode", mode);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const providerValue = useMemo<WorkspaceShellContextValue>(
     () => ({
       isInsideShell: true,
@@ -233,12 +266,14 @@ export function WorkspaceShell({
       theme: liveTheme,
       customCss: liveCustomCss,
       appearancePrefs,
+      vizMode,
       setTheme: setLiveTheme,
       setCustomCss: setLiveCustomCss,
       setAppearancePrefs,
+      setVizMode,
       openThemeStudio,
     }),
-    [liveTheme, liveCustomCss, appearancePrefs, openThemeStudio]
+    [liveTheme, liveCustomCss, appearancePrefs, vizMode, setVizMode, openThemeStudio]
   );
 
   const projectList = projects.length > 0 ? projects : [currentProject];
@@ -284,9 +319,34 @@ export function WorkspaceShell({
     });
   };
 
+  const workspaceCaps = getWorkspaceCapabilities(currentProject, isDemo);
+
+  const toggleShowAllNavTabs = () => {
+    setShowAllNavTabs((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("devpulse_nav_show_all", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const totalNavCount = NAV_GROUPS.reduce((acc, g) => acc + g.items.length, 0);
+  const focusedNavGroups = NAV_GROUPS.map((group) => {
+    const items = group.items.filter((item) => {
+      const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
+      return showAllNavTabs || active || isNavRequirementSatisfied(item.requires, workspaceCaps);
+    });
+    return { ...group, items };
+  }).filter((group) => group.items.length > 0);
+  const visibleNavCount = focusedNavGroups.reduce((acc, g) => acc + g.items.length, 0);
+  const hiddenNavCount = Math.max(0, totalNavCount - visibleNavCount);
+
   const renderNavLinks = (onClick?: () => void, isRail = false) => (
     <div className="space-y-3.5 px-2.5">
-      {NAV_GROUPS.map((group) => (
+      {focusedNavGroups.map((group) => (
         <div key={group.title} className="space-y-1">
           {!isRail && (
             <div className="px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
@@ -321,6 +381,20 @@ export function WorkspaceShell({
           </nav>
         </div>
       ))}
+      {!isRail && (hiddenNavCount > 0 || showAllNavTabs) && (
+        <div className="pt-1 px-1">
+          <button
+            type="button"
+            onClick={toggleShowAllNavTabs}
+            className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800/80 text-[11px] text-zinc-400 hover:text-zinc-200 transition flex items-center justify-between"
+          >
+            <span>{showAllNavTabs ? "Focused view" : "All workspace tools"}</span>
+            <span className="font-mono text-[10px] text-indigo-300">
+              {showAllNavTabs ? "Slim" : `+${hiddenNavCount}`}
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 
@@ -389,15 +463,17 @@ export function WorkspaceShell({
             <Wand2 className="w-3.5 h-3.5 shrink-0" />
             {!collapsed && <span>Quick Connect Link</span>}
           </button>
-          <button
-            type="button"
-            onClick={() => setIsPackageAdderOpen(true)}
-            title="Add Package / Extension"
-            className="w-full flex items-center justify-center gap-2 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold transition"
-          >
-            <Package className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            {!collapsed && <span>Add Package / Extension</span>}
-          </button>
+          {(workspaceCaps.hasPackages || showAllNavTabs) && (
+            <button
+              type="button"
+              onClick={() => setIsPackageAdderOpen(true)}
+              title="Add Package / Extension"
+              className="w-full flex items-center justify-center gap-2 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold transition"
+            >
+              <Package className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              {!collapsed && <span>Add Package / Extension</span>}
+            </button>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto py-3">
@@ -581,6 +657,24 @@ export function WorkspaceShell({
             </button>
             <button
               type="button"
+              onClick={() => setVizMode(vizMode === "rich" ? "minimal" : "rich")}
+              aria-pressed={vizMode === "rich"}
+              className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
+                vizMode === "rich"
+                  ? "bg-indigo-600/15 hover:bg-indigo-600/25 border-indigo-500/40 text-indigo-200"
+                  : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300"
+              }`}
+              title={
+                vizMode === "rich"
+                  ? "3D WebGL visualizations enabled — click to switch to lightweight 2D mode"
+                  : "Lite 2D mode active — click to enable interactive 3D WebGL charts"
+              }
+            >
+              <Box className="w-3.5 h-3.5 text-cyan-400" />
+              <span>{vizMode === "rich" ? "3D" : "Lite 2D"}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setIsStylingOpen(true)}
               className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 font-medium transition"
               title="Theme, Appearance & Scoped CSS Studio"
@@ -589,15 +683,17 @@ export function WorkspaceShell({
               <span>Theme</span>
             </button>
             {effectiveRightActions}
-            <button
-              type="button"
-              onClick={() => setIsPackageAdderOpen(true)}
-              className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold transition"
-              title="Search & add npm, PyPI, Crates, Docker, VS Code, MCP, or Go packages"
-            >
-              <Package className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Add Package</span>
-            </button>
+            {workspaceCaps.hasPackages && (
+              <button
+                type="button"
+                onClick={() => setIsPackageAdderOpen(true)}
+                className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold transition"
+                title="Search & add npm, PyPI, Crates, Docker, VS Code, MCP, or Go packages"
+              >
+                <Package className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Add Package</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsBillingOpen(true)}

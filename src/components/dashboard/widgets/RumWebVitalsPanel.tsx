@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { Gauge } from "lucide-react";
 import type { RumWebVitalsSummary, VitalMetricName } from "@/lib/analytics/rum-vitals";
+import { Plotly3DCard } from "@/components/charts/Plotly3DCard";
+import { buildWebVitals3DFigure } from "@/lib/charts/plotly-builders";
 
 const VITAL_META: Array<{
   metric: VitalMetricName;
@@ -125,6 +127,15 @@ export function RumWebVitalsPanel({ summary }: { summary?: RumWebVitalsSummary |
           );
         })}
       </div>
+
+      {rows.length > 0 && (
+        <Plotly3DCard
+          title={`3D Core Web Vitals Cluster (${groupBy})`}
+          subtitle="Interactive LCP × INP × CLS plot — green cube marks Google Good thresholds"
+          height={295}
+          buildFigure={(palette) => buildWebVitals3DFigure(rows, groupBy, palette)}
+        />
+      )}
 
       {rows.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-zinc-800">

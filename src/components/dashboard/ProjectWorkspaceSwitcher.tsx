@@ -24,11 +24,16 @@ export interface ProjectSummary {
   name: string;
   slug: string;
   githubRepo?: string | null;
+  gitRepo?: string | null;
   npmPackage?: string | null;
   pypiPackage?: string | null;
   rustCrate?: string | null;
   goModule?: string | null;
   dockerImage?: string | null;
+  vscodeExtension?: string | null;
+  mcpServerName?: string | null;
+  stackPreset?: string | null;
+  hasRevenue?: boolean;
   telemetryApiKey?: string | null;
   theme?: string | null;
   customCss?: string | null;

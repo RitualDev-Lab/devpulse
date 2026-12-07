@@ -31,6 +31,8 @@ import { ReleaseTimelineDetails } from "../widgets/ReleaseTimelineDetails";
 import { ChartTableToggle } from "../widgets/ChartTableToggle";
 import { formatMetricNumber } from "@/lib/charts/formatters";
 import { securitySummaryKey } from "@/lib/integrations/registry-adapter";
+import { EChartCard } from "@/components/charts/EChartCard";
+import { buildPackageEcosystemHierarchyOption } from "@/lib/charts/echarts-builders";
 
 export function PackagesFullView({ workspace }: { workspace: LoadedWorkspaceReady }) {
   const router = useRouter();
@@ -49,6 +51,7 @@ export function PackagesFullView({ workspace }: { workspace: LoadedWorkspaceRead
   const [pkgToken, setPkgToken] = useState("");
   const [savingPkg, setSavingPkg] = useState(false);
   const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
+  const [hierarchyMode, setHierarchyMode] = useState<"treemap" | "sunburst">("treemap");
 
   const toggleSeries = (key: string) =>
     setHiddenSeries((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -354,6 +357,53 @@ export function PackagesFullView({ workspace }: { workspace: LoadedWorkspaceRead
             </table>
           </div>
         </div>
+
+        {/* Ecosystem & Version Distribution Treemap / Sunburst */}
+        {hasAnyPackage && (
+          <EChartCard
+            title="Ecosystem & Version Share Breakdown"
+            subtitle="Interactive visual distribution across connected registries, versions, and secondary packages"
+            height={280}
+            actions={
+              <div className="inline-flex rounded-lg bg-zinc-950 border border-zinc-800 p-0.5 text-[10px]">
+                {(["treemap", "sunburst"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setHierarchyMode(m)}
+                    className={`px-2 py-0.5 rounded-md capitalize font-semibold transition ${
+                      hierarchyMode === m ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            }
+            buildOption={(palette) =>
+              buildPackageEcosystemHierarchyOption(
+                {
+                  npmPackage: project.npmPackage,
+                  pypiPackage: project.pypiPackage,
+                  rustCrate: project.rustCrate,
+                  goModule: project.goModule,
+                  dockerImage: project.dockerImage,
+                  vscodeExtension: project.vscodeExtension,
+                  npmStats: initialData.npmStats,
+                  pypiStats: initialData.pypiStats,
+                  rustStats: initialData.rustStats,
+                  goStats: initialData.goStats || null,
+                  dockerStats: initialData.dockerStats || null,
+                  vscodeStats: initialData.vscodeStats,
+                  extraPackages: initialData.extraPackages || [],
+                },
+                hierarchyMode,
+                palette
+              )
+            }
+            emptyMessage="Waiting for package download snapshots to populate ecosystem share."
+          />
+        )}
 
         {/* Active Ecosystem Cards */}
         {hasAnyPackage && (

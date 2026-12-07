@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { Bot, RefreshCw, ShieldCheck, ShieldOff, DollarSign, Clock, AlertTriangle, Play } from "lucide-react";
+import { Bot, RefreshCw, ShieldCheck, ShieldOff, DollarSign, Clock, AlertTriangle, Play, Copy, Check, Terminal } from "lucide-react";
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import type { AggregatedMcpToolMetric } from "@/lib/integrations/mcp-analytics";
-import { DEVPULSE_MCP_TOOLS } from "@/lib/integrations/mcp-policy";
+import { DEVPULSE_MCP_TOOLS, isBuiltinDevPulseMcpTool } from "@/lib/integrations/mcp-policy";
+import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { displaySnippetKey } from "@/lib/security/mask-key";
+import { ForceGraph3DCard } from "@/components/charts/ForceGraph3DCard";
+import { buildMcpAgent3DGraph } from "@/lib/charts/three-graph";
+import { EChartCard } from "@/components/charts/EChartCard";
+import { buildMcpScatter3DOption } from "@/lib/charts/echarts-builders";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { useWorkspaceData } from "../WorkspaceCacheContext";
 
@@ -67,7 +73,9 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
   const [policyBusy, setPolicyBusy] = useState<string | null>(null);
   const [budgetUsd, setBudgetUsd] = useState<number>(5);
   const [simTool, setSimTool] = useState<string>(DEVPULSE_MCP_TOOLS[0]);
+  const [simCustomTool, setSimCustomTool] = useState<string>("");
   const [simOutput, setSimOutput] = useState<string | null>(null);
+  const [copiedMcpSnippet, setCopiedMcpSnippet] = useState(false);
 
   const loadMcp = useCallback(async () => {
     if (isDemo) {
@@ -88,6 +96,14 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
     void loadMcp();
   }, [loadMcp]);
 
+  const allKnownTools = Array.from(
+    new Set([
+      ...(data.tools || []).map((t) => t.toolName),
+      ...DEVPULSE_MCP_TOOLS,
+      ...(data.policy?.allowedTools || []),
+    ])
+  );
+
   const toggleToolPolicy = async (toolName: string) => {
     if (isDemo) return;
     setPolicyBusy(toolName);
@@ -96,13 +112,15 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
       if (currentAllowed.has(toolName)) currentAllowed.delete(toolName);
       else currentAllowed.add(toolName);
       const nextList = Array.from(currentAllowed);
+      const allPermitted =
+        allKnownTools.length > 0 && allKnownTools.every((t) => nextList.includes(t));
       const res = await fetch("/api/v1/mcp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "configure",
           projectId: project.id,
-          allowedTools: nextList.length === DEVPULSE_MCP_TOOLS.length ? null : nextList,
+          allowedTools: allPermitted ? null : nextList,
         }),
       });
       if (res.ok) await loadMcp();
@@ -110,6 +128,25 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
       setPolicyBusy(null);
     }
   };
+
+  const maskedKey = displaySnippetKey(project.telemetryApiKey, false);
+  const copyableKey = project.telemetryApiKey?.trim() || "dp_live_your_api_key";
+  const buildExternalMcpSnippet = (key: string) =>
+`# Call from any MCP server or AI agent (even in another Git repo)
+curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "action": "complete",
+    "toolName": "my_custom_tool",
+    "outcome": "allowed",
+    "durationMs": 142,
+    "model": "gpt-4o-mini",
+    "inputTokens": 450,
+    "outputTokens": 180,
+    "costMicroUsd": 350,
+    "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+  }'`;
 
   const chartSeries = Object.entries(data.daily || {})
     .sort(([a], [b]) => a.localeCompare(b))
@@ -238,6 +275,41 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
           </div>
         </div>
 
+        {/* 3D MCP Tool Latency × Tokens × Cost Scatter (ECharts GL) */}
+        <EChartCard
+          title="3D Tool Efficiency Cluster (Latency × Tokens × Cost)"
+          subtitle="Orbit interactive 3D scatter comparing p50 latency, token footprint, and USD spend per MCP tool"
+          requiresGl
+          height={300}
+          buildOption={(palette) => buildMcpScatter3DOption(data.tools || [], palette)}
+          emptyMessage="Record MCP tool invocations to plot 3D latency, token, and cost efficiency."
+        />
+
+        {/* 3D AI Agent & MCP Tool Constellation */}
+        <ForceGraph3DCard
+          title="3D AI Agent & MCP Tool Constellation"
+          subtitle="Live 3D topology of agent hub, built-in/external tools, call volume pulses, and allowlist status"
+          buildDataset={(palette) =>
+            buildMcpAgent3DGraph(
+              project.mcpServerName || project.name,
+              data.tools || [],
+              data.policy?.allowedTools || [],
+              data.policy?.mode || "all_allowed",
+              palette
+            )
+          }
+          onSelectNode={(node) => {
+            if (node.role === "tool") {
+              if (allKnownTools.includes(node.id)) {
+                setSimTool(node.id);
+                setSimCustomTool("");
+              } else {
+                setSimCustomTool(node.id);
+              }
+            }
+          }}
+        />
+
         {/* Policy Dry-Run Simulator & Monthly Budget Threshold */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
@@ -249,21 +321,31 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
               <select
                 value={simTool}
                 onChange={(e) => setSimTool(e.target.value)}
-                className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white"
+                className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white"
               >
-                {DEVPULSE_MCP_TOOLS.map((t) => (
+                {allKnownTools.map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}
               </select>
+              <input
+                type="text"
+                value={simCustomTool}
+                onChange={(e) => setSimCustomTool(e.target.value)}
+                placeholder="Or custom tool (e.g., search_docs)"
+                className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white placeholder-zinc-500"
+              />
               <button
                 type="button"
                 onClick={() => {
-                  const allowed = data.policy.allowedTools.includes(simTool);
-                  const row = data.tools.find((t) => t.toolName === simTool);
+                  const targetTool = simCustomTool.trim() || simTool;
+                  const allowed =
+                    data.policy.mode === "all_allowed" ||
+                    data.policy.allowedTools.includes(targetTool);
+                  const row = data.tools.find((t) => t.toolName === targetTool);
                   setSimOutput(
                     allowed
-                      ? `ALLOW — '${simTool}' permitted by policy (avg p50 ${row?.p50DurationMs ?? 120}ms, ~$${row?.estimatedCostUsd.toFixed(4) ?? "0.0010"}/30d)`
-                      : `DENY (403) — '${simTool}' is blocked by workspace MCP allowlist`
+                      ? `ALLOW — '${targetTool}' permitted by policy (avg p50 ${row?.p50DurationMs ?? 120}ms, ~$${row?.estimatedCostUsd.toFixed(4) ?? "0.0010"}/30d)`
+                      : `DENY (403) — '${targetTool}' is blocked by workspace MCP allowlist`
                   );
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
@@ -339,12 +421,24 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60">
-                {DEVPULSE_MCP_TOOLS.map((toolName) => {
+                {allKnownTools.map((toolName) => {
                   const row = data.tools.find((t) => t.toolName === toolName);
-                  const allowed = data.policy.allowedTools.includes(toolName);
+                  const allowed =
+                    data.policy.mode === "all_allowed" ||
+                    data.policy.allowedTools.includes(toolName);
+                  const isExternal = !isBuiltinDevPulseMcpTool(toolName);
                   return (
                     <tr key={toolName} className="hover:bg-zinc-950/40">
-                      <td className="px-4 py-2.5 font-mono text-white font-semibold">{toolName}</td>
+                      <td className="px-4 py-2.5 font-mono text-white font-semibold">
+                        <div className="flex items-center gap-2">
+                          <span>{toolName}</span>
+                          {isExternal && (
+                            <span className="text-[10px] font-sans font-medium px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                              External
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-4 py-2.5 font-mono text-zinc-200">{row?.calls ?? 0}</td>
                       <td className="px-4 py-2.5 font-mono text-cyan-300">
                         {row ? `${row.p50DurationMs}ms / ${row.p95DurationMs}ms` : "—"}
@@ -379,6 +473,36 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
               </tbody>
             </table>
           </div>
+        </section>
+
+        {/* External Repo MCP Server & AI Agent Telemetry Setup */}
+        <section className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-cyan-400" />
+                <span>Send Custom Tool Calls from External Git Repos or AI Agents</span>
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Any external MCP server or agent can log custom <code className="font-mono text-zinc-300">toolName</code> invocations directly to <code className="font-mono text-zinc-300">POST /api/v1/mcp</code> for per-tool latency, token, cost, and error charts.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(buildExternalMcpSnippet(copyableKey));
+                setCopiedMcpSnippet(true);
+                setTimeout(() => setCopiedMcpSnippet(false), 1800);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200"
+            >
+              {copiedMcpSnippet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedMcpSnippet ? "Copied snippet" : "Copy cURL"}</span>
+            </button>
+          </div>
+          <pre className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-cyan-200/90 overflow-x-auto leading-relaxed">
+            {buildExternalMcpSnippet(maskedKey)}
+          </pre>
         </section>
       </div>
     </WorkspaceShell>

@@ -2,7 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildFunnelResults, parseFunnelSteps } from "../src/lib/analytics/engagement";
 import { summarizeRevenueAtRisk } from "../src/lib/revenue/revenue-risk";
-import { DEVPULSE_MCP_TOOLS, parseMcpToolAllowlist } from "../src/lib/integrations/mcp-policy";
+import {
+  DEVPULSE_MCP_TOOLS,
+  normalizeMcpToolName,
+  parseMcpToolAllowlist,
+  sanitizeMcpAllowedToolsInput,
+} from "../src/lib/integrations/mcp-policy";
+import { aggregateMcpMetrics } from "../src/lib/integrations/mcp-analytics";
 
 const now = new Date("2025-05-20T12:00:00.000Z");
 
@@ -62,4 +68,53 @@ test("MCP allowlists default open only when no policy exists, invalid policies f
   assert.equal(parseMcpToolAllowlist(null), null);
   assert.deepEqual(parseMcpToolAllowlist("[\"list_crashes\",\"bad\",\"list_crashes\"]"), ["list_crashes"]);
   assert.deepEqual(parseMcpToolAllowlist("not-json"), []);
+});
+
+test("custom external MCP tool names are validated, preserved in allowlists, and aggregated", () => {
+  assert.equal(normalizeMcpToolName(" search_docs "), "search_docs");
+  assert.equal(normalizeMcpToolName("github.create_issue"), "github.create_issue");
+  assert.equal(normalizeMcpToolName("rag/query:v2"), "rag/query:v2");
+  assert.equal(normalizeMcpToolName("bad tool"), null);
+  assert.equal(normalizeMcpToolName(""), null);
+  assert.equal(normalizeMcpToolName("a".repeat(121)), null);
+
+  assert.deepEqual(
+    parseMcpToolAllowlist("[\"search_docs\",\"github.create_issue\",\"bad tool\",\"search_docs\"]", {
+      allowCustom: true,
+    }),
+    ["search_docs", "github.create_issue"]
+  );
+  assert.equal(sanitizeMcpAllowedToolsInput(["search_docs", "bad tool"], { allowCustom: true }), "invalid");
+  assert.deepEqual(
+    sanitizeMcpAllowedToolsInput([" search_docs ", "list_crashes", "search_docs"], { allowCustom: true }),
+    ["search_docs", "list_crashes"]
+  );
+
+  const agg = aggregateMcpMetrics([
+    {
+      toolName: "search_docs",
+      outcome: "allowed",
+      durationMs: 120,
+      inputTokens: 400,
+      outputTokens: 100,
+      costMicroUsd: 2500,
+      createdAt: "2026-12-07 08:00:00",
+    },
+    {
+      toolName: "search_docs",
+      outcome: "error",
+      durationMs: 300,
+      inputTokens: 200,
+      outputTokens: 0,
+      costMicroUsd: 1000,
+      createdAt: "2026-12-07 08:05:00",
+    },
+  ]);
+  assert.equal(agg.totalCalls, 2);
+  assert.equal(agg.errorCount, 1);
+  assert.equal(agg.totalTokens, 700);
+  assert.equal(agg.tools[0].toolName, "search_docs");
+  assert.equal(agg.tools[0].p50DurationMs, 120);
+  assert.equal(agg.tools[0].p95DurationMs, 300);
+  assert.equal(agg.tools[0].estimatedCostUsd, 0.0035);
 });

@@ -5,6 +5,11 @@ import { BarChart3, Users, Globe, Laptop } from "lucide-react";
 import {
   AreaChart,
   Area,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
   XAxis,
   YAxis,
   Tooltip,
@@ -14,6 +19,9 @@ import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { useWorkspaceData } from "../WorkspaceCacheContext";
 import { WebAnalyticsCard } from "../widgets/WebAnalyticsCard";
+import { InteractiveGlobeCard } from "../widgets/InteractiveGlobeCard";
+import { EChartCard } from "@/components/charts/EChartCard";
+import { buildTrafficBar3DOption } from "@/lib/charts/echarts-builders";
 import { LanguageSdkTabs } from "../LanguageSdkTabs";
 import { ExternalAnalyticsHub } from "../ExternalAnalyticsHub";
 import { EngagementAnalyticsPanel } from "../EngagementAnalyticsPanel";
@@ -153,35 +161,146 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
           </ChartTableToggle>
         </div>
 
-        {/* Top Pages & Top Custom Events Breakdown */}
+        {/* 3D Daily Channel Velocity Bar Chart (ECharts GL) */}
+        {cohortSeries.length > 0 && (
+          <EChartCard
+            title="3D Daily Web vs. App/CLI Velocity"
+            subtitle="Interactive ECharts GL 3D bars comparing daily web and desktop/CLI events"
+            requiresGl
+            height={285}
+            buildOption={(palette) => buildTrafficBar3DOption(cohortSeries, palette)}
+            emptyMessage="Send web or app telemetry events to render 3D daily channel bars."
+          />
+        )}
+
+        {/* Interactive Traffic Globe + Platform & Device Split Donut */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-8">
+            <InteractiveGlobeCard
+              title="Global Audience Traffic Globe"
+              subtitle="Live edge country distribution for web pageviews & SDK sessions"
+              mode="traffic"
+              points={(summary?.topCountries || []).map((c) => ({
+                code: c.country,
+                count: c.count,
+              }))}
+              emptyMessage="Send traffic via the Native <script> tag or SDK to see live visitor countries on the globe."
+            />
+          </div>
+
+          <div className="xl:col-span-4 p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between space-y-3">
+            <div>
+              <h2 className="text-sm font-bold text-white">Device &amp; Platform Split</h2>
+              <p className="text-xs text-zinc-400">Desktop vs Mobile &amp; Web vs App ratios</p>
+            </div>
+            {(() => {
+              const desktop = summary?.devices?.desktop || 0;
+              const mobile = summary?.devices?.mobile || 0;
+              const deviceTotal = desktop + mobile;
+              const pieData =
+                deviceTotal > 0
+                  ? [
+                      { name: "Desktop", value: desktop, color: "#22d3ee" },
+                      { name: "Mobile", value: mobile, color: "#a855f7" },
+                    ]
+                  : [];
+              return (
+                <div className="space-y-3">
+                  <div className="h-44 min-w-0">
+                    {pieData.length > 0 ? (
+                      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 260, height: 176 }}>
+                        <PieChart>
+                          <Pie
+                            data={pieData}
+                            dataKey="value"
+                            nameKey="name"
+                            innerRadius={44}
+                            outerRadius={68}
+                            paddingAngle={4}
+                            stroke="none"
+                          >
+                            {pieData.map((entry) => (
+                              <Cell key={entry.name} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <div className="h-full rounded-xl bg-zinc-950/60 border border-zinc-800/70 flex items-center justify-center text-xs text-zinc-500">
+                        Waiting for device telemetry
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                    <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800">
+                      <span className="text-zinc-400 block text-[10px]">DESKTOP</span>
+                      <span className="text-cyan-300 font-bold text-sm">{desktop.toLocaleString()}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800">
+                      <span className="text-zinc-400 block text-[10px]">MOBILE</span>
+                      <span className="text-purple-300 font-bold text-sm">{mobile.toLocaleString()}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+
+        {/* Graphical Top Pages & Top Custom Events Bar Charts */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Top Pages</h3>
+          <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Top Pages (Hits)</h3>
             {(summary?.topPages || []).length === 0 ? (
               <p className="text-xs text-zinc-500">No web pageviews recorded yet.</p>
             ) : (
-              <div className="space-y-1.5">
-                {(summary?.topPages || []).slice(0, 6).map((p) => (
-                  <div key={p.path} className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-zinc-200 truncate">{p.path}</span>
-                    <span className="text-cyan-300 font-semibold">{p.count}</span>
-                  </div>
-                ))}
+              <div className="h-52 min-w-0">
+                <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 380, height: 208 }}>
+                  <BarChart
+                    layout="vertical"
+                    data={(summary?.topPages || []).slice(0, 6).map((p) => ({
+                      label: p.path.length > 26 ? `${p.path.slice(0, 24)}…` : p.path,
+                      count: p.count,
+                    }))}
+                    margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                  >
+                    <XAxis type="number" tick={{ fill: "#71717a", fontSize: 10 }} />
+                    <YAxis type="category" dataKey="label" width={115} tick={{ fill: "#d4d4d8", fontSize: 10 }} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }}
+                    />
+                    <Bar dataKey="count" name="Pageviews" fill="#22d3ee" radius={[0, 6, 6, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             )}
           </div>
-          <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
+          <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Top Custom Events</h3>
             {(summary?.topCustomEvents || []).length === 0 ? (
               <p className="text-xs text-zinc-500">No custom events recorded yet.</p>
             ) : (
-              <div className="space-y-1.5">
-                {(summary?.topCustomEvents || []).slice(0, 6).map((ev) => (
-                  <div key={ev.event} className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-zinc-200 truncate">{ev.event}</span>
-                    <span className="text-purple-300 font-semibold">{ev.count}</span>
-                  </div>
-                ))}
+              <div className="h-52 min-w-0">
+                <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 380, height: 208 }}>
+                  <BarChart
+                    layout="vertical"
+                    data={(summary?.topCustomEvents || []).slice(0, 6).map((ev) => ({
+                      label: ev.event.length > 26 ? `${ev.event.slice(0, 24)}…` : ev.event,
+                      count: ev.count,
+                    }))}
+                    margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                  >
+                    <XAxis type="number" tick={{ fill: "#71717a", fontSize: 10 }} />
+                    <YAxis type="category" dataKey="label" width={115} tick={{ fill: "#d4d4d8", fontSize: 10 }} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }}
+                    />
+                    <Bar dataKey="count" name="Events" fill="#a855f7" radius={[0, 6, 6, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             )}
           </div>

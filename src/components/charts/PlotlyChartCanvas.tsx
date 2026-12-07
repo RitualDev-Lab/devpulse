@@ -1,0 +1,61 @@
+"use client";
+
+import React, { useEffect, useRef } from "react";
+import Plotly from "plotly.js-gl3d-dist-min";
+import type { PlotlyFigureSpec } from "@/lib/charts/plotly-builders";
+
+interface PlotlyChartCanvasProps {
+  figure: PlotlyFigureSpec;
+  height?: number;
+  onPlotError?: () => void;
+}
+
+export default function PlotlyChartCanvas({
+  figure,
+  height = 310,
+  onPlotError,
+}: PlotlyChartCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const onErrorRef = useRef(onPlotError);
+  onErrorRef.current = onPlotError;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !figure.hasData) return;
+
+    let cancelled = false;
+    Plotly.react(el, figure.data, figure.layout, figure.config).catch(() => {
+      if (!cancelled) onErrorRef.current?.();
+    });
+
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!cancelled && el) {
+              try {
+                Plotly.Plots.resize(el);
+              } catch {
+                // ignore transient resize error during unmount
+              }
+            }
+          })
+        : null;
+    observer?.observe(el);
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      try {
+        Plotly.purge(el);
+      } catch {
+        // ignore purge cleanup failure
+      }
+    };
+  }, [figure]);
+
+  return (
+    <div className="w-full rounded-xl bg-zinc-950/90 border border-zinc-800/90 overflow-hidden p-1.5">
+      <div ref={containerRef} style={{ height }} className="w-full" />
+    </div>
+  );
+}

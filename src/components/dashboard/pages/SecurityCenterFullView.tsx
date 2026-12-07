@@ -19,6 +19,10 @@ import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import type { CveSeverity, SbomInventoryReport, SbomVulnerability } from "@/lib/security/sbom";
 import type { ServiceTopologySnapshot } from "@/lib/idp/topology";
 import { analyzeSupplyChainBehavior } from "@/lib/security/watchdog";
+import { ForceGraph3DCard } from "@/components/charts/ForceGraph3DCard";
+import { buildTopology3DGraph } from "@/lib/charts/three-graph";
+import { EChartCard } from "@/components/charts/EChartCard";
+import { buildSbomSunburstOption } from "@/lib/charts/echarts-builders";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { useWorkspaceData } from "../WorkspaceCacheContext";
 
@@ -314,6 +318,16 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
           </div>
         </div>
 
+        {/* SBOM Ecosystem & CVE Sunburst */}
+        {report && report.packages.length > 0 && (
+          <EChartCard
+            title="SBOM Inventory & CVE Severity Sunburst"
+            subtitle="Interactive ring map from ecosystem -> package -> OSV.dev advisory severity"
+            height={280}
+            buildOption={(palette) => buildSbomSunburstOption(report.packages, palette)}
+          />
+        )}
+
         {/* CVE Severity Queue */}
         <section className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -575,6 +589,13 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
                 {topology.defense.totalBlocked24h} threats mitigated (24h)
               </span>
             </div>
+
+            <ForceGraph3DCard
+              title="3D Service & Defense Mesh"
+              subtitle="Drag to orbit interactive services, dependencies, APIs, and defense shields"
+              buildDataset={(palette) => buildTopology3DGraph(topology, palette)}
+              emptyMessage="Add catalog-info.yaml or connect a Git repo to render the 3D service mesh."
+            />
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
               <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">

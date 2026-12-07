@@ -246,7 +246,7 @@ export function IntegrationsModal({
                 {mcpAllowedTools === null ? "Restrict tools" : "Allow all tools"}
               </button>}
             </div>
-            {mcpAllowedTools !== null && <div className="grid grid-cols-2 gap-1.5">{DEVPULSE_MCP_TOOLS.map((tool) => <label key={tool} className="flex items-center gap-2 text-[11px] text-zinc-300"><input type="checkbox" disabled={!canManageMcpPolicy} checked={mcpAllowedTools.includes(tool)} onChange={(event) => setMcpAllowedTools((current) => event.target.checked ? [...(current || []), tool] : (current || []).filter((value) => value !== tool))} />{tool}</label>)}</div>}
+            {mcpAllowedTools !== null && <div className="grid grid-cols-2 gap-1.5">{Array.from(new Set([...DEVPULSE_MCP_TOOLS, ...mcpAllowedTools])).map((tool) => <label key={tool} className="flex items-center gap-2 text-[11px] text-zinc-300"><input type="checkbox" disabled={!canManageMcpPolicy} checked={mcpAllowedTools.includes(tool)} onChange={(event) => setMcpAllowedTools((current) => event.target.checked ? [...(current || []), tool] : (current || []).filter((value) => value !== tool))} />{tool}</label>)}</div>}
             <p className="text-[10px] text-zinc-500">{canManageMcpPolicy ? "Allowlist policy is enforced by the official DevPulse MCP client and logged for audit." : "Only workspace owners and admins can change this security policy."}</p>
           </div>
 

@@ -7,7 +7,7 @@ import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { verifyGitHubRepoOwnership } from "@/lib/security/github-ownership";
 import { apiError } from "@/lib/security/api-error";
-import { DEVPULSE_MCP_TOOLS } from "@/lib/integrations/mcp-policy";
+import { sanitizeMcpAllowedToolsInput } from "@/lib/integrations/mcp-policy";
 import { ECOSYSTEM_WIDGET_DEFS } from "@/lib/dashboard/ecosystem-widgets";
 import { syncEcosystemWidgetsAndSnapshots } from "@/lib/dashboard/snapshots";
 
@@ -60,9 +60,15 @@ export async function POST(req: NextRequest) {
       const trimmed = val.trim();
       return trimmed.length > 0 ? trimmed : null;
     };
-    if (mcpAllowedTools !== undefined && mcpAllowedTools !== null &&
-      (!Array.isArray(mcpAllowedTools) || mcpAllowedTools.some((tool: unknown) => typeof tool !== "string" || !DEVPULSE_MCP_TOOLS.includes(tool as (typeof DEVPULSE_MCP_TOOLS)[number])))) {
-      return NextResponse.json({ error: "mcpAllowedTools must be null or a list of supported MCP tools" }, { status: 400 });
+    const sanitizedAllowedTools =
+      mcpAllowedTools === undefined
+        ? undefined
+        : sanitizeMcpAllowedToolsInput(mcpAllowedTools, { allowCustom: true });
+    if (sanitizedAllowedTools === "invalid") {
+      return NextResponse.json(
+        { error: "mcpAllowedTools must be null or a list of valid MCP tool names (1-120 chars: A-Z, a-z, 0-9, . _ : / -)" },
+        { status: 400 }
+      );
     }
     if (mcpAllowedTools !== undefined && !access.canManageSecurity) {
       await recordAuditEvent({ userId: user.id, actorUsername: user.githubUsername, organizationId: access.project.organizationId, projectId: access.project.id, action: "mcp.policy_update_denied", resourceType: "mcp_policy", resourceId: access.project.id, status: "denied", headers: req.headers, metadata: { role: access.role } });
@@ -120,8 +126,8 @@ export async function POST(req: NextRequest) {
       .update(projects)
       .set({
         ...nextFields,
-        ...(mcpAllowedTools !== undefined
-          ? { mcpAllowedToolsJson: mcpAllowedTools === null ? null : JSON.stringify(Array.from(new Set(mcpAllowedTools))) }
+        ...(sanitizedAllowedTools !== undefined
+          ? { mcpAllowedToolsJson: sanitizedAllowedTools === null ? null : JSON.stringify(sanitizedAllowedTools) }
           : {}),
       })
       .where(eq(projects.id, projectId));

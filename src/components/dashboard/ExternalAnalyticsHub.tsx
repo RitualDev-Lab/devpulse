@@ -38,6 +38,76 @@ interface ParsedMeta {
   note?: string;
 }
 
+type AnalyticsProviderOption = "native_script" | "ga4" | "plausible" | "posthog" | "umami" | "oci_server";
+
+interface ProviderMeta {
+  id: AnalyticsProviderOption;
+  title: string;
+  sub: string;
+  guideTitle: string;
+  guideBody: string;
+  codeHint?: string;
+  accentClass: string;
+}
+
+const PROVIDER_META: Record<AnalyticsProviderOption, ProviderMeta> = {
+  native_script: {
+    id: "native_script",
+    title: "Native <script>",
+    sub: "No GA Needed",
+    guideTitle: "DevPulse Zero-Cookie Web Tracker (No 3rd-Party Analytics Account Needed)",
+    guideBody:
+      "Add one defer <script> tag to your HTML <head> or root layout to track pageviews, referrers, devices, countries, and client crashes automatically — works on Next.js, Vite, static HTML, OCI Nginx, Vercel, and Netlify without cookies.",
+    accentClass: "bg-emerald-950/30 border-emerald-500/30 text-emerald-200",
+  },
+  ga4: {
+    id: "ga4",
+    title: "Google Analytics 4",
+    sub: "GA4 Data API",
+    guideTitle: "GA4 Data API Setup (30-Day Users, Sessions, Pageviews & Bounce Rate)",
+    guideBody:
+      "1. Find your numeric Property ID in GA4 Admin -> Property Details (e.g. 391827450). 2. Enable Google Analytics Data API in Google Cloud, create a Service Account JSON key, and grant its client_email Viewer access in GA4 (or paste a short-lived OAuth Bearer token).",
+    accentClass: "bg-indigo-950/30 border-indigo-500/30 text-indigo-200",
+  },
+  plausible: {
+    id: "plausible",
+    title: "Plausible",
+    sub: "Stats API",
+    guideTitle: "Plausible Stats API Setup (Privacy-First Web Analytics)",
+    guideBody:
+      "1. Enter your site domain exactly as registered in Plausible (e.g. myapp.com). 2. Create a Stats API Key in Plausible Account Settings -> API Keys. 3. Leave Host blank for https://plausible.io, or enter your self-hosted HTTPS URL.",
+    accentClass: "bg-cyan-950/30 border-cyan-500/30 text-cyan-200",
+  },
+  posthog: {
+    id: "posthog",
+    title: "PostHog",
+    sub: "Trends API",
+    guideTitle: "PostHog Product & Web Trends Setup",
+    guideBody:
+      "1. Copy your numeric Project ID from PostHog Project Settings. 2. Generate a Personal API Key (Insight: Read permission). 3. Leave Host blank for US Cloud (https://us.posthog.com), or enter https://eu.posthog.com / your self-hosted HTTPS URL.",
+    accentClass: "bg-amber-950/30 border-amber-500/30 text-amber-200",
+  },
+  umami: {
+    id: "umami",
+    title: "Umami",
+    sub: "Self-Hosted",
+    guideTitle: "Umami Self-Hosted / Cloud Analytics Setup",
+    guideBody:
+      "1. Copy your Website UUID from Umami Settings -> Websites. 2. Enter your Umami base URL (e.g. https://analytics.yourdomain.com). 3. Provide an API Bearer token (optional if your Umami stats endpoint is public).",
+    accentClass: "bg-purple-950/30 border-purple-500/30 text-purple-200",
+  },
+  oci_server: {
+    id: "oci_server",
+    title: "Custom JSON",
+    sub: "Any Server / URL",
+    guideTitle: "Custom JSON / Server Metrics Endpoint (No Vendor Lock-In)",
+    guideBody:
+      "Expose any public HTTPS endpoint returning JSON with counts (also accepts dau/visitors, visits, pageviews/requests, and optional cpuPercent). Add an optional Bearer token if your endpoint requires auth.",
+    codeHint: '{ "activeUsers": 142, "sessions": 210, "pageViews": 680, "cpuPercent": 18 }',
+    accentClass: "bg-emerald-950/30 border-emerald-500/30 text-emerald-200",
+  },
+};
+
 const DEMO_ANALYTICS_CONNECTORS: ExternalConnector[] = [
   {
     id: "demo_ext_plausible",
@@ -106,7 +176,7 @@ export function ExternalAnalyticsHub({
   const [loading, setLoading] = useState(!isDemo);
   const [showAdd, setShowAdd] = useState(false);
 
-  const [provider, setProvider] = useState<"ga4" | "plausible" | "posthog" | "umami" | "oci_server">("ga4");
+  const [provider, setProvider] = useState<AnalyticsProviderOption>("native_script");
   const [label, setLabel] = useState("");
   const [identifier, setIdentifier] = useState("");
   const [targetUrl, setTargetUrl] = useState("");
@@ -117,6 +187,7 @@ export function ExternalAnalyticsHub({
 
   const [snippetTab, setSnippetTab] = useState<"web" | "oci">("web");
   const [copied, setCopied] = useState(false);
+  const [copiedNativeInline, setCopiedNativeInline] = useState(false);
   const [healthUrl, setHealthUrl] = useState("");
   const [addingMonitor, setAddingMonitor] = useState(false);
   const [monitorNotice, setMonitorNotice] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -145,8 +216,9 @@ export function ExternalAnalyticsHub({
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (provider === "native_script") return;
     if (isDemo) {
-      setNotice({ ok: false, msg: "Sign in with GitHub to connect live GA4 or server analytics." });
+      setNotice({ ok: false, msg: "Sign in with GitHub to connect live analytics sources." });
       return;
     }
     setSaving(true);
@@ -308,16 +380,8 @@ curl -s -X POST "${PUBLIC_APP_URL}/api/v1/event" \\
             onSubmit={handleConnect}
             className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-3"
           >
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {(
-                [
-                  { id: "ga4", title: "Google Analytics 4", sub: "GA4 Data API" },
-                  { id: "plausible", title: "Plausible", sub: "Stats API" },
-                  { id: "posthog", title: "PostHog", sub: "Trends API" },
-                  { id: "umami", title: "Umami", sub: "Self-Hosted" },
-                  { id: "oci_server", title: "OCI / Server URL", sub: "Custom JSON" },
-                ] as const
-              ).map((opt) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              {(Object.values(PROVIDER_META)).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
@@ -328,97 +392,132 @@ curl -s -X POST "${PUBLIC_APP_URL}/api/v1/event" \\
                       : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white"
                   }`}
                 >
-                  <div className="text-xs font-bold">{opt.title}</div>
-                  <div className="text-[10px] text-indigo-300 font-mono">{opt.sub}</div>
+                  <div className="text-xs font-bold truncate">{opt.title}</div>
+                  <div className="text-[10px] text-indigo-300 font-mono truncate">{opt.sub}</div>
                 </button>
               ))}
             </div>
 
-            {provider === "ga4" && (
-              <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-500/30 text-[11px] text-indigo-200 space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>GA4 Data API Setup (30-Day Users, Sessions, Pageviews &amp; Bounce Rate)</span>
+            {(() => {
+              const guide = PROVIDER_META[provider];
+              const nativeSnippet = `<script defer src="${PUBLIC_APP_URL}/tracker.js" data-project="${projectSlug}" data-crashes="true"></script>\n<!-- Ad-blocker resilient endpoint variant: -->\n<script defer src="${PUBLIC_APP_URL}/pulse/s.js" data-project="${writeToken}" data-endpoint="${PUBLIC_APP_URL}/pulse/e"></script>`;
+              return (
+                <div className={`p-3 rounded-xl border text-[11px] space-y-2 ${guide.accentClass}`}>
+                  <div className="font-bold flex items-center justify-between gap-2 flex-wrap">
+                    <span className="flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>{guide.guideTitle}</span>
+                    </span>
+                    {provider === "native_script" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(nativeSnippet);
+                          setCopiedNativeInline(true);
+                          setTimeout(() => setCopiedNativeInline(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-950/80 hover:bg-zinc-900 text-emerald-200 border border-emerald-500/40 text-[10px]"
+                      >
+                        {copiedNativeInline ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedNativeInline ? "Copied <script>" : "Copy <script>"}</span>
+                      </button>
+                    )}
+                  </div>
+                  <p className="opacity-85 leading-relaxed">{guide.guideBody}</p>
+                  {guide.codeHint && (
+                    <pre className="p-2 rounded-lg bg-zinc-950/80 border border-zinc-800 font-mono text-[10px] text-emerald-300 overflow-x-auto">
+                      {guide.codeHint}
+                    </pre>
+                  )}
+                  {provider === "native_script" && (
+                    <pre className="p-2.5 rounded-lg bg-zinc-950/90 border border-emerald-500/30 font-mono text-[10px] text-emerald-200 overflow-x-auto whitespace-pre-wrap">
+                      {nativeSnippet}
+                    </pre>
+                  )}
                 </div>
-                <p className="text-indigo-200/80">
-                  1. Find your numeric <strong>Property ID</strong> in GA4 Admin &rarr; Property Details (e.g. <code className="font-mono">391827450</code>).
-                  2. Enable <strong>Google Analytics Data API</strong> in Google Cloud, create a Service Account JSON key, and grant its <code className="font-mono">client_email</code> Viewer access in GA4 (or paste a short-lived OAuth Bearer token).
-                </p>
-              </div>
+              );
+            })()}
+
+            {provider !== "native_script" && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder={
+                      provider === "ga4"
+                        ? "Label (e.g., Production Web GA4)"
+                        : `Label (e.g., Production ${PROVIDER_META[provider].title})`
+                    }
+                    className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    required={provider !== "oci_server"}
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder={
+                      provider === "ga4"
+                        ? "GA4 Property ID (e.g., 391827450)"
+                        : provider === "plausible"
+                        ? "Domain (e.g., myapp.com)"
+                        : provider === "posthog"
+                        ? "PostHog Project ID (e.g., 12345)"
+                        : provider === "umami"
+                        ? "Website UUID"
+                        : "Node / Region identifier (e.g., oci-iad-1)"
+                    }
+                    className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white"
+                  />
+                </div>
+
+                {(provider === "plausible" || provider === "posthog" || provider === "umami" || provider === "oci_server") && (
+                  <input
+                    type="url"
+                    required={provider === "umami" || provider === "oci_server"}
+                    value={targetUrl}
+                    onChange={(e) => setTargetUrl(e.target.value)}
+                    placeholder={
+                      provider === "plausible"
+                        ? "Self-hosted URL (optional, defaults to https://plausible.io)"
+                        : provider === "posthog"
+                        ? "PostHog Host (optional, defaults to https://us.posthog.com)"
+                        : provider === "umami"
+                        ? "https://analytics.yourdomain.com"
+                        : "https://metrics.your-oci-server.com/summary.json"
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white"
+                  />
+                )}
+
+                <div>
+                  <textarea
+                    rows={provider === "ga4" ? 3 : 1}
+                    required={provider === "ga4" || provider === "plausible" || provider === "posthog"}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={
+                      provider === "ga4"
+                        ? 'Paste Google Service Account JSON ({"client_email":...,"private_key":...}) or ya29... OAuth token'
+                        : "API Key / Personal Access Key (optional for public endpoints)"
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white"
+                  />
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                    <span>Verify &amp; Save Analytics Source</span>
+                  </button>
+                </div>
+              </>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="Label (e.g., Production Web GA4)"
-                className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white"
-              />
-              <input
-                type="text"
-                required={provider !== "oci_server"}
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder={
-                  provider === "ga4"
-                    ? "GA4 Property ID (e.g., 391827450)"
-                    : provider === "plausible"
-                    ? "Domain (e.g., myapp.com)"
-                    : provider === "posthog"
-                    ? "PostHog Project ID (e.g., 12345)"
-                    : provider === "umami"
-                    ? "Website UUID"
-                    : "Node / Region identifier (e.g., oci-iad-1)"
-                }
-                className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white"
-              />
-            </div>
-
-            {(provider === "plausible" || provider === "posthog" || provider === "umami" || provider === "oci_server") && (
-              <input
-                type="url"
-                required={provider === "umami" || provider === "oci_server"}
-                value={targetUrl}
-                onChange={(e) => setTargetUrl(e.target.value)}
-                placeholder={
-                  provider === "plausible"
-                    ? "Self-hosted URL (optional, defaults to https://plausible.io)"
-                    : provider === "posthog"
-                    ? "PostHog Host (optional, defaults to https://us.posthog.com)"
-                    : provider === "umami"
-                    ? "https://analytics.yourdomain.com"
-                    : "https://metrics.your-oci-server.com/summary.json"
-                }
-                className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white"
-              />
-            )}
-
-            <div>
-              <textarea
-                rows={provider === "ga4" ? 3 : 1}
-                required={provider === "ga4" || provider === "plausible" || provider === "posthog"}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={
-                  provider === "ga4"
-                    ? 'Paste Google Service Account JSON ({"client_email":...,"private_key":...}) or ya29... OAuth token'
-                    : "API Key / Personal Access Key (optional for public endpoints)"
-                }
-                className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white"
-              />
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                <span>Verify &amp; Save Analytics Source</span>
-              </button>
-            </div>
           </form>
         )}
 
@@ -426,7 +525,7 @@ curl -s -X POST "${PUBLIC_APP_URL}/api/v1/event" \\
           <div className="py-4 text-xs text-zinc-500">Loading connected analytics sources...</div>
         ) : connectors.length === 0 ? (
           <div className="p-4 rounded-xl bg-zinc-950/60 border border-zinc-800/70 text-xs text-zinc-400">
-            No external analytics sources connected yet. Click <strong>Connect Analytics Source</strong> to pull GA4, Plausible, Umami, or OCI Server metrics here.
+            Not using Google Analytics? Click <strong>Connect Analytics Source</strong> to grab DevPulse&apos;s cookie-free <strong>Native &lt;script&gt;</strong> tag, or connect <strong>Plausible</strong>, <strong>PostHog</strong>, <strong>Umami</strong>, or any <strong>Custom JSON</strong> endpoint.
           </div>
         ) : (
           <div className="space-y-3">

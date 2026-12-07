@@ -39,6 +39,50 @@ interface WebAnalyticsCardProps {
   projectSlug: string;
 }
 
+function ProportionalBars({
+  title,
+  emptyText,
+  rows,
+  barClass,
+  icon,
+}: {
+  title: string;
+  emptyText: string;
+  rows: Array<{ label: string; count: number }>;
+  barClass: string;
+  icon?: React.ReactNode;
+}) {
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  return (
+    <div className="p-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/60">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1 mb-1.5">
+        {icon}
+        <span>{title}</span>
+      </span>
+      {rows.length === 0 ? (
+        <span className="text-[11px] text-zinc-400">{emptyText}</span>
+      ) : (
+        <div className="space-y-1.5">
+          {rows.map((row) => {
+            const pct = Math.max(8, Math.round((row.count / max) * 100));
+            return (
+              <div key={row.label} className="space-y-0.5">
+                <div className="flex items-center justify-between text-[11px] gap-2">
+                  <span className="text-zinc-300 truncate font-mono">{row.label}</span>
+                  <span className="text-zinc-300 font-mono shrink-0">{row.count}</span>
+                </div>
+                <div className="h-1 w-full rounded-full bg-zinc-900 overflow-hidden">
+                  <div style={{ width: `${pct}%` }} className={`h-full rounded-full ${barClass}`} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps) {
   const [tab, setTab] = useState<"overview" | "apps" | "sdk">("overview");
   const [copiedSnippet, setCopiedSnippet] = useState(false);
@@ -183,82 +227,37 @@ export function WebAnalyticsCard({ summary, projectSlug }: WebAnalyticsCardProps
             )}
 
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="p-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/60">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 block mb-1">
-                  Referrers
-                </span>
-                {topRefs.length === 0 ? (
-                  <span className="text-[11px] text-zinc-400">Waiting for hits...</span>
-                ) : (
-                  <div className="space-y-1">
-                    {topRefs.map((r) => (
-                      <div key={r.referrer} className="flex items-center justify-between text-[11px]">
-                        <span className="text-zinc-300 truncate max-w-[90px]">{r.referrer}</span>
-                        <span className="text-zinc-400 font-mono">{r.count}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="p-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/60">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 block mb-1">
-                  Regions
-                </span>
-                {topCountries.length === 0 ? (
-                  <span className="text-[11px] text-zinc-400">Waiting for traffic...</span>
-                ) : (
-                  <div className="space-y-1">
-                    {topCountries.map((c) => (
-                      <div key={c.country} className="flex items-center justify-between text-[11px]">
-                        <span className="text-zinc-300 font-semibold">{c.country}</span>
-                        <span className="text-zinc-400 font-mono">{c.count}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <ProportionalBars
+                title="Referrers"
+                emptyText="Waiting for hits..."
+                rows={topRefs.map((r) => ({ label: r.referrer, count: r.count }))}
+                barClass="bg-gradient-to-r from-emerald-500 to-teal-400"
+              />
+              <ProportionalBars
+                title="Regions"
+                emptyText="Waiting for traffic..."
+                rows={topCountries.map((c) => ({ label: c.country, count: c.count }))}
+                barClass="bg-gradient-to-r from-cyan-500 to-indigo-400"
+              />
             </div>
           </>
         )}
 
         {tab === "apps" && (
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="p-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/60">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 block mb-1">
-                Top Paths / Events
-              </span>
-              {topPaths.length === 0 ? (
-                <span className="text-[11px] text-zinc-400">No events yet</span>
-              ) : (
-                <div className="space-y-1">
-                  {topPaths.map((p) => (
-                    <div key={p.path} className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-300 font-mono truncate max-w-[95px]">{p.path}</span>
-                      <span className="text-zinc-400 font-mono">{p.count}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="p-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/60">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1 mb-1">
-                <Cpu className="w-3 h-3 text-cyan-400" /> OS Breakdown
-              </span>
-              {topOs.length === 0 ? (
-                <span className="text-[11px] text-zinc-400">No OS telemetry</span>
-              ) : (
-                <div className="space-y-1">
-                  {topOs.map((o) => (
-                    <div key={o.os} className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-300">{o.os}</span>
-                      <span className="text-zinc-400 font-mono">{o.count}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ProportionalBars
+              title="Top Paths / Events"
+              emptyText="No events yet"
+              rows={topPaths.map((p) => ({ label: p.path, count: p.count }))}
+              barClass="bg-gradient-to-r from-cyan-500 to-sky-400"
+            />
+            <ProportionalBars
+              title="OS Breakdown"
+              emptyText="No OS telemetry"
+              icon={<Cpu className="w-3 h-3 text-cyan-400" />}
+              rows={topOs.map((o) => ({ label: o.os, count: o.count }))}
+              barClass="bg-gradient-to-r from-purple-500 to-indigo-400"
+            />
           </div>
         )}
 

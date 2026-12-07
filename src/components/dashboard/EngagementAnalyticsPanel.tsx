@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { Activity, Funnel, RotateCcw } from "lucide-react";
+import { EChartCard } from "@/components/charts/EChartCard";
+import { buildFunnelSankeyOption } from "@/lib/charts/echarts-builders";
 
 interface EngagementReport {
   totalSessions: number;
@@ -111,8 +113,16 @@ export function EngagementAnalyticsPanel({ projectId, isDemo = false }: { projec
           <h3 className="text-[11px] font-semibold uppercase text-zinc-400">Sessions per day</h3>
           {report.sessionsByDay.length === 0 ? <p className="text-xs text-zinc-500">No session-tagged events in this period yet.</p> : report.sessionsByDay.slice(-14).map((day) => <div key={day.date} className="grid grid-cols-[78px_1fr_52px] items-center gap-2 text-[11px]"><span className="font-mono text-zinc-500">{day.date.slice(5)}</span><div className="h-2 rounded bg-zinc-800 overflow-hidden"><div className="h-full bg-cyan-500 rounded" style={{ width: `${Math.max(2, day.sessions / maxSessions * 100)}%` }} /></div><span className="text-right text-zinc-300 tabular-nums">{day.sessions}</span></div>)}
         </div>
-        <div className="space-y-2">
+        <div className="space-y-3">
           <h3 className="text-[11px] font-semibold uppercase text-zinc-400 flex items-center gap-1.5"><Funnel className="w-3.5 h-3.5" /> Funnel conversion &amp; step drop-off</h3>
+          {report.funnel.length >= 2 && (
+            <EChartCard
+              title="Conversion Flow (Sankey)"
+              subtitle="Visual flow of retained sessions vs. step-to-step drop-offs"
+              height={230}
+              buildOption={(palette) => buildFunnelSankeyOption(report.funnel, palette)}
+            />
+          )}
           {report.funnel.length === 0 ? <p className="text-xs text-zinc-500">Enter 2–5 comma-separated event names and run the report.</p> : <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">{report.funnel.map((step, index) => {
             const pctStart = step.conversionFromStart == null ? 100 : Math.min(100, Math.max(2, step.conversionFromStart));
             const dropPct = step.conversionFromPrevious == null ? null : Math.max(0, Number((100 - step.conversionFromPrevious).toFixed(1)));

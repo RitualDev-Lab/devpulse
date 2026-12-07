@@ -22,6 +22,8 @@ import { WorkspaceShell } from "../WorkspaceShell";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { maskApiKey } from "@/lib/security/mask-key";
 import { ActionableEmptyState, WidgetSkeleton } from "../ui/DashboardStates";
+import { ForceGraph3DCard } from "@/components/charts/ForceGraph3DCard";
+import { buildTrace3DGraph } from "@/lib/charts/three-graph";
 
 interface TraceRow {
   id: string;
@@ -242,16 +244,22 @@ export function TracesFullView({ workspace }: { workspace: LoadedWorkspaceReady 
   const [copiedCurl, setCopiedCurl] = useState(false);
 
   const loadTraces = useCallback(async () => {
+    if (isDemo) {
+      setTraces(DEMO_TRACE_LIST);
+      if (!selectedTraceId && DEMO_TRACE_LIST.length > 0) {
+        setSelectedTraceId(DEMO_TRACE_LIST[0].traceId);
+      }
+      return;
+    }
     setLoadingList(true);
     try {
       const res = await fetch(`/api/v1/traces?projectId=${encodeURIComponent(project.id)}`);
       const data = await res.json();
       if (res.ok) {
         const fetched = (data.traces || []) as TraceRow[];
-        const list = isDemo && fetched.length === 0 ? DEMO_TRACE_LIST : fetched;
-        setTraces(list);
-        if (!selectedTraceId && list.length > 0) {
-          setSelectedTraceId(list[0].traceId);
+        setTraces(fetched);
+        if (!selectedTraceId && fetched.length > 0) {
+          setSelectedTraceId(fetched[0].traceId);
         }
       }
     } finally {
@@ -629,6 +637,19 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${maskApiKey(project.tel
                       Jump to Replay &amp; Breadcrumbs &rarr;
                     </Link>
                   </div>
+                )}
+
+                {selectedSpans.length > 0 && (
+                  <ForceGraph3DCard
+                    title="3D Distributed Span Graph"
+                    subtitle="Click any 3D span node to inspect its attributes, duration, and errors below"
+                    buildDataset={(palette) => buildTrace3DGraph(selectedSpans, palette)}
+                    selectedNodeId={inspectedSpan?.spanId ?? null}
+                    onSelectNode={(node) => {
+                      const match = selectedSpans.find((sp) => sp.spanId === node.id);
+                      if (match) setInspectedSpan(match);
+                    }}
+                  />
                 )}
 
                 {/* Flame Graph / Waterfall Rows */}

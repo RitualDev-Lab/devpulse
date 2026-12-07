@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { Activity, AlertTriangle, ArrowDown, ArrowUp, Loader2, RefreshCw } from "lucide-react";
 import type { AnomalyKind, IntelligenceAnomalyReport } from "@/lib/intelligence/anomalies";
+import { Plotly3DCard } from "@/components/charts/Plotly3DCard";
+import { buildAnomalySurface3DFigure } from "@/lib/charts/plotly-builders";
 
 const KIND_LABELS: Record<AnomalyKind, string> = {
   errors: "Errors",
@@ -57,6 +59,14 @@ export function IntelligenceAnomaliesCard({ projectId, isDemo = false }: { proje
                   <div className="text-right"><div className="flex items-center justify-end gap-1 text-sm font-semibold text-zinc-100">{anomaly.direction === "increase" ? <ArrowUp className="h-3.5 w-3.5 text-amber-300" /> : <ArrowDown className="h-3.5 w-3.5 text-sky-300" />}{anomaly.currentValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div><div className="text-[10px] text-zinc-500">baseline {anomaly.baselineMean.toLocaleString(undefined, { maximumFractionDigits: 2 })} · {anomaly.zScore.toFixed(1)}σ</div></div>
                 </div>)}
               </div>}
+              {report.anomalies.length > 0 && (
+                <Plotly3DCard
+                  title="3D Cross-Signal Sigma Surface"
+                  subtitle="Baseline deviation horizon across anomalous signals (|z| >= 2.5σ)"
+                  height={280}
+                  buildFigure={(palette) => buildAnomalySurface3DFigure(report.anomalies, palette)}
+                />
+              )}
               <div className="space-y-1 text-[10px] text-zinc-500"><p>Baseline: preceding {report.baselineDays} completed days · excludes today · generated {new Date(report.generatedAt).toLocaleString()}.</p><p>{report.caveats[1]} Revenue is grouped by currency. Data availability: {availableSources.length ? availableSources.map((source) => KIND_LABELS[source as AnomalyKind]).join(", ") : "no sources"}.</p></div>
             </> : null}
     </section>

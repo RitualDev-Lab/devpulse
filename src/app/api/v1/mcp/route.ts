@@ -7,7 +7,12 @@ import { verifyScopedTelemetryApiKey, verifyTelemetryApiKey } from "@/lib/securi
 import { getCurrentUser } from "@/lib/auth";
 import { resolveProjectAccess } from "@/lib/security/rbac";
 import { recordAuditEvent } from "@/lib/security/audit";
-import { DEVPULSE_MCP_TOOLS, parseMcpToolAllowlist } from "@/lib/integrations/mcp-policy";
+import {
+  DEVPULSE_MCP_TOOLS,
+  normalizeMcpToolName,
+  parseMcpToolAllowlist,
+  sanitizeMcpAllowedToolsInput,
+} from "@/lib/integrations/mcp-policy";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { aggregateMcpMetrics } from "@/lib/integrations/mcp-analytics";
 import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
@@ -67,7 +72,8 @@ export async function GET(req: NextRequest) {
       db.select({ policy: projects.mcpAllowedToolsJson }).from(projects).where(eq(projects.id, authorizedProjectId)).limit(1),
     ]);
     const agg = aggregateMcpMetrics(calls);
-    const allowlist = parseMcpToolAllowlist(project[0]?.policy ?? null);
+    const allowlist = parseMcpToolAllowlist(project[0]?.policy ?? null, { allowCustom: true });
+    const knownTools = Array.from(new Set([...DEVPULSE_MCP_TOOLS, ...agg.tools.map((t) => t.toolName)]));
     return NextResponse.json({
       windowDays: 30,
       totalCalls: agg.totalCalls,
@@ -81,7 +87,7 @@ export async function GET(req: NextRequest) {
       attributedRevenueUsd: agg.attributedRevenueUsd,
       linkedTraceIds: agg.linkedTraceIds,
       truncated: calls.length === 5000,
-      policy: { mode: allowlist === null ? "all_allowed" : "allowlist", allowedTools: allowlist ?? [...DEVPULSE_MCP_TOOLS] },
+      policy: { mode: allowlist === null ? "all_allowed" : "allowlist", allowedTools: allowlist ?? knownTools },
       tools: agg.tools,
       daily: agg.daily,
     });
@@ -106,11 +112,13 @@ export async function POST(req: NextRequest) {
       if (!projectId) return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
       const access = await resolveProjectAccess(projectId, user);
       if (!access?.canManageSecurity) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      const selected = body.allowedTools;
-      if (selected !== null && (!Array.isArray(selected) || selected.some((tool: unknown) => typeof tool !== "string" || !DEVPULSE_MCP_TOOLS.includes(tool as (typeof DEVPULSE_MCP_TOOLS)[number])))) {
-        return NextResponse.json({ error: "allowedTools must be null or a list of supported tool names" }, { status: 400 });
+      const allowedTools = sanitizeMcpAllowedToolsInput(body.allowedTools, { allowCustom: true });
+      if (allowedTools === "invalid") {
+        return NextResponse.json(
+          { error: "allowedTools must be null or a list of valid MCP tool names (1-120 chars: A-Z, a-z, 0-9, . _ : / -)" },
+          { status: 400 }
+        );
       }
-      const allowedTools = selected === null ? null : Array.from(new Set(selected as string[]));
       await db.update(projects).set({ mcpAllowedToolsJson: allowedTools === null ? null : JSON.stringify(allowedTools) }).where(eq(projects.id, projectId));
       await recordAuditEvent({ userId: user.id, actorUsername: user.githubUsername, organizationId: access.project.organizationId, workspaceId: access.project.workspaceId, projectId, action: "mcp.policy_updated", resourceType: "mcp_policy", resourceId: projectId, headers: req.headers, metadata: { allowedTools } });
       return NextResponse.json({ success: true, allowedTools });
@@ -120,17 +128,20 @@ export async function POST(req: NextRequest) {
     const verified = await verifyTelemetryApiKey(apiKey);
     if (!verified) return corsJsonResponse({ error: "Invalid API key" }, 401);
 
-    const toolName = String(body.toolName || "").trim();
-    if (!DEVPULSE_MCP_TOOLS.includes(toolName as (typeof DEVPULSE_MCP_TOOLS)[number])) {
-      return corsJsonResponse({ error: "Unknown MCP tool" }, 400);
+    const toolName = normalizeMcpToolName(body.toolName);
+    if (!toolName) {
+      return corsJsonResponse(
+        { error: "Invalid toolName: provide 1-120 characters matching [A-Za-z0-9._:/-]" },
+        400
+      );
     }
     const [project] = await db.select({ userId: projects.userId, organizationId: projects.organizationId, workspaceId: projects.workspaceId, policy: projects.mcpAllowedToolsJson })
       .from(projects).where(eq(projects.id, verified.id)).limit(1);
     if (!project) return corsJsonResponse({ error: "Project not found" }, 404);
-    const allowedTools = parseMcpToolAllowlist(project.policy);
+    const allowlist = parseMcpToolAllowlist(project.policy, { allowCustom: true });
 
     if (action === "authorize") {
-      const allowed = allowedTools === null || allowedTools.includes(toolName);
+      const allowed = allowlist === null || allowlist.includes(toolName);
       if (!allowed) {
         const id = `mcp_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`;
         await db.insert(mcpToolCalls).values({ id, projectId: verified.id, toolName, outcome: "denied", durationMs: 0 });
@@ -153,7 +164,12 @@ export async function POST(req: NextRequest) {
 
     if (action === "complete") {
       await ensurePhase4Schema();
-      const outcome = body.outcome === "error" ? "error" : "allowed";
+      const outcome =
+        body.outcome === "denied"
+          ? "denied"
+          : body.outcome === "error"
+            ? "error"
+            : "allowed";
       const durationMs = Math.max(0, Math.min(120_000, Math.floor(Number(body.durationMs) || 0)));
       const traceId = extractTraceIdFromHeadersOrBody(req.headers, body);
       const inputTokens = Math.max(0, Math.floor(Number(body.inputTokens) || 0));

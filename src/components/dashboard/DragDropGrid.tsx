@@ -53,6 +53,7 @@ import type { McpServerStats } from "@/lib/integrations/mcp";
 import type { RevenueStats } from "@/lib/integrations/revenue";
 import type { DepsDevAdvisorySummary } from "@/lib/integrations/deps-dev";
 import { securitySummaryKey, type ExtraPackageSnapshot } from "@/lib/integrations/registry-adapter";
+import { getWorkspaceCapabilities } from "@/lib/dashboard/workspace-nav";
 
 export interface DashboardData {
   project: {
@@ -143,6 +144,15 @@ export function DragDropGrid({
   } | null>(null);
 
   // Determine available widgets based on active project ecosystems
+  const caps = getWorkspaceCapabilities(data.project as any, isDemo);
+  const showWebAnalytics =
+    !caps.isPackageOnly || (data.analyticsSummary?.totalPageviews ?? 0) > 0;
+  const showUptimeMonitors =
+    !caps.isPackageOnly || (data.uptimeSummary?.monitors?.length ?? 0) > 0;
+  const showReleaseHealth =
+    Boolean(data.project.githubRepo || data.project.gitRepo) ||
+    (data.releases?.length ?? 0) > 0;
+
   const availableDefs = useMemo(
     () => [
       ...(data.project.githubRepo || data.project.gitRepo || data.githubStats
@@ -172,18 +182,26 @@ export function DragDropGrid({
       ...(data.revenueStats || data.project.stripeApiKey || data.project.dodoPaymentsApiKey
         ? [{ id: "revenue_stats", title: "Revenue & Monetization", defaultW: 6, defaultH: 1 }]
         : []),
-      { id: "web_analytics", title: "Cookie-Free Web Traffic", defaultW: 4, defaultH: 1 },
-      { id: "uptime_monitors", title: "Uptime & P95 Latency", defaultW: 4, defaultH: 1 },
+      ...(showWebAnalytics
+        ? [{ id: "web_analytics", title: "Cookie-Free Web Traffic", defaultW: 4, defaultH: 1 }]
+        : []),
+      ...(showUptimeMonitors
+        ? [{ id: "uptime_monitors", title: "Uptime & P95 Latency", defaultW: 4, defaultH: 1 }]
+        : []),
       ...(!isPublicPortal
         ? [
             { id: "error_stream", title: "Runtime Crashes & Bugs", defaultW: 8, defaultH: 1 },
-            { id: "release_health", title: "Release Health & Commits", defaultW: 4, defaultH: 1 },
-            { id: "telemetry_setup", title: "Package Crash SDK", defaultW: 4, defaultH: 1 },
+            ...(showReleaseHealth
+              ? [{ id: "release_health", title: "Release Health & Commits", defaultW: 4, defaultH: 1 }]
+              : []),
+            { id: "telemetry_setup", title: "Runtime Crash SDK", defaultW: 4, defaultH: 1 },
           ]
         : []),
-      { id: "bug_report_badge", title: "Public Bug Report Hub", defaultW: 4, defaultH: 1 },
+      ...(showWebAnalytics
+        ? [{ id: "bug_report_badge", title: "Public Bug Report Hub", defaultW: 4, defaultH: 1 }]
+        : []),
     ],
-    [data, isPublicPortal]
+    [data, isPublicPortal, showWebAnalytics, showUptimeMonitors, showReleaseHealth]
   );
 
   const layoutSourceSignature = useMemo(() => {
