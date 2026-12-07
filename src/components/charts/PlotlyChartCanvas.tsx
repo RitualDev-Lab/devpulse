@@ -17,7 +17,9 @@ export default function PlotlyChartCanvas({
 }: PlotlyChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onErrorRef = useRef(onPlotError);
-  onErrorRef.current = onPlotError;
+  useEffect(() => {
+    onErrorRef.current = onPlotError;
+  }, [onPlotError]);
 
   useEffect(() => {
     const el = containerRef.current;

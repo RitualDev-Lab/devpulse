@@ -25,6 +25,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/docs", changeFrequency: "weekly", priority: 0.85 },
     { path: "/docs/devpulse-yaml", changeFrequency: "monthly", priority: 0.7 },
     { path: "/accessibility", changeFrequency: "monthly", priority: 0.65 },
+    { path: "/security", changeFrequency: "monthly", priority: 0.75 },
     { path: "/trust", changeFrequency: "monthly", priority: 0.7 },
     { path: "/privacy", changeFrequency: "monthly", priority: 0.7 },
     { path: "/terms", changeFrequency: "monthly", priority: 0.7 },

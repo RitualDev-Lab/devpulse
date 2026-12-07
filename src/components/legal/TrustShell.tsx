@@ -40,11 +40,12 @@ export function TrustShell({
 }: {
   title: string;
   subtitle: string;
-  activeTab: "trust" | "privacy" | "terms" | "subprocessors" | "dpdp";
+  activeTab: "trust" | "security" | "privacy" | "terms" | "subprocessors" | "dpdp";
   children: React.ReactNode;
 }) {
   const tabs = [
     { id: "trust", label: "Trust & DPA Addendum", href: "/trust" },
+    { id: "security", label: "Security & Disclosure", href: "/security" },
     { id: "privacy", label: "Privacy Policy", href: "/privacy" },
     { id: "terms", label: "Terms of Service", href: "/terms" },
     { id: "subprocessors", label: "Subprocessor Registry", href: "/privacy/subprocessors" },
@@ -109,12 +110,18 @@ export function TrustShell({
                 </a>
               </span>
             </span>
+            <Link href="/security" className="text-zinc-400 hover:text-white underline">
+              Security &amp; CVD
+            </Link>
             <Link href="/privacy" className="text-zinc-400 hover:text-white underline">
               Privacy Policy
             </Link>
             <Link href="/terms" className="text-zinc-400 hover:text-white underline">
               Terms of Service
             </Link>
+            <a href="/.well-known/security.txt" className="text-zinc-400 hover:text-white underline">
+              security.txt
+            </a>
             <Link href="/accessibility" className="text-zinc-400 hover:text-white underline">
               Accessibility (WCAG 2.2 AA)
             </Link>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { SUBPROCESSORS, TrustShell } from "@/components/legal/TrustShell";
 
 export const metadata: Metadata = {
@@ -70,6 +71,29 @@ export default function TrustPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs">
+        <div className="space-y-1">
+          <h2 className="text-sm font-bold text-white">3. Security Disclosure &amp; Legal Annexes</h2>
+          <p className="text-zinc-400">
+            Review our Safe Harbor policy, response SLAs, and regional statutory notices.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/security" className="px-3 py-1.5 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 font-semibold hover:bg-indigo-600/30 transition">
+            Security &amp; Disclosure
+          </Link>
+          <Link href="/privacy/subprocessors" className="px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 font-semibold hover:text-white transition">
+            Full Subprocessor Details
+          </Link>
+          <Link href="/privacy/dpdp" className="px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 font-semibold hover:text-white transition">
+            DPDP Act 2023
+          </Link>
+          <a href="/.well-known/security.txt" className="px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 font-mono font-semibold hover:text-white transition">
+            security.txt
+          </a>
         </div>
       </section>
     </TrustShell>

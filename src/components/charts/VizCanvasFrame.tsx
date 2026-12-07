@@ -208,12 +208,21 @@ export function VizCanvasFrame({
     };
   }, [requiresWebGl2]);
 
-  const palette = useMemo<DevPulseVizPalette>(() => {
-    if (!mounted) {
-      return resolveVizPalette(theme, appearancePrefs.accent);
-    }
-    return readComputedVizPalette(theme, appearancePrefs.accent, containerRef.current);
+  const [computedPalette, setComputedPalette] = useState<DevPulseVizPalette | null>(null);
+
+  useEffect(() => {
+    if (!mounted) return;
+    setComputedPalette(
+      readComputedVizPalette(theme, appearancePrefs.accent, containerRef.current)
+    );
   }, [mounted, theme, appearancePrefs.accent]);
+
+  const palette = useMemo<DevPulseVizPalette>(() => {
+    if (computedPalette && computedPalette.themeId === theme) {
+      return computedPalette;
+    }
+    return resolveVizPalette(theme, appearancePrefs.accent);
+  }, [computedPalette, theme, appearancePrefs.accent]);
 
   const canRenderWebGl = shouldRenderWebGlLayer({
     requiresWebGl2,

@@ -19,7 +19,9 @@ export default function EChartCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
   const onErrorRef = useRef(onChartError);
-  onErrorRef.current = onChartError;
+  useEffect(() => {
+    onErrorRef.current = onChartError;
+  }, [onChartError]);
 
   useEffect(() => {
     const el = containerRef.current;

@@ -76,7 +76,9 @@ export default function DeckGlGlobeCanvas({
   const deckRef = useRef<Deck<GlobeView | MapView> | null>(null);
   const isInteractingRef = useRef(false);
   const callbacksRef = useRef({ onSelectCountry, onHoverCountry, onWebGlError });
-  callbacksRef.current = { onSelectCountry, onHoverCountry, onWebGlError };
+  useEffect(() => {
+    callbacksRef.current = { onSelectCountry, onHoverCountry, onWebGlError };
+  }, [onSelectCountry, onHoverCountry, onWebGlError]);
 
   const dataset = useMemo(
     () => buildDeckGeoDatasets(points, mode, palette, selectedCountry),

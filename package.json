@@ -71,9 +71,13 @@
     "xml-crypto": "^6.4.0"
   },
   "overrides": {
+    "@loaders.gl/compression": {
+      "fflate": ">=0.7.5 <0.8.0"
+    },
     "cross-spawn": ">=7.1.0",
     "esbuild": ">=0.25.0",
     "glob": ">=14.0.6",
+    "image-size": ">=2.0.3",
     "minimatch": ">=11.0.8",
     "terser": ">=5.51.3",
     "ws": ">=8.23.0"

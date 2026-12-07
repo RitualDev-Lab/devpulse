@@ -86,7 +86,7 @@ export function buildFallbackDemoProject() {
     slug: DEMO_PROJECT_SLUG,
     githubRepo: "RitualDev-Lab/devpulse",
     npmPackage: "@ritualdev-lab/devpulse-js",
-    pypiPackage: null,
+    pypiPackage: "devpulse-sdk",
     rustCrate: null,
     goModule: null,
     dockerImage: null,

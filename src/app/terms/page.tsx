@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import { PORTAL_DOMAIN, PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { TrustShell } from "@/components/legal/TrustShell";
 
 export const metadata: Metadata = {
   title: "Terms of Service | DevPulse Cloud",
   description:
-    "Public Terms of Service for DevPulse Cloud by RitualDev Lab covering subscriptions, metered event quotas, acceptable use, customer data ownership, and SLAs.",
+    "Public Terms of Service for DevPulse Cloud by RitualDev Lab covering subscriptions, Dodo Payments MoR billing, refunds, metered event quotas, acceptable use, customer data ownership, and SLAs.",
   alternates: { canonical: "/terms" },
 };
 
@@ -32,120 +32,160 @@ export default function TermsPage() {
 
       <section className="space-y-4 text-xs sm:text-sm text-zinc-300 leading-relaxed bg-zinc-900/80 border border-zinc-800 rounded-2xl p-6">
         <p className="text-xs text-zinc-400">
-          Last updated: December 6, 2026 &bull; Applies to hosted workspaces at{" "}
-          <code className="text-cyan-300">devpulse.ritualdev.in</code>
+          Last updated: December 7, 2026 &bull; Applies to hosted workspaces at{" "}
+          <code className="text-cyan-300">{PORTAL_DOMAIN}</code> &bull; Legal inquiries:{" "}
+          <a href="mailto:legal@ritualdev.in" className="text-indigo-400 underline">
+            legal@ritualdev.in
+          </a>
         </p>
 
         <h2 className="text-sm sm:text-base font-bold text-white pt-1">
-          1. Agreement &amp; Open-Source Distinction
+          1. Agreement &amp; Open-Source License Separation
         </h2>
         <p>
-          By creating an account, connecting a repository, or sending telemetry to{" "}
-          <strong>DevPulse Cloud</strong>, you agree to these Terms of Service and our{" "}
+          By creating an account, connecting a repository or package, or sending telemetry to{" "}
+          <strong>DevPulse Cloud</strong>, you agree to these Terms of Service, our{" "}
           <Link href="/privacy" className="text-indigo-400 underline">
             Privacy Policy
           </Link>
-          . If you are accepting on behalf of an organization, you represent that you have authority
-          to bind that entity. Note that self-hosted deployments of DevPulse source code remain
-          separately governed by the MIT License in our GitHub repository.
+          , and our{" "}
+          <Link href="/security" className="text-indigo-400 underline">
+            Security &amp; Disclosure Policy
+          </Link>
+          . If you accept on behalf of a company or organization, you represent that you have legal
+          authority to bind that entity. Self-hosted deployments built from our public repository
+          and published npm SDK/CLI packages remain separately licensed under the{" "}
+          <strong>MIT License</strong> without cloud SLA obligations.
         </p>
 
         <h2 className="text-sm sm:text-base font-bold text-white pt-2">
-          2. Accounts, Credentials &amp; Security
+          2. Accounts, API Credentials &amp; Role Governance
         </h2>
         <p>
-          You must provide accurate account information via OAuth or enterprise SSO and safeguard
-          your workspace API keys, ingestion bearer tokens, SCIM tokens, and webhook secrets.
-          Write-only ingestion tokens grant write access strictly to telemetry ingestion endpoints
-          and must never be shared as admin credentials. Notify{" "}
+          You must register using accurate OAuth or enterprise SSO identities and safeguard all
+          workspace API keys, write-only ingestion tokens, SCIM v2 bearer tokens, and webhook signing
+          secrets. Write-only ingestion keys are scoped strictly to telemetry ingestion endpoints and
+          must never be treated as administrative secrets. Report suspected credential compromise
+          immediately to{" "}
           <a href="mailto:security@ritualdev.in" className="text-indigo-400 underline">
             security@ritualdev.in
-          </a>{" "}
-          promptly upon discovering unauthorized access.
+          </a>
+          .
         </p>
 
         <h2 className="text-sm sm:text-base font-bold text-white pt-2">
-          3. Acceptable Use &amp; Crawler Authorization
+          3. Acceptable Use, Crawler Authorization &amp; Anti-Abuse
         </h2>
         <p>You agree not to use DevPulse Cloud to:</p>
         <ul className="list-disc pl-5 space-y-1 text-zinc-300">
           <li>
-            Ingest unlawful content, intentionally unredacted regulated payment card data (PAN/CVV),
-            or Protected Health Information unless covered under a dedicated Business agreement.
+            Intentionally ingest unlawful content, unredacted payment card data (PAN/CVV), or
+            regulated Protected Health Information unless covered by an explicit Business addendum.
           </li>
           <li>
-            Bypass rate limits, Turnstile anti-bot checks, metered monthly event envelopes, or
-            RBAC/tenant isolation boundaries.
+            Circumvent rate limits, Turnstile bot verification, monthly event envelopes, RBAC/ABAC
+            boundaries, or SSRF network restrictions.
           </li>
           <li>
-            Run SEO site audit crawls or synthetic uptime monitors against third-party websites or
-            endpoints you do not own or lack explicit authorization to monitor.
+            Execute SEO audit crawlers, gateway links, or synthetic uptime probes against domains or
+            infrastructure you do not own or lack documented authorization to monitor.
+          </li>
+          <li>
+            Impersonate third parties on public bug/changelog portals or send unsolicited messages
+            through status-page notifications. Abuse reports:{" "}
+            <a href="mailto:abuse@ritualdev.in" className="text-indigo-400 underline">
+              abuse@ritualdev.in
+            </a>
+            .
           </li>
         </ul>
 
-        <h2 className="text-sm sm:text-base font-bold text-white pt-2">
-          4. Metered Quotas, Subscriptions &amp; Billing
+        <h2 id="billing" className="text-sm sm:text-base font-bold text-white pt-2">
+          4. Metered Quotas, Zero-Surprise Overages, Billing &amp; Refunds
         </h2>
         <p>
-          DevPulse Cloud enforces metered monthly ingestion and storage envelopes per plan:{" "}
+          DevPulse Cloud enforces predictable monthly ingestion and storage envelopes per tier:{" "}
           <strong>Free</strong> (50,000 events/month, 5 projects, 100 MB R2, 7-day retention),{" "}
-          <strong>Developer Pro ($14/mo)</strong> (1,000,000 events/month, 25 projects, 5 GB R2,
-          90-day retention), <strong>Team ($49/mo)</strong> (5,000,000 events/month, 50 projects, 50
-          GB R2 + BYOS, 365-day retention), and <strong>Business ($199/mo)</strong> (25,000,000
-          events/month, 250 projects, 250 GB R2 + BYOS, SSO/SCIM, dedicated Turso DB option), plus
-          stackable add-ons for custom domains, R2 storage (+25 GB), and event envelopes (+1M/mo).
+          <strong>Developer Pro ($14/mo)</strong> (1,000,000 events/month, 25 projects, 5 GB R2, 1
+          custom domain, 90-day retention), <strong>Team / Studio ($49/mo)</strong> (5,000,000
+          events/month, 50 projects, 50 GB R2 + BYOS, 5 custom domains, 365-day retention), and{" "}
+          <strong>Business ($199/mo)</strong> (25,000,000 events/month, 250 projects, 250 GB R2 +
+          BYOS, 25 custom domains, SAML/SCIM, dedicated Turso DB option), plus optional modular
+          add-ons (+1M events for $10/mo, +1 custom domain for $5/mo, +25 GB R2 for $3/mo).
         </p>
         <p>
-          Paid subscriptions and add-ons are processed by our Merchant of Record,{" "}
-          <strong>Dodo Payments</strong>, which handles tax calculation (GST/VAT), invoicing, and
-          payment collection. Subscriptions renew automatically each billing cycle until canceled
-          via the billing portal. Free workspaces may display lightweight, cookieless contextual
-          developer sponsor notices; all paid tiers are ad-free.
+          <strong>No Surprise Overage Bills:</strong> If your workspace exhausts its monthly event
+          envelope, excess ingestion requests return a structured HTTP 429 quota notice until the
+          next calendar reset or until you manually add an Event Envelope pack. We never
+          auto-charge undisclosed overage fees.
+        </p>
+        <p>
+          <strong>Merchant of Record, Cancellation &amp; Refunds:</strong> Commercial subscriptions
+          and add-ons are processed by <strong>Dodo Payments</strong>, which acts as Merchant of
+          Record for tax calculation (GST/VAT), invoicing, and card processing. Subscriptions renew
+          monthly until canceled in Dashboard &rarr; Billing Portal (cancellation stops future
+          renewals while retaining paid features until period end). First-time paid subscriptions
+          are eligible for a full refund within <strong>14 days</strong> of initial charge by
+          contacting{" "}
+          <a href="mailto:billing@ritualdev.in" className="text-indigo-400 underline">
+            billing@ritualdev.in
+          </a>{" "}
+          or via Dodo Payments support, except where fraud or abusive usage occurred. Free workspaces
+          may display lightweight, cookieless contextual developer sponsor notices; paid tiers are
+          completely ad-free.
         </p>
 
         <h2 className="text-sm sm:text-base font-bold text-white pt-2">
-          5. Customer Data Ownership &amp; Third-Party Integrations
+          5. Customer Data Ownership, BYOS &amp; Google Search Console
         </h2>
         <p>
-          You retain all ownership and intellectual property rights in your source code, repository
-          metadata, crash diagnostics, source maps, logs, analytics, revenue metrics, and Google
-          Search Console reports. You grant RitualDev Lab a limited, non-exclusive license solely to
-          host, process, scrub, symbolicate, and display that data to authorized workspace members.
-          When configuring BYOS (Bring Your Own Storage S3/R2), you remain responsible for your own
-          bucket availability and retention policies.
+          You retain 100% ownership and intellectual property rights in your source code metadata,
+          crash diagnostics, source maps, OTLP traces, logs, analytics, revenue metrics, and Google
+          Search Console reports. You grant RitualDev Lab a limited license solely to process, PII
+          scrub, symbolicate, and render that telemetry for authorized workspace users. When using
+          BYOS (customer-owned S3/R2 buckets), you remain solely responsible for bucket credentials,
+          CORS policies, and lifecycle retention.
         </p>
 
         <h2 className="text-sm sm:text-base font-bold text-white pt-2">
-          6. Availability, SLAs &amp; Suspension
+          6. Service Availability, SLA Targets &amp; Maintenance
         </h2>
         <p>
-          We target <strong>99.5%</strong> monthly availability for Team workspaces and{" "}
-          <strong>99.9%</strong> monthly availability for Business workspaces, backed by subprocessor
-          commitments detailed on our{" "}
+          We target <strong>99.5%</strong> monthly availability on Team workspaces and{" "}
+          <strong>99.9%</strong> monthly availability on Business workspaces, backed by subprocessor
+          controls detailed on our{" "}
           <Link href="/trust" className="text-indigo-400 underline">
             Trust Center
           </Link>
-          . We may temporarily throttle or suspend ingestion if traffic exceeds plan quotas or
-          threatens platform stability.
+          . If monthly uptime on an eligible Business organization drops below 99.9% due to
+          platform-caused downtime (excluding scheduled maintenance windows, Force Majeure, or
+          customer quota exhaustion), affected Business customers may request a prorated service
+          credit up to 25% of that month&apos;s subscription fee within 15 days of incident closure.
         </p>
 
         <h2 className="text-sm sm:text-base font-bold text-white pt-2">
-          7. Disclaimer &amp; Limitation of Liability
+          7. Suspension, Data Export &amp; Termination
+        </h2>
+        <p>
+          You may export project telemetry anytime via <code>GET /api/v1/privacy/export</code> or
+          delete projects/workspaces in Dashboard Settings. Deleted project credentials and
+          database records are purged immediately upon confirmation (with encrypted backup expiration
+          within 30 days). We may suspend access if payment remains overdue beyond grace periods or
+          if abusive traffic jeopardizes platform stability.
+        </p>
+
+        <h2 className="text-sm sm:text-base font-bold text-white pt-2">
+          8. Warranties, Liability Cap, Indemnification &amp; Governing Law
         </h2>
         <p>
           EXCEPT WHERE EXPLICITLY STATED IN A SIGNED ENTERPRISE SLA, DEVPULSE CLOUD IS PROVIDED
-          &ldquo;AS IS&rdquo; AND &ldquo;AS AVAILABLE&rdquo; WITHOUT WARRANTIES OF ANY KIND. TO THE
-          MAXIMUM EXTENT PERMITTED BY LAW, RITUALDEV LAB SHALL NOT BE LIABLE FOR ANY INDIRECT,
-          INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES, OR FOR LOSS OF PROFITS, REVENUE, OR DATA,
-          AND AGGREGATE LIABILITY IS CAPPED AT THE FEES PAID BY YOU IN THE PRECEDING TWELVE (12)
-          MONTHS (OR USD $50 FOR FREE TIER ACCOUNTS).
-        </p>
-
-        <h2 className="text-sm sm:text-base font-bold text-white pt-2">8. Termination &amp; Contact</h2>
-        <p>
-          You may export or delete your project telemetry at any time via{" "}
-          <code>/api/v1/privacy/export</code> or Dashboard Settings. Questions regarding these Terms
-          may be sent to{" "}
+          &ldquo;AS IS&rdquo; AND &ldquo;AS AVAILABLE&rdquo; WITHOUT IMPLIED WARRANTIES OF
+          MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE. TO THE MAXIMUM EXTENT PERMITTED BY
+          LAW, RITUALDEV LAB IS NOT LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, OR CONSEQUENTIAL
+          DAMAGES, OR LOSS OF PROFITS, REVENUE, OR DATA, AND AGGREGATE LIABILITY SHALL NOT EXCEED
+          FEES PAID BY YOU IN THE PRECEDING TWELVE (12) MONTHS (OR USD $50 FOR FREE TIER ACCOUNTS).
+          These Terms are governed by the laws of India, subject to mandatory consumer or data
+          protection rights in your jurisdiction. Contact:{" "}
           <a href="mailto:legal@ritualdev.in" className="text-indigo-400 underline">
             legal@ritualdev.in
           </a>{" "}
