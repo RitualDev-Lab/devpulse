@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { Bot, RefreshCw, ShieldCheck, ShieldOff, DollarSign, Clock, AlertTriangle, Play, Copy, Check, Terminal } from "lucide-react";
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { AreaChart, Area, BarChart, Bar, CartesianGrid, Scatter, ScatterChart, XAxis, YAxis, ZAxis, Tooltip, ResponsiveContainer } from "recharts";
 import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import type { AggregatedMcpToolMetric } from "@/lib/integrations/mcp-analytics";
 import { DEVPULSE_MCP_TOOLS, isBuiltinDevPulseMcpTool } from "@/lib/integrations/mcp-policy";
@@ -10,8 +10,6 @@ import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { displaySnippetKey } from "@/lib/security/mask-key";
 import { ForceGraph3DCard } from "@/components/charts/ForceGraph3DCard";
 import { buildMcpAgent3DGraph } from "@/lib/charts/three-graph";
-import { EChartCard } from "@/components/charts/EChartCard";
-import { buildMcpScatter3DOption } from "@/lib/charts/echarts-builders";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { useWorkspaceData } from "../WorkspaceCacheContext";
 
@@ -275,15 +273,42 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
           </div>
         </div>
 
-        {/* 3D MCP Tool Latency × Tokens × Cost Scatter (ECharts GL) */}
-        <EChartCard
-          title="3D Tool Efficiency Cluster (Latency × Tokens × Cost)"
-          subtitle="Orbit interactive 3D scatter comparing p50 latency, token footprint, and USD spend per MCP tool"
-          requiresGl
-          height={300}
-          buildOption={(palette) => buildMcpScatter3DOption(data.tools || [], palette)}
-          emptyMessage="Record MCP tool invocations to plot 3D latency, token, and cost efficiency."
-        />
+        {data.tools.some((tool) => tool.calls > 0 || tool.estimatedTokens > 0) && (
+          <section className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white">Tool efficiency</h2>
+                <p className="text-[11px] text-zinc-500">p50 latency vs estimated cost · bubble size = calls</p>
+              </div>
+              <span className="shrink-0 text-[10px] font-mono text-zinc-500">{data.windowDays}-day · tokens {data.totalTokens.toLocaleString()}</span>
+            </div>
+            <div className="h-64 min-w-0" role="img" aria-label="Scatter chart comparing MCP tool median latency and estimated cost; bubble size represents call count">
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 256 }}>
+                <ScatterChart margin={{ top: 12, right: 20, bottom: 8, left: 8 }}>
+                  <CartesianGrid stroke="#27272a" strokeDasharray="3 3" />
+                  <XAxis type="number" dataKey="latencyMs" name="p50 latency" unit=" ms" tick={{ fill: "#71717a", fontSize: 10 }} tickLine={false} axisLine={{ stroke: "#3f3f46" }} />
+                  <YAxis type="number" dataKey="costUsd" name="Estimated cost" unit=" $" tick={{ fill: "#71717a", fontSize: 10 }} tickLine={false} axisLine={false} width={54} />
+                  <ZAxis type="number" dataKey="calls" range={[70, 480]} name="Calls" />
+                  <Tooltip cursor={{ strokeDasharray: "3 3" }} contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }} />
+                  {(data.tools || []).filter((tool) => tool.calls > 0 || tool.estimatedTokens > 0).map((tool) => (
+                    <Scatter
+                      key={tool.toolName}
+                      name={tool.toolName}
+                      data={[{ latencyMs: tool.p50DurationMs, costUsd: Number(tool.estimatedCostUsd.toFixed(4)), calls: tool.calls }]}
+                      fill={tool.errorRatePercent >= 10 ? "#fb7185" : tool.errorRatePercent > 0 ? "#fbbf24" : "#22d3ee"}
+                      fillOpacity={0.82}
+                    />
+                  ))}
+                </ScatterChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-zinc-500" aria-label="Bubble color represents error rate">
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-cyan-400" />No errors</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-300" />Some errors</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-400" />10%+ errors</span>
+            </div>
+          </section>
+        )}
 
         {/* 3D AI Agent & MCP Tool Constellation */}
         <ForceGraph3DCard

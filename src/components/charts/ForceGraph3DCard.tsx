@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Network, Pause, Play, Tag } from "lucide-react";
 import { VizCanvasFrame } from "@/components/charts/VizCanvasFrame";
 import { createLazyVizComponent } from "@/components/charts/dynamic-viz";
-import type { DevPulseVizPalette } from "@/lib/charts/viz-runtime";
+import { shouldAutoRotate, type DevPulseVizPalette } from "@/lib/charts/viz-runtime";
 import type { Graph3DDataset, Graph3DNode } from "@/lib/charts/three-graph";
 
 const LazyThreeNodeGraphCanvas = createLazyVizComponent(
@@ -106,7 +106,7 @@ export function ForceGraph3DCard({
   onSelectNode?: (node: Graph3DNode) => void;
   emptyMessage?: string;
 }) {
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [showAllLabels, setShowAllLabels] = useState(false);
   const [r3fErrored, setR3fErrored] = useState(false);
   const [localSelected, setLocalSelected] = useState<Graph3DNode | null>(null);
@@ -157,10 +157,13 @@ export function ForceGraph3DCard({
                 <button
                   type="button"
                   onClick={() => setAutoRotate((r) => !r)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 transition"
+                  disabled={prefersReducedMotion}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 transition disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-pressed={shouldAutoRotate(autoRotate, prefersReducedMotion)}
+                  title={prefersReducedMotion ? "Automatic orbit is disabled by your reduced-motion preference" : undefined}
                 >
-                  {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                  <span>{autoRotate ? "Pause Orbit" : "Orbit"}</span>
+                  {shouldAutoRotate(autoRotate, prefersReducedMotion) ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  <span>{prefersReducedMotion ? "Motion reduced" : shouldAutoRotate(autoRotate, prefersReducedMotion) ? "Pause Orbit" : "Orbit"}</span>
                 </button>
               </>
             )}

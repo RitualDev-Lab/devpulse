@@ -2,9 +2,8 @@
 
 import React, { useState } from "react";
 import { Gauge } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { RumWebVitalsSummary, VitalMetricName } from "@/lib/analytics/rum-vitals";
-import { Plotly3DCard } from "@/components/charts/Plotly3DCard";
-import { buildWebVitals3DFigure } from "@/lib/charts/plotly-builders";
 
 const VITAL_META: Array<{
   metric: VitalMetricName;
@@ -23,6 +22,7 @@ const VITAL_META: Array<{
 
 export function RumWebVitalsPanel({ summary }: { summary?: RumWebVitalsSummary | null }) {
   const [groupBy, setGroupBy] = useState<"route" | "country" | "browser" | "release">("route");
+  const [selectedMetric, setSelectedMetric] = useState<VitalMetricName>("LCP");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const rows =
@@ -43,8 +43,12 @@ export function RumWebVitalsPanel({ summary }: { summary?: RumWebVitalsSummary |
             <span>Real User Monitoring (RUM) &amp; Core Web Vitals</span>
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            p50 / p75 / p95 quantiles for LCP, INP, CLS &amp; TTFB streamed automatically by <code className="text-cyan-300">@ritualdev-lab/devpulse-js</code> ({summary?.sampleCount || 0} samples).
+            {summary?.sampleCount || 0} samples · p75 by cohort
           </p>
+          <details className="mt-1 text-[10px] text-zinc-500">
+            <summary className="w-fit cursor-pointer select-none hover:text-zinc-300">Data &amp; percentiles</summary>
+            <p className="mt-1">p50, p75 and p95 for LCP, INP, CLS and TTFB, streamed by <code className="text-cyan-300">@ritualdev-lab/devpulse-js</code>.</p>
+          </details>
         </div>
 
         <div className="flex bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-[11px] gap-1">
@@ -128,14 +132,40 @@ export function RumWebVitalsPanel({ summary }: { summary?: RumWebVitalsSummary |
         })}
       </div>
 
-      {rows.length > 0 && (
-        <Plotly3DCard
-          title={`3D Core Web Vitals Cluster (${groupBy})`}
-          subtitle="Interactive LCP × INP × CLS plot — green cube marks Google Good thresholds"
-          height={295}
-          buildFigure={(palette) => buildWebVitals3DFigure(rows, groupBy, palette)}
-        />
-      )}
+      {rows.length > 0 && (() => {
+        const metric = VITAL_META.find((item) => item.metric === selectedMetric)!;
+        const valueKey = `${selectedMetric.toLowerCase()}P75` as "lcpP75" | "inpP75" | "clsP75" | "ttfbP75";
+        const chartRows = rows
+          .filter((row) => row[valueKey] !== null)
+          .map((row) => ({ key: row.key, thresholdPct: Number((((row[valueKey] ?? 0) / metric.goodMax) * 100).toFixed(1)), raw: row[valueKey] }));
+        return (
+          <section className="rounded-xl border border-zinc-800 bg-zinc-950/45 p-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-zinc-200">{selectedMetric} p75 by {groupBy} <span className="font-normal text-zinc-500">· % of good threshold</span></h3>
+              <div className="flex gap-1" role="group" aria-label="Web vital metric">
+                {VITAL_META.map((item) => (
+                  <button key={item.metric} type="button" onClick={() => setSelectedMetric(item.metric)} aria-pressed={selectedMetric === item.metric} className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${selectedMetric === item.metric ? "bg-indigo-600 text-white" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"}`}>
+                    {item.metric}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="h-52 min-w-0" role="img" aria-label={`${selectedMetric} p75 compared across ${groupBy} groups, normalized to the good threshold`}>
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 208 }}>
+                <BarChart data={chartRows} layout="vertical" margin={{ top: 4, right: 20, bottom: 4, left: 8 }}>
+                  <CartesianGrid stroke="#27272a" strokeDasharray="3 3" horizontal={false} />
+                  <XAxis type="number" domain={[0, "dataMax"]} tick={{ fill: "#71717a", fontSize: 10 }} tickLine={false} axisLine={{ stroke: "#3f3f46" }} unit="%" />
+                  <YAxis type="category" dataKey="key" width={132} tick={{ fill: "#a1a1aa", fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(value: string) => value.length > 20 ? `${value.slice(0, 18)}…` : value} />
+                  <Tooltip contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }} />
+                  <ReferenceLine x={100} stroke="#34d399" strokeDasharray="4 4" />
+                  <Bar dataKey="thresholdPct" name={`${selectedMetric} p75`} radius={[0, 5, 5, 0]} fill="#22d3ee" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-[10px] text-zinc-500">Good threshold: {metric.goodMax}{metric.unit} · 100% line marks the threshold.</p>
+          </section>
+        );
+      })()}
 
       {rows.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-zinc-800">

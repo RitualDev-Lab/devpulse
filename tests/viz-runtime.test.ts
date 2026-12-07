@@ -8,6 +8,7 @@ import {
   resetCachedCapabilitiesForTest,
   resetWebGlSlotsForTest,
   resolveVizPalette,
+  shouldAutoRotate,
   shouldRenderWebGlLayer,
 } from "../src/lib/charts/viz-runtime";
 import { PRESET_THEMES } from "../src/lib/layout/css-scoper";
@@ -22,6 +23,63 @@ test("detectWebGlCapabilities fails closed safely in SSR / Node without window",
     hasWebGl2: false,
     prefersReducedMotion: false,
   });
+});
+
+test("detectWebGlCapabilities probes 2D and WebGL on separate canvases", () => {
+  resetCachedCapabilitiesForTest();
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+  const createdCanvases: Array<{ kind: string | null }> = [];
+
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: false }) },
+  });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: {
+      createElement: () => {
+        const canvas = { kind: null as string | null };
+        createdCanvases.push(canvas);
+        return {
+          getContext(kind: string) {
+            if (canvas.kind && canvas.kind !== kind) return null;
+            canvas.kind = kind;
+            if (kind === "2d") return {};
+            if (kind === "webgl2") {
+              return { getExtension: () => ({ loseContext() {} }) };
+            }
+            return null;
+          },
+        };
+      },
+    },
+  });
+
+  try {
+    assert.deepEqual(detectWebGlCapabilities(), {
+      checked: true,
+      hasCanvas2d: true,
+      hasWebGl: true,
+      hasWebGl2: true,
+      prefersReducedMotion: false,
+    });
+    assert.equal(createdCanvases.length, 2);
+    assert.deepEqual(createdCanvases.map(({ kind }) => kind), ["2d", "webgl2"]);
+  } finally {
+    if (originalWindow === undefined) delete (globalThis as { window?: Window }).window;
+    else Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+    if (originalDocument === undefined) delete (globalThis as { document?: Document }).document;
+    else Object.defineProperty(globalThis, "document", { configurable: true, value: originalDocument });
+    resetCachedCapabilitiesForTest();
+  }
+});
+
+test("shouldAutoRotate respects both user preference and reduced motion", () => {
+  assert.equal(shouldAutoRotate(false, false), false);
+  assert.equal(shouldAutoRotate(true, false), true);
+  assert.equal(shouldAutoRotate(false, true), false);
+  assert.equal(shouldAutoRotate(true, true), false);
 });
 
 test("resolveVizPalette bridges every preset theme and respects custom hex accents", () => {

@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Html, Line, OrbitControls, Sparkles } from "@react-three/drei";
 import * as THREE from "three";
-import type { DevPulseVizPalette } from "@/lib/charts/viz-runtime";
+import { shouldAutoRotate, type DevPulseVizPalette } from "@/lib/charts/viz-runtime";
 import type { Graph3DDataset, Graph3DEdge, Graph3DNode } from "@/lib/charts/three-graph";
 
 function EdgePulseStream({
@@ -300,7 +300,7 @@ export default function ThreeNodeGraphCanvas({
           dampingFactor={0.07}
           minDistance={3.2}
           maxDistance={14}
-          autoRotate={autoRotate && !prefersReducedMotion && !hoveredId}
+          autoRotate={shouldAutoRotate(autoRotate && !hoveredId, prefersReducedMotion)}
           autoRotateSpeed={0.85}
         />
       </Canvas>

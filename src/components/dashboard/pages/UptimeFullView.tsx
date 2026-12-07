@@ -5,6 +5,9 @@ import { HeartPulse, ExternalLink, Gauge } from "lucide-react";
 import {
   AreaChart,
   Area,
+  Bar,
+  BarChart,
+  CartesianGrid,
   XAxis,
   YAxis,
   Tooltip,
@@ -17,8 +20,6 @@ import { SlaCompliancePanel } from "../widgets/SlaCompliancePanel";
 import { SyntheticsPanel } from "../widgets/SyntheticsPanel";
 import { CronHeartbeatsPanel } from "../widgets/CronHeartbeatsPanel";
 import { MaintenanceWindowsPanel } from "../widgets/MaintenanceWindowsPanel";
-import { Plotly3DCard } from "@/components/charts/Plotly3DCard";
-import { buildLatencySurface3DFigure } from "@/lib/charts/plotly-builders";
 
 export function UptimeFullView({ workspace }: { workspace: LoadedWorkspaceReady }) {
   const { initialData, projects, customDomain, storageTier, user, isDemo } = workspace;
@@ -36,6 +37,22 @@ export function UptimeFullView({ workspace }: { workspace: LoadedWorkspaceReady 
     selectedMonitorId === "all"
       ? allChecks
       : allChecks.filter((c) => c.monitorId === selectedMonitorId);
+
+  const regionalLatencyData = Array.from(
+    filteredChecks.reduce((groups, check) => {
+      const region = check.edgeRegion || "global-edge";
+      const values = groups.get(region) || [];
+      values.push(check.latencyMs);
+      groups.set(region, values);
+      return groups;
+    }, new Map<string, number[]>()).entries()
+  )
+    .map(([region, values]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const quantile = (pct: number) => sorted[Math.min(sorted.length - 1, Math.ceil((pct / 100) * sorted.length) - 1)];
+      return { region, p50: quantile(50), p95: quantile(95), samples: sorted.length };
+    })
+    .sort((a, b) => b.p95 - a.p95);
 
   const chartData = filteredChecks.slice(-40).map((c) => ({
     time: c.checkedAt
@@ -146,21 +163,28 @@ export function UptimeFullView({ workspace }: { workspace: LoadedWorkspaceReady 
           </div>
         </div>
 
-        {filteredChecks.length > 0 && (
-          <Plotly3DCard
-            title="3D Regional Latency Quantile Surface"
-            subtitle="Percentile latency distribution (p10 → p99) across edge regions with P95 peak markers"
-            height={300}
-            buildFigure={(palette) =>
-              buildLatencySurface3DFigure(
-                filteredChecks.map((c) => ({
-                  label: c.edgeRegion || "global-edge",
-                  latencyMs: c.latencyMs,
-                })),
-                palette
-              )
-            }
-          />
+        {regionalLatencyData.length > 0 && (
+          <section className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white">Latency by edge region</h2>
+                <p className="text-[11px] text-zinc-500">P50 and P95 · {filteredChecks.length} recent probes</p>
+              </div>
+              <span className="shrink-0 text-[10px] font-mono text-zinc-500">ms</span>
+            </div>
+            <div className="min-w-0" style={{ height: Math.max(150, regionalLatencyData.length * 42) }} role="img" aria-label="P50 and P95 latency by edge region">
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: Math.max(150, regionalLatencyData.length * 42) }}>
+                <BarChart data={regionalLatencyData} layout="vertical" margin={{ top: 4, right: 20, bottom: 4, left: 8 }}>
+                  <CartesianGrid stroke="#27272a" strokeDasharray="3 3" horizontal={false} />
+                  <XAxis type="number" tick={{ fill: "#71717a", fontSize: 10 }} tickLine={false} axisLine={{ stroke: "#3f3f46" }} unit="ms" />
+                  <YAxis type="category" dataKey="region" width={100} tick={{ fill: "#a1a1aa", fontSize: 10 }} tickLine={false} axisLine={false} />
+                  <Tooltip contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }} />
+                  <Bar dataKey="p50" name="P50" fill="#22d3ee" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="p95" name="P95" fill="#a78bfa" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
         )}
 
         <CronHeartbeatsPanel projectId={project.id} isDemo={isDemo} />

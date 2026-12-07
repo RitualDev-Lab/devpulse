@@ -370,18 +370,24 @@ export function detectWebGlCapabilities(): WebGlCapabilities {
   let hasWebGl2 = false;
 
   try {
-    const probeCanvas = document.createElement("canvas");
-    hasCanvas2d = Boolean(probeCanvas.getContext("2d"));
+    hasCanvas2d = Boolean(document.createElement("canvas").getContext("2d"));
+  } catch {
+    hasCanvas2d = false;
+  }
 
-    const gl2 = probeCanvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false });
+  // A canvas can only provide one context type. Probe WebGL on its own canvas
+  // so a successful 2D check above cannot mask GPU support.
+  try {
+    const webGlCanvas = document.createElement("canvas");
+    const gl2 = webGlCanvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false });
     if (gl2) {
       hasWebGl2 = true;
       hasWebGl = true;
       (gl2 as WebGL2RenderingContext).getExtension("WEBGL_lose_context")?.loseContext();
     } else {
       const gl1 =
-        probeCanvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
-        probeCanvas.getContext("experimental-webgl", { failIfMajorPerformanceCaveat: false });
+        webGlCanvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
+        webGlCanvas.getContext("experimental-webgl", { failIfMajorPerformanceCaveat: false });
       if (gl1) {
         hasWebGl = true;
         (gl1 as WebGLRenderingContext).getExtension("WEBGL_lose_context")?.loseContext();
@@ -404,6 +410,10 @@ export function detectWebGlCapabilities(): WebGlCapabilities {
 
 export function resetCachedCapabilitiesForTest(): void {
   cachedCaps = null;
+}
+
+export function shouldAutoRotate(spinning: boolean, prefersReducedMotion: boolean): boolean {
+  return spinning && !prefersReducedMotion;
 }
 
 export function shouldRenderWebGlLayer(opts: {

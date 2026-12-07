@@ -5,6 +5,7 @@ import { Globe, Pause, Play, RotateCcw, Layers } from "lucide-react";
 import { VizCanvasFrame } from "@/components/charts/VizCanvasFrame";
 import { createLazyVizComponent } from "@/components/charts/dynamic-viz";
 import type { DeckGlobeLayerMode } from "@/components/charts/DeckGlGlobeCanvas";
+import { shouldAutoRotate } from "@/lib/charts/viz-runtime";
 import {
   COUNTRY_GEO_COORDS,
   LANDMASS_POLYGONS,
@@ -92,6 +93,7 @@ function SvgGlobeFallback({
   selectedCountry,
   onSelectCountry,
   spinning,
+  prefersReducedMotion,
   rotLon,
   setRotLon,
   hoveredCode,
@@ -102,6 +104,7 @@ function SvgGlobeFallback({
   selectedCountry?: string | null;
   onSelectCountry?: (code: string | null) => void;
   spinning: boolean;
+  prefersReducedMotion: boolean;
   rotLon: number;
   setRotLon: React.Dispatch<React.SetStateAction<number>>;
   hoveredCode: string | null;
@@ -111,7 +114,7 @@ function SvgGlobeFallback({
   const dragRef = useRef<{ x: number; y: number; lon: number; tilt: number } | null>(null);
 
   useEffect(() => {
-    if (!spinning) return;
+    if (!shouldAutoRotate(spinning, prefersReducedMotion)) return;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
@@ -124,7 +127,7 @@ function SvgGlobeFallback({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [spinning, setRotLon]);
+  }, [spinning, prefersReducedMotion, setRotLon]);
 
   const totalCount = useMemo(
     () => Math.max(1, points.reduce((sum, p) => sum + p.count, 0)),
@@ -377,7 +380,7 @@ export function InteractiveGlobeCard({
 
   const [rotLon, setRotLon] = useState<number>(initialCoord.lon);
   const [focusCoord, setFocusCoord] = useState<{ lon: number; lat: number } | null>(null);
-  const [spinning, setSpinning] = useState<boolean>(true);
+  const [spinning, setSpinning] = useState<boolean>(false);
   const [layerMode, setLayerMode] = useState<DeckGlobeLayerMode>("pillars");
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const [deckErrored, setDeckErrored] = useState(false);
@@ -452,11 +455,12 @@ export function InteractiveGlobeCard({
           <button
             type="button"
             onClick={() => setSpinning((s) => !s)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 transition"
-            title={spinning ? "Pause rotation" : "Resume rotation"}
+            disabled={prefersReducedMotion}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 transition disabled:cursor-not-allowed disabled:opacity-50"
+            title={prefersReducedMotion ? "Rotation is disabled by your reduced-motion preference" : spinning ? "Pause rotation" : "Resume rotation"}
           >
-            {spinning ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>{spinning ? "Pause" : "Spin"}</span>
+            {spinning && !prefersReducedMotion ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            <span>{prefersReducedMotion ? "Motion reduced" : spinning ? "Pause" : "Spin"}</span>
           </button>
           <button
             type="button"
@@ -500,6 +504,7 @@ export function InteractiveGlobeCard({
               selectedCountry={selectedCountry}
               onSelectCountry={onSelectCountry}
               spinning={spinning}
+              prefersReducedMotion={prefersReducedMotion}
               rotLon={rotLon}
               setRotLon={setRotLon}
               hoveredCode={hoveredCode}

@@ -20,8 +20,6 @@ import { WorkspaceShell } from "../WorkspaceShell";
 import { useWorkspaceData } from "../WorkspaceCacheContext";
 import { WebAnalyticsCard } from "../widgets/WebAnalyticsCard";
 import { InteractiveGlobeCard } from "../widgets/InteractiveGlobeCard";
-import { EChartCard } from "@/components/charts/EChartCard";
-import { buildTrafficBar3DOption } from "@/lib/charts/echarts-builders";
 import { LanguageSdkTabs } from "../LanguageSdkTabs";
 import { ExternalAnalyticsHub } from "../ExternalAnalyticsHub";
 import { EngagementAnalyticsPanel } from "../EngagementAnalyticsPanel";
@@ -160,18 +158,6 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
             </div>
           </ChartTableToggle>
         </div>
-
-        {/* 3D Daily Channel Velocity Bar Chart (ECharts GL) */}
-        {cohortSeries.length > 0 && (
-          <EChartCard
-            title="3D Daily Web vs. App/CLI Velocity"
-            subtitle="Interactive ECharts GL 3D bars comparing daily web and desktop/CLI events"
-            requiresGl
-            height={285}
-            buildOption={(palette) => buildTrafficBar3DOption(cohortSeries, palette)}
-            emptyMessage="Send web or app telemetry events to render 3D daily channel bars."
-          />
-        )}
 
         {/* Interactive Traffic Globe + Platform & Device Split Donut */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
