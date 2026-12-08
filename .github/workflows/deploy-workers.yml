@@ -14,8 +14,7 @@ on:
           - production
           - staging
 
-permissions:
-  contents: read
+permissions: read-all
 
 concurrency:
   group: workers-deploy-${{ github.event.inputs.environment || 'production' }}
