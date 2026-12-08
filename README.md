@@ -22,6 +22,27 @@
 
 </div>
 
+### Zero-Friction 30-Second Quickstart
+
+```bash
+npx -y @ritualdev/pulse dev
+```
+
+<p align="center">
+  <img src="assets/demo.gif" alt="DevPulse Live Terminal Demo" width="820" />
+</p>
+
+> 7-second terminal demo (see [`assets/demo.tape`](assets/demo.tape)): Booting unified multi-git PR, 23+ registry analytics, OTLP traces, and OSV SBOM feed locally.
+
+### Hard Benchmarks: Before vs After
+
+| Observability Workflow | Split Stack (OSSInsight + Sentry + PostHog) | With `DevPulse` | Improvement |
+| :--- | :---: | :---: | :---: |
+| **Tools & logins needed** | `3–5` separate SaaS dashboards | **1 unified self-hosted cockpit** | **`-80%` context switching** |
+| **Web RUM client bundle** | `35–80 KB` third-party script | **`< 2 KB` cookie-free tracker** | **Zero cookie banner required** |
+| **Git + 23 registries + OTLP + CVE feed** | Fragmented webhooks & blind spots | **Unified libSQL + OSV + MCP feed** | **100% self-hostable / zero lock-in** |
+
+
 ---
 
 ## 📑 Table of Contents
