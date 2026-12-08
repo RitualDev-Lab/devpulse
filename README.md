@@ -352,6 +352,26 @@ Contributions, bug reports, and feature ideas are welcome! Please read [CONTRIBU
 - 🐛 [Open an Issue](https://github.com/RitualDev-Lab/devpulse/issues/new/choose)
 - 📥 [Pull Requests](https://github.com/RitualDev-Lab/devpulse/pulls)
 
+---
+
+## 💖 Sponsor & Support Open-Source Development
+
+DevPulse is 100% open-source and MIT licensed. Your sponsorship supports multi-registry synchronization, OpenTelemetry/Loki telemetry collectors, and zero-paywall maintainer badges.
+
+<div align="center">
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-RitualDev--Lab-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/RitualDev-Lab)
+[![Sponsor on Dodo Payments](https://img.shields.io/badge/Sponsor_via_Dodo-Payments-8b5cf6?style=for-the-badge&logo=shield&logoColor=white)](https://checkout.dodopayments.com/buy/pdt_0NpjONGugY5QkrFDUaPva)
+[![Interactive Donation Portal](https://img.shields.io/badge/Donation_Portal-Cards%20%7C%20UPI%20%7C%20Apple%20Pay-ff5964?style=for-the-badge&logo=heart&logoColor=white)](https://ritualdev.in/donate)
+
+<br/>
+
+[**❤️ GitHub Sponsors**](https://github.com/sponsors/RitualDev-Lab) &nbsp;•&nbsp; [**⚡ Dodo Payments Checkout**](https://checkout.dodopayments.com/buy/pdt_0NpjONGugY5QkrFDUaPva) &nbsp;•&nbsp; [**🎁 Interactive Donation Portal (USD & INR UPI)**](https://ritualdev.in/donate)
+
+</div>
+
+---
+
 ## 📄 License
 
 Released under the [MIT License](./LICENSE). Built with ⚡ by [RitualDev-Lab](https://github.com/RitualDev-Lab).

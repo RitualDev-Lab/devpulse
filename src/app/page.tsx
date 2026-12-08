@@ -710,6 +710,16 @@ export default async function HomePage() {
               <a href="https://github.com/RitualDev-Lab/devpulse" target="_blank" rel="noreferrer" className="hover:text-zinc-300 transition">
                 GitHub Repository
               </a>
+              <a href="https://github.com/sponsors/RitualDev-Lab" target="_blank" rel="noreferrer" className="hover:text-pink-300 transition">
+                GitHub Sponsors
+              </a>
+              <iframe
+                src="https://github.com/sponsors/RitualDev-Lab/button"
+                title="Sponsor RitualDev-Lab"
+                height={32}
+                width={114}
+                style={{ border: 0, borderRadius: "6px" }}
+              />
               <Link href="/security" className="hover:text-zinc-300 transition">Safe Harbor</Link>
               <Link href="/terms#billing" className="hover:text-zinc-300 transition">Billing &amp; Refund Policy</Link>
               <a href={PUBLIC_APP_URL} className="hover:text-zinc-300 transition">{PORTAL_DOMAIN}</a>
