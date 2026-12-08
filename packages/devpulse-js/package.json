@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/devpulse-js",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DevPulse telemetry & crash-reporting JS/TS SDK with breadcrumbs, offline retries & source maps.",
   "license": "MIT",
   "main": "./dist/index.cjs",

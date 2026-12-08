@@ -101,7 +101,7 @@ async function runDoctor(flags: Record<string, string>, endpoint: string) {
         errorName: "DevPulseDoctorCheck",
         message: "CLI doctor telemetry verification ping",
         runtime: "devpulse-cli-doctor",
-        version: flags.release || "1.0.0",
+        version: flags.release || "1.0.1",
       }),
     });
     console.log(

@@ -1,7 +1,7 @@
 from typing import Any, Dict, Optional
 from .client import DevPulseClient
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 _active_client: Optional[DevPulseClient] = None
 
