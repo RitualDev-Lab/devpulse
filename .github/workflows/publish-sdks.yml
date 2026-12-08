@@ -11,14 +11,15 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
-  id-token: write
-  attestations: write
+permissions: read-all
 
 jobs:
   rum-and-cli:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +43,9 @@ jobs:
           node -c bin/devpulse.js
           node -c lib/symcache.js
           npm pack --pack-destination /tmp/sdk-artifacts
+          mkdir -p /tmp/verify-cli
+          npm install --prefix /tmp/verify-cli /tmp/sdk-artifacts/ritualdev-lab-devpulse-cli-*.tgz --ignore-scripts --no-audit --no-fund
+          node -c /tmp/verify-cli/node_modules/@ritualdev-lab/devpulse-cli/bin/devpulse.js
       - name: Attest CLI tarball SLSA provenance
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
@@ -55,6 +59,10 @@ jobs:
 
   js-and-next-sdks:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,11 +78,16 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
           npm pack --pack-destination /tmp/sdk-artifacts
+          mkdir -p /tmp/verify-js /tmp/verify-next
+          npm install --prefix /tmp/verify-js /tmp/sdk-artifacts/ritualdev-lab-devpulse-js-*.tgz --ignore-scripts --no-audit --no-fund
+          node --input-type=module -e 'import("/tmp/verify-js/node_modules/@ritualdev-lab/devpulse-js/dist/index.mjs").then((m) => { if (!m) throw new Error("Empty devpulse-js export"); })'
       - name: Test & Pack @ritualdev-lab/devpulse-next
         working-directory: packages/devpulse-next
         run: |
           npm test
           npm pack --pack-destination /tmp/sdk-artifacts
+          npm install --prefix /tmp/verify-next /tmp/sdk-artifacts/ritualdev-lab-devpulse-next-*.tgz --ignore-scripts --no-audit --no-fund
+          node --input-type=module -e 'import("/tmp/verify-next/node_modules/@ritualdev-lab/devpulse-next/dist/index.mjs").then((m) => { if (!m) throw new Error("Empty devpulse-next export"); })'
       - name: Attest JS & Next.js SDK SLSA provenance
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
@@ -98,6 +111,9 @@ jobs:
           mkdir -p /tmp/sdk-artifacts
           node -c index.mjs
           npm pack --pack-destination /tmp/sdk-artifacts
+          mkdir -p /tmp/verify-mcp
+          npm install --prefix /tmp/verify-mcp /tmp/sdk-artifacts/ritualdev-lab-devpulse-mcp-*.tgz --ignore-scripts --no-audit --no-fund
+          node -c /tmp/verify-mcp/node_modules/@ritualdev-lab/devpulse-mcp/index.mjs
       - name: Attest MCP tarball SLSA provenance
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
@@ -111,6 +127,10 @@ jobs:
 
   python-sdk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: packages/devpulse-py
@@ -126,6 +146,10 @@ jobs:
         run: |
           python -m pip install --upgrade build twine
           python -m build
+          python -m twine check dist/*
+          python -m venv /tmp/devpulse-py-verify
+          /tmp/devpulse-py-verify/bin/pip install --no-deps dist/*.whl
+          /tmp/devpulse-py-verify/bin/python -c "import devpulse_sdk; print('Verified clean-venv devpulse_sdk:', getattr(devpulse_sdk, '__version__', 'ok'))"
       - name: Attest Python wheel SLSA provenance
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
@@ -139,6 +163,10 @@ jobs:
 
   rust-sdk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: packages/devpulse-rs
@@ -162,6 +190,8 @@ jobs:
 
   go-dotnet-jvm-php-ruby:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

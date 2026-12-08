@@ -6,14 +6,15 @@ on:
       - "v*"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
+permissions: read-all
 
 jobs:
   release-sbom-provenance:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,7 +26,7 @@ jobs:
           node-version: 20
           cache: npm
 
-      - uses: sigstore/cosign-installer@v3.8.1
+      - uses: sigstore/cosign-installer@d7d6bc7722e3daa8354c50bcb52f4837da5e9b6a # v3.8.1
 
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
@@ -54,6 +55,9 @@ jobs:
         with:
           subject-path: "devpulse-sbom.cdx.json"
 
+      - name: Generate SHA-256 Checksums
+        run: sha256sum devpulse-sbom.cdx.json devpulse-sbom.cdx.json.sigstore.json devpulse-sbom.spdx.json devpulse-sbom.spdx.json.sigstore.json > SHA256SUMS.txt
+
       - name: Publish or Update GitHub Release with Signed SBOMs
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -61,13 +65,14 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" devpulse-sbom.cdx.json devpulse-sbom.cdx.json.sigstore.json devpulse-sbom.spdx.json devpulse-sbom.spdx.json.sigstore.json --clobber
+            gh release upload "$TAG_NAME" devpulse-sbom.cdx.json devpulse-sbom.cdx.json.sigstore.json devpulse-sbom.spdx.json devpulse-sbom.spdx.json.sigstore.json SHA256SUMS.txt --clobber
           else
             gh release create "$TAG_NAME" \
               devpulse-sbom.cdx.json \
               devpulse-sbom.cdx.json.sigstore.json \
               devpulse-sbom.spdx.json \
               devpulse-sbom.spdx.json.sigstore.json \
+              SHA256SUMS.txt \
               --title "DevPulse $TAG_NAME" \
               --generate-notes
           fi
