@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: "Mission Control Dashboard",
   description:
     "Interactive DevPulse developer dashboard for Multi-Git PRs, 23+ package registries, crash symbolication, OTLP traces, Loki logs, SBOM CVEs, and MRR.",
+  alternates: { canonical: "/dashboard" },
   robots: {
     index: false,
     follow: true,

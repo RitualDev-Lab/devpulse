@@ -25,6 +25,10 @@ export async function generateMetadata({
     return {
       title: "Portal Not Found",
       description: "This developer portal is not claimed yet.",
+      robots: {
+        index: false,
+        follow: false,
+      },
     };
   }
 

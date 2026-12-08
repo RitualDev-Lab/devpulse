@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: "Accessibility Statement & WCAG 2.2 AA VPAT | DevPulse",
   description:
     "DevPulse WCAG 2.2 Level AA conformance statement, keyboard grid controls (SC 2.5.7), contrast tokens, virtualized streams, and accessibility support contact.",
+  alternates: { canonical: "/accessibility" },
 };
 
 export default function AccessibilityPage() {
