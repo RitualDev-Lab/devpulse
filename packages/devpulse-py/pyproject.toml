@@ -5,17 +5,49 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "devpulse-sdk"
 version = "1.0.0"
-description = "Official zero-dependency DevPulse Python SDK with breadcrumbs, offline retries, release health, and source-map uploads."
+description = "Zero-dependency Python telemetry & crash-reporting SDK with breadcrumbs, retries & source maps."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "RitualDev Lab", email = "team@ritualdev.in" }]
-keywords = ["devpulse", "sentry", "telemetry", "crash-reporting", "observability"]
-classifiers = [
-  "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
-  "Operating System :: OS Independent"
+keywords = [
+  "devpulse",
+  "sentry",
+  "sentry-alternative",
+  "telemetry",
+  "crash-reporting",
+  "error-tracking",
+  "observability",
+  "breadcrumbs",
+  "sourcemaps",
+  "release-health",
+  "offline-queue",
+  "logging",
+  "monitoring",
+  "python-sdk"
 ]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: System :: Monitoring",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed"
+]
+
+[project.urls]
+Homepage = "https://devpulse.ritualdev.in"
+Repository = "https://github.com/RitualDev-Lab/devpulse"
+Issues = "https://github.com/RitualDev-Lab/devpulse/issues"
+Documentation = "https://github.com/RitualDev-Lab/devpulse/tree/main/packages/devpulse-py#readme"
+Changelog = "https://github.com/RitualDev-Lab/devpulse/releases"
 
 [project.scripts]
 devpulse-upload = "devpulse_sdk.cli:main"
@@ -23,3 +55,6 @@ devpulse-upload = "devpulse_sdk.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["devpulse_sdk*"]
+
+[tool.setuptools.package-data]
+devpulse_sdk = ["py.typed"]

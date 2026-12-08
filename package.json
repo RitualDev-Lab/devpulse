@@ -1,7 +1,32 @@
 {
   "name": "@ritualdev-lab/devpulse",
   "version": "1.0.0",
-  "description": "DevPulse - Unified Developer Headquarters & Telemetry Engine",
+  "description": "Open-source crash reporting, OTel tracing, uptime monitoring & AI-agent telemetry HQ.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RitualDev-Lab/devpulse.git"
+  },
+  "homepage": "https://devpulse.ritualdev.in",
+  "bugs": {
+    "url": "https://github.com/RitualDev-Lab/devpulse/issues"
+  },
+  "keywords": [
+    "devpulse",
+    "observability",
+    "telemetry",
+    "crash-reporting",
+    "error-tracking",
+    "opentelemetry",
+    "rum",
+    "web-vitals",
+    "uptime-monitoring",
+    "sourcemaps",
+    "sentry-alternative",
+    "mcp-server",
+    "nextjs",
+    "cloudflare-workers"
+  ],
   "bin": {
     "devpulse": "./cli/bin/devpulse.js"
   },

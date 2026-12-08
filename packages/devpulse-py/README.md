@@ -1,12 +1,16 @@
 # devpulse-sdk
 
-Official zero-dependency Python SDK for **DevPulse**:
+> **Zero-dependency Python telemetry & crash-reporting SDK with breadcrumbs, offline retries, release health & source-map CLI (`py.typed`).**
 
-- Global `sys.excepthook` + `threading.excepthook` crash capture
-- Thread-safe **Breadcrumbs** ring buffer (`logging.Handler` + manual API)
-- **Offline Retry Queue** persisted on disk with exponential backoff
-- **Release Health & Commit Attribution** (`release="v1.2.0"`, `commit_sha="..."`)
-- CLI source-map / artifact uploader (`devpulse-upload`)
+[![PyPI version](https://img.shields.io/pypi/v/devpulse-sdk.svg?style=flat-square&color=3775A9)](https://pypi.org/project/devpulse-sdk/)
+[![Typed](https://img.shields.io/badge/Typing-py.typed-blue?style=flat-square)](https://typing.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://github.com/RitualDev-Lab/devpulse/blob/main/LICENSE)
+
+## Quickstart
+
+```bash
+pip install devpulse-sdk
+```
 
 ```python
 import devpulse_sdk
@@ -16,5 +20,27 @@ devpulse_sdk.init(
     release="v1.2.0",
     commit_sha="abcdef1",
 )
-devpulse_sdk.add_breadcrumb(category="custom", message="Worker booted")
+devpulse_sdk.add_breadcrumb(category="worker", message="Booted queue consumer")
 ```
+
+## Features
+
+- **Global Exception Hooks**: Automatic `sys.excepthook` and `threading.excepthook` crash capture.
+- **Thread-Safe Breadcrumbs & Offline Queue**: Disk-backed exponential retry buffer with zero external dependencies.
+- **CLI Artifact Uploader (`devpulse-upload`)**: Built-in release tracking + PEP 561 `py.typed` type annotations.
+
+## Configuration
+
+```bash
+export DEVPULSE_API_KEY="dp_live_..."
+export DEVPULSE_RELEASE="v1.2.0"
+devpulse-upload --dir ./dist
+```
+
+## Comparison with Alternatives
+
+| Capability | `devpulse-sdk` | `sentry-sdk` | Python `logging` |
+| :--- | :---: | :---: | :---: |
+| **External runtime dependencies** | ✅ Zero dependencies | ❌ Requires `urllib3` + `certifi` | ✅ Stdlib |
+| **Disk-backed offline retry queue** | ✅ Built-in | ❌ Drops on restart | ❌ Local only |
+| **PEP 561 Typed (`py.typed`)** | ✅ Included | ✅ Included | ⚠️ Unstructured |

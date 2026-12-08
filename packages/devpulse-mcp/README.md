@@ -1,14 +1,25 @@
 # @ritualdev-lab/devpulse-mcp
 
-Official Model Context Protocol (MCP) server for DevPulse — inspect live grouped crashes, OTel traces, uptime P95 latency, feedback, session/funnel analytics, and cross-signal anomaly indicators directly inside Claude Code, Cursor, or Antigravity. When a telemetry key is configured, tool calls are checked against the project's MCP allowlist and recorded in its audit analytics.
+> **Official Model Context Protocol (MCP) server for DevPulse — inspect live crashes, OTel traces, uptime P95 latency & analytics in Claude Code, Cursor & Antigravity.**
 
-## Claude Code / Cursor Configuration
+[![npm](https://img.shields.io/npm/v/@ritualdev-lab/devpulse-mcp.svg?style=flat-square&color=cb3837)](https://www.npmjs.com/package/@ritualdev-lab/devpulse-mcp)
+[![MCP](https://img.shields.io/badge/MCP-Stdio_Server-6366f1?style=flat-square)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://github.com/RitualDev-Lab/devpulse/blob/main/LICENSE)
+
+## Quick Start
+
+```bash
+npx -y @ritualdev-lab/devpulse-mcp
+```
+
+## Configuration (Claude Code / Cursor / Antigravity)
+
 ```json
 {
   "mcpServers": {
     "devpulse": {
       "command": "npx",
-      "args": ["@ritualdev-lab/devpulse-mcp"],
+      "args": ["-y", "@ritualdev-lab/devpulse-mcp"],
       "env": {
         "DEVPULSE_HOST": "https://devpulse.ritualdev.in",
         "DEVPULSE_API_KEY": "dp_rw_your_read_write_key"
@@ -17,3 +28,17 @@ Official Model Context Protocol (MCP) server for DevPulse — inspect live group
   }
 }
 ```
+
+## Features
+
+- **Crash & Stacktrace Inspection**: Query live grouped errors and release regressions directly inside agent chat.
+- **OTel Traces & Uptime Latency**: Read P95 monitor health and cross-signal anomaly telemetry.
+- **Allowlist & Audit Analytics**: Enforces project-scoped MCP read/write key governance.
+
+## Comparison with Alternatives
+
+| Capability | `@ritualdev-lab/devpulse-mcp` | Manual Browser Tab Debugging | Generic HTTP Curl |
+| :--- | :---: | :---: | :---: |
+| **Structured agent tool responses** | ✅ Compact MCP JSON | ❌ Context-switching | ❌ Raw HTML/JSON dumps |
+| **Grouped crashes + OTel traces + uptime** | ✅ Unified MCP server | ⚠️ Separate dashboards | ❌ Separate endpoints |
+| **MCP key allowlist governance** | ✅ Enforced per call | N/A | ❌ Unaudited |

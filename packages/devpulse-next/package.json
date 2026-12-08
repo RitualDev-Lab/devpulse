@@ -1,7 +1,7 @@
 {
   "name": "@ritualdev-lab/devpulse-next",
   "version": "1.0.0",
-  "description": "Official DevPulse Next.js App Router & Edge SDK: onRequestError instrumentation, Core Web Vitals RUM script helper, and source-map release wiring.",
+  "description": "DevPulse Next.js App Router & Edge SDK for onRequestError capture, Web Vitals RUM & source maps.",
   "license": "MIT",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
@@ -28,14 +28,26 @@
   "keywords": [
     "devpulse",
     "nextjs",
+    "app-router",
+    "edge-runtime",
     "instrumentation",
     "web-vitals",
+    "rum",
     "crash-reporting",
-    "opentelemetry"
+    "error-tracking",
+    "opentelemetry",
+    "sourcemaps",
+    "sentry-alternative",
+    "react",
+    "typescript"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/RitualDev-Lab/devpulse",
+    "url": "git+https://github.com/RitualDev-Lab/devpulse.git",
     "directory": "packages/devpulse-next"
+  },
+  "homepage": "https://devpulse.ritualdev.in",
+  "bugs": {
+    "url": "https://github.com/RitualDev-Lab/devpulse/issues"
   }
 }
