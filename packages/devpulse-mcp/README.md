@@ -42,3 +42,13 @@ npx -y @ritualdev-lab/devpulse-mcp
 | **Structured agent tool responses** | ✅ Compact MCP JSON | ❌ Context-switching | ❌ Raw HTML/JSON dumps |
 | **Grouped crashes + OTel traces + uptime** | ✅ Unified MCP server | ⚠️ Separate dashboards | ❌ Separate endpoints |
 | **MCP key allowlist governance** | ✅ Enforced per call | N/A | ❌ Unaudited |
+
+
+---
+
+## Supported Environments, Security & Threat Boundaries
+
+- **Runtime & Modes:** Node.js `>= 20` (`npx -y @ritualdev-lab/devpulse-mcp` via stdio MCP transport).
+- **Egress Boundary:** Executes read/query requests over HTTPS exclusively against your configured `DEVPULSE_HOST` using your scoped `DEVPULSE_API_KEY`. No independent third-party endpoints are contacted.
+- **Out of Scope:** Prompt injection embedded inside raw external crash payloads inspected by an MCP client, and host MCP client credential storage.
+- **Policy & Links:** [SECURITY.md](../../SECURITY.md) • [CHANGELOG.md](../../CHANGELOG.md) • [LICENSE](../../LICENSE) (MIT)

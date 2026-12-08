@@ -44,3 +44,13 @@ devpulse-upload --dir ./dist
 | **External runtime dependencies** | ✅ Zero dependencies | ❌ Requires `urllib3` + `certifi` | ✅ Stdlib |
 | **Disk-backed offline retry queue** | ✅ Built-in | ❌ Drops on restart | ❌ Local only |
 | **PEP 561 Typed (`py.typed`)** | ✅ Included | ✅ Included | ⚠️ Unstructured |
+
+
+---
+
+## Supported Environments, Security & Threat Boundaries
+
+- **Runtime & Modes:** Python `>= 3.9` (`pip install devpulse-sdk`; optional `devpulse-upload` CLI for source maps).
+- **Egress & Retention:** Zero runtime third-party Python dependencies (`urllib` stdlib). Captures exceptions, breadcrumbs, and logging handlers and sends them solely to your configured `host` / DSN after local `before_send` filtering; opt-in offline retry buffers unsent events to local disk until delivery.
+- **Out of Scope:** Secrets explicitly attached inside custom extra/context dicts if not filtered in `before_send`, and local OS file permissions on the disk retry queue.
+- **Policy & Links:** [SECURITY.md](https://github.com/RitualDev-Lab/devpulse/blob/main/SECURITY.md) • [CHANGELOG.md](https://github.com/RitualDev-Lab/devpulse/blob/main/CHANGELOG.md) • [LICENSE](https://github.com/RitualDev-Lab/devpulse/blob/main/LICENSE) (MIT)

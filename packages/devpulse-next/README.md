@@ -38,3 +38,13 @@ Set `DEVPULSE_API_KEY` and `DEVPULSE_RELEASE` in `.env` / Vercel / Cloudflare en
 | **Bundle & webpack plugin complexity** | ✅ Minimal zero-bloat SDK | ⚠️ Heavy config wrapper | ✅ Zero |
 | **Edge Runtime parity** | ✅ Full ESM + CJS | ⚠️ Edge caveats | ✅ Partial |
 | **Native `onRequestError` + Web Vitals** | ✅ Built-in | ✅ Built-in | ❌ None |
+
+
+---
+
+## Supported Environments, Security & Threat Boundaries
+
+- **Runtime & Modes:** Next.js `>= 14.0.0` App Router & Edge runtimes on Node.js `>= 20` (`npm install @ritualdev-lab/devpulse-next`).
+- **Egress Boundary:** Forwards `onRequestError`, Web Vitals RUM beacons, and source maps only to your configured `DEVPULSE_HOST` / DSN endpoint; cookie-free RUM avoids cross-site tracking cookies by design.
+- **Out of Scope:** Un-scrubbed request headers/bodies explicitly logged in user handlers, and host Next.js / Edge platform IAM configuration.
+- **Policy & Links:** [SECURITY.md](../../SECURITY.md) • [CHANGELOG.md](../../CHANGELOG.md) • [LICENSE](../../LICENSE) (MIT)

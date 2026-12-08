@@ -46,3 +46,13 @@ npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key dp_live_... --release v1
 | **Runtime bundle dependencies** | ✅ Zero dependencies | ❌ Multi-package tree | ✅ Zero |
 | **Offline exponential retry queue** | ✅ Built-in | ⚠️ Limited | ❌ Drops offline crashes |
 | **Built-in release health & breadcrumbs** | ✅ Built-in | ✅ Built-in | ❌ Manual |
+
+
+---
+
+## Supported Environments, Security & Threat Boundaries
+
+- **Runtime & Modes:** Node.js `>= 20`, modern browsers, and Edge runtimes (`npm install @ritualdev-lab/devpulse-js`, or `npx devpulse-sdk`).
+- **Egress & Retention:** Captures exceptions, breadcrumbs, release health, and sessions only when initialized and transmits to your configured `host` / DSN (`beforeSend` runs locally before network egress). Opt-in offline retry queues persist unsent envelopes to local storage/disk until flushed.
+- **Out of Scope:** Unfiltered PII or secrets attached manually to custom tags/contexts outside `beforeSend` scrubbing, and third-party network intermediaries.
+- **Policy & Links:** [SECURITY.md](../../SECURITY.md) • [CHANGELOG.md](../../CHANGELOG.md) • [LICENSE](../../LICENSE) (MIT)
