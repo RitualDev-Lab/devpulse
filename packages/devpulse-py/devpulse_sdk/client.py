@@ -288,7 +288,7 @@ class DevPulseClient:
                 data=json.dumps(payload).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "devpulse-sdk-python/1.0.0",
+                    "User-Agent": "devpulse-sdk-python/1.0.1",
                 },
                 method="POST",
             )

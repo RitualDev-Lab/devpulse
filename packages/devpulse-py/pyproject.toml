@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devpulse-sdk"
-version = "1.0.0"
+version = "1.0.1"
 description = "Zero-dependency Python telemetry & crash-reporting SDK with breadcrumbs, retries & source maps."
 readme = "README.md"
 requires-python = ">=3.9"

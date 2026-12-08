@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/devpulse",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Open-source crash reporting, OTel tracing, uptime monitoring & AI-agent telemetry HQ.",
   "license": "MIT",
   "repository": {

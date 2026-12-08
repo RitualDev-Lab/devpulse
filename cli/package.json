@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/devpulse-cli",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DevPulse CLI for crash tailing, health checks, source-map uploads & DWARF/dSYM SymCache compilation.",
   "license": "MIT",
   "bin": {

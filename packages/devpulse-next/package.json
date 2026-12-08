@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/devpulse-next",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DevPulse Next.js App Router & Edge SDK for onRequestError capture, Web Vitals RUM & source maps.",
   "license": "MIT",
   "main": "./dist/index.cjs",
