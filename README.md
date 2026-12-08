@@ -34,13 +34,13 @@ npx -y @ritualdev/pulse dev
 
 > 7-second terminal demo (see [`assets/demo.tape`](assets/demo.tape)): Booting unified multi-git PR, 23+ registry analytics, OTLP traces, and OSV SBOM feed locally.
 
-### Hard Benchmarks: Before vs After
+### Architecture & Footprint Comparison
 
-| Observability Workflow | Split Stack (OSSInsight + Sentry + PostHog) | With `DevPulse` | Improvement |
+| Observability Workflow | Split Stack (OSSInsight + Sentry + PostHog) | With `DevPulse` | Scope / Basis |
 | :--- | :---: | :---: | :---: |
-| **Tools & logins needed** | `3–5` separate SaaS dashboards | **1 unified self-hosted cockpit** | **`-80%` context switching** |
-| **Web RUM client bundle** | `35–80 KB` third-party script | **`< 2 KB` cookie-free tracker** | **Zero cookie banner required** |
-| **Git + 23 registries + OTLP + CVE feed** | Fragmented webhooks & blind spots | **Unified libSQL + OSV + MCP feed** | **100% self-hostable / zero lock-in** |
+| **Tools & logins needed** | `3–5` separate SaaS dashboards | **1 unified self-hosted cockpit** | Estimated workflow consolidation (`3–5` -> `1`) |
+| **Web RUM client bundle** | `35–80 KB` third-party script | **`< 2 KB` cookie-free tracker** | Brotli-compressed `public/tracker.js` (CI size gate) |
+| **Git + 23 registries + OTLP + CVE feed** | Fragmented webhooks & blind spots | **Unified libSQL + OSV + MCP feed** | Self-hostable (`MIT`, full schema ownership) |
 
 
 ---
@@ -56,7 +56,7 @@ npx -y @ritualdev/pulse dev
 - [Architecture](#-architecture)
 - [Quick Start (Local Development)](#-quick-start-local-development)
 - [Deploying to Cloudflare (Wrangler) & Self-Hosting](#-deploying-to-cloudflare-wrangler--self-hosting)
-- [Security, Compliance & Enterprise IAM](#-security-compliance--enterprise-iam)
+- [Security, Threat Boundaries & Registry Parity](#-security-threat-boundaries--registry-parity)
 - [Contributing & Community](#-contributing--community)
 
 ---
@@ -113,7 +113,7 @@ Modern developers and maintainers ship across too many disconnected dashboards:
 ### 4. 🤖 MCP Analytics, Feature Flags & Security Center
 * **MCP & AI Agent Telemetry:** Track per-tool call volume, latency (`p50`/`p95`), token cost, and enforce tool allowlists via `/api/v1/mcp`.
 * **A/B Feature Flags:** Deterministic user bucketing + crash-rate-triggered automatic rollback.
-* **Supply-Chain & SBOM Center:** Live **OSV.dev** vulnerability scanning, SPDX license compliance, **OpenSSF Scorecard** checks, and 1-click GitHub Fix PR creation.
+* **Supply-Chain & SBOM Center:** Live **OSV.dev** vulnerability scanning, SPDX license auditing, **OpenSSF Scorecard** checks, and 1-click GitHub Fix PR creation.
 * **Defense Suite Control Plane:** Unified security telemetry ingest (`/api/v1/defense` & `/api/v1/ingest/unified`) for AgentShield, DBShield, SkillPrism, PromptShield, and web-sec-auditor.
 
 ### 5. 📬 Public Bug Portals, Status Pages & Custom Domains
@@ -355,13 +355,13 @@ Enterprise VPC deployment templates (Helm + NetworkPolicy + PostgreSQL RLS + Ter
 
 ---
 
-## 🔐 Security, Compliance & Enterprise IAM
+## 🔐 Security, Threat Boundaries & Registry Parity
 
-* **Zero Secret Tokens for Public Stats:** DevPulse never asks for npm publish tokens or PyPI upload keys.
-* **Encryption at Rest:** Versioned AES-256-GCM ([`crypto.ts`](./src/lib/security/crypto.ts)) + KMS envelope module ([`kms-envelope.ts`](./src/lib/security/kms-envelope.ts)).
-* **Tamper-Evident Audit Trail:** HMAC-SHA256 hash-chained `audit_logs` verifiable via `/api/v1/security/audit/verify`.
+* **No Registry Publish Tokens Required:** Public GitHub/npm/PyPI/Crates metrics use public APIs or user-supplied read-only tokens.
+* **Encryption & Tamper-Evident Controls:** Versioned AES-256-GCM ([`crypto.ts`](./src/lib/security/crypto.ts)) + KMS envelope module ([`kms-envelope.ts`](./src/lib/security/kms-envelope.ts)), plus HMAC-SHA256 hash-chained `audit_logs` verifiable via `/api/v1/security/audit/verify`.
 * **Enterprise Identity:** SAML 2.0 (`@node-saml/node-saml`), OIDC PKCE with JWKS verification, SCIM v2 directory sync, and optional OpenFGA ReBAC.
-* **Privacy & Vulnerability Reporting:** DPDP/GDPR export & erasure at `/api/v1/privacy/export`. See [SECURITY.md](./SECURITY.md) (`security@ritualdev.in`) and [ACCESSIBILITY.md](./ACCESSIBILITY.md).
+* **Threat Model & Data Boundaries:** Self-hosted deployments keep telemetry in your own `libSQL`/`SQLite` + R2/S3 storage; client SDKs transmit only to your configured `DEVPULSE_HOST` (or local `http://localhost:3000`) and may buffer offline retries to local disk. DevPulse provides technical controls aligned with DPDP/GDPR/SOC 2 workflows rather than formal audit certification. See [SECURITY.md](./SECURITY.md) (`security@ritualdev.in`) for full threat boundaries.
+* **Runtime & Registry Parity:** Self-hosted server & JS/Next/MCP packages target **Node.js `>= 20`** (`@ritualdev-lab/devpulse-cli` supports `Node.js >= 18`); Python SDK (`devpulse-sdk`) targets **Python `>= 3.9`**. See [CHANGELOG.md](./CHANGELOG.md), [API OpenAPI Spec](./public/openapi.json), and [ACCESSIBILITY.md](./ACCESSIBILITY.md).
 
 ---
 
@@ -377,7 +377,7 @@ Contributions, bug reports, and feature ideas are welcome! Please read [CONTRIBU
 
 ## 💖 Sponsor & Support Open-Source Development
 
-DevPulse is 100% open-source and MIT licensed. Your sponsorship supports multi-registry synchronization, OpenTelemetry/Loki telemetry collectors, and zero-paywall maintainer badges.
+DevPulse is open-source under the MIT License. Your sponsorship supports multi-registry synchronization, OpenTelemetry/Loki telemetry collectors, and maintainer tooling.
 
 <div align="center">
 

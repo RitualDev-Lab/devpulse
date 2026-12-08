@@ -38,3 +38,13 @@ export DEVPULSE_HOST="https://devpulse.ritualdev.in"
 | **Native binary overhead** | ✅ Pure JS zero-bloat | ❌ Multi-MB Rust/Go binary required | ⚠️ Fragile bash |
 | **Source maps + SymCache** | ✅ Both built-in | ⚠️ Platform-specific | ❌ Missing SymCache |
 | **Live crash tailing** | ✅ Streaming CLI | ⚠️ Dashboard only | ❌ None |
+
+
+---
+
+## Supported Environments, Security & Threat Boundaries
+
+- **Runtime:** Node.js `>= 18` (`npx @ritualdev-lab/devpulse-cli` or `npm install -g @ritualdev-lab/devpulse-cli`).
+- **Egress Boundary:** Commands (`tail`, `health`, `sourcemaps`, `symcache`) communicate only with your configured `DEVPULSE_HOST` (`--host`); DWARF/dSYM SymCache compilation runs locally before optional symbol upload.
+- **Out of Scope:** Un-scrubbed secrets embedded inside local crash payloads or debug symbols prior to upload, and compromised CI/host credentials.
+- **Policy & Links:** [SECURITY.md](../../SECURITY.md) • [CHANGELOG.md](../../CHANGELOG.md) • [LICENSE](../../LICENSE) (MIT)
