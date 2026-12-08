@@ -1,13 +1,13 @@
 # @ritualdev-lab/devpulse-js
 
-Official zero-dependency telemetry SDK for **DevPulse**:
+> **Zero-dependency JS/TS telemetry & crash-reporting SDK with automatic breadcrumbs, offline retries & source-map release tracking (`d.ts` typed).**
 
-- Automatic **Breadcrumbs** (`http` fetch calls, `console.error`, DOM clicks)
-- **Offline Retry Queue** with exponential backoff
-- **Release Health & Commit Attribution** (`release`, `commitSha`, session heartbeats)
-- **Source Map & SymCache CLI** (`@ritualdev-lab/devpulse-cli`)
+[![npm](https://img.shields.io/npm/v/@ritualdev-lab/devpulse-js.svg?style=flat-square&color=cb3837)](https://www.npmjs.com/package/@ritualdev-lab/devpulse-js)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Typed-3178C6?style=flat-square)](https://www.typescriptlang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://github.com/RitualDev-Lab/devpulse/blob/main/LICENSE)
 
 ## Quick Start
+
 ```bash
 npm install @ritualdev-lab/devpulse-js
 ```
@@ -21,11 +21,28 @@ init({
   commitSha: process.env.VERCEL_GIT_COMMIT_SHA,
 });
 
-addBreadcrumb({ category: "custom", level: "info", message: "Opened settings" });
+addBreadcrumb({ category: "ui", level: "info", message: "Opened billing settings" });
 trackEvent("app_launch");
 ```
 
-## Upload Source Maps
+## Features
+
+- **Automatic Breadcrumbs**: Records `fetch`, `console.error`, and UI click trails cleanly.
+- **Offline Retry Queue**: Buffers events locally on disconnect with exponential backoff.
+- **Release Health & TypeScript Definitions**: Ships `.d.ts` declarations (`./dist/index.d.ts`) + CJS/ESM bundles.
+
+## Configuration
+
+Upload source maps for CI release symbolication:
+
 ```bash
 npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key dp_live_... --release v1.2.0 --dir ./dist
 ```
+
+## Comparison with Alternatives
+
+| Capability | `@ritualdev-lab/devpulse-js` | `@sentry/browser` | Custom `fetch` Logger |
+| :--- | :---: | :---: | :---: |
+| **Runtime bundle dependencies** | ✅ Zero dependencies | ❌ Multi-package tree | ✅ Zero |
+| **Offline exponential retry queue** | ✅ Built-in | ⚠️ Limited | ❌ Drops offline crashes |
+| **Built-in release health & breadcrumbs** | ✅ Built-in | ✅ Built-in | ❌ Manual |

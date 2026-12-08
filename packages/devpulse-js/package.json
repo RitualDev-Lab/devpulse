@@ -1,7 +1,7 @@
 {
   "name": "@ritualdev-lab/devpulse-js",
   "version": "1.0.0",
-  "description": "Official DevPulse telemetry SDK: runtime crash capture, automatic breadcrumbs, offline retries, release health, and source map uploads.",
+  "description": "DevPulse telemetry & crash-reporting JS/TS SDK with breadcrumbs, offline retries & source maps.",
   "license": "MIT",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
@@ -29,15 +29,27 @@
   "keywords": [
     "devpulse",
     "sentry",
+    "sentry-alternative",
     "telemetry",
     "crash-reporting",
+    "error-tracking",
     "sourcemaps",
     "breadcrumbs",
-    "observability"
+    "observability",
+    "release-health",
+    "offline-queue",
+    "opentelemetry",
+    "rum",
+    "typescript"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/RitualDev-Lab/devpulse"
+    "url": "git+https://github.com/RitualDev-Lab/devpulse.git",
+    "directory": "packages/devpulse-js"
+  },
+  "homepage": "https://devpulse.ritualdev.in",
+  "bugs": {
+    "url": "https://github.com/RitualDev-Lab/devpulse/issues"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

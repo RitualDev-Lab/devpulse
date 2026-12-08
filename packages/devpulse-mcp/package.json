@@ -1,11 +1,40 @@
 {
   "name": "@ritualdev-lab/devpulse-mcp",
   "version": "1.0.0",
-  "description": "Official Model Context Protocol (MCP) server for DevPulse — inspect crashes, traces, analytics, and uptime monitors from Claude Code, Cursor, or Antigravity.",
+  "description": "MCP server for DevPulse: inspect live crashes, OTel traces, uptime P95s & analytics in Claude/Cursor.",
   "type": "module",
   "bin": {
     "devpulse-mcp": "./index.mjs"
   },
   "main": "./index.mjs",
-  "license": "MIT"
+  "files": [
+    "index.mjs",
+    "README.md"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RitualDev-Lab/devpulse.git",
+    "directory": "packages/devpulse-mcp"
+  },
+  "homepage": "https://devpulse.ritualdev.in",
+  "bugs": {
+    "url": "https://github.com/RitualDev-Lab/devpulse/issues"
+  },
+  "keywords": [
+    "devpulse",
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "observability",
+    "crash-reporting",
+    "error-tracking",
+    "opentelemetry",
+    "uptime-monitoring",
+    "claude-code",
+    "cursor",
+    "windsurf",
+    "antigravity",
+    "ai-agents"
+  ]
 }

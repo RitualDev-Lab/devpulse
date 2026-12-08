@@ -1,7 +1,7 @@
 {
   "name": "@ritualdev-lab/devpulse-cli",
   "version": "1.0.0",
-  "description": "Official DevPulse Maintainer CLI for telemetry health checks, crash tailing, source map uploads, and client-side DWARF/dSYM SymCache pre-compilation.",
+  "description": "DevPulse CLI for crash tailing, health checks, source-map uploads & DWARF/dSYM SymCache compilation.",
   "license": "MIT",
   "bin": {
     "devpulse": "./bin/devpulse.js"
@@ -16,8 +16,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/RitualDev-Lab/devpulse",
+    "url": "git+https://github.com/RitualDev-Lab/devpulse.git",
     "directory": "cli"
+  },
+  "homepage": "https://devpulse.ritualdev.in",
+  "bugs": {
+    "url": "https://github.com/RitualDev-Lab/devpulse/issues"
   },
   "keywords": [
     "devpulse",
@@ -26,6 +30,13 @@
     "dwarf",
     "dsym",
     "sourcemaps",
-    "observability"
+    "observability",
+    "telemetry",
+    "crash-reporting",
+    "error-tracking",
+    "release-health",
+    "ci-cd",
+    "symbolication",
+    "sentry-cli"
   ]
 }
