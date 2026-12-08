@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: "Trust Center & Subprocessor DPA Addendum | DevPulse",
   description:
     "DevPulse Cloud Trust Portal, Data Processing Addendum (DPA), tenant isolation controls, and legal separation from RitualDev local-only SIG-01 CLI tools.",
+  alternates: { canonical: "/trust" },
 };
 
 export default function TrustPage() {

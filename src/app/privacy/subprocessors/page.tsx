@@ -4,6 +4,7 @@ import { SUBPROCESSORS, TrustShell } from "@/components/legal/TrustShell";
 export const metadata: Metadata = {
   title: "Subprocessor Registry & DPA | DevPulse Cloud",
   description: "Complete subprocessor list and processing purposes for DevPulse Cloud.",
+  alternates: { canonical: "/privacy/subprocessors" },
 };
 
 export default function SubprocessorsPage() {

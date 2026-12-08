@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "India DPDP Act 2023 Disclosure | DevPulse Cloud",
   description:
     "Statutory disclosures, Data Principal rights, consent withdrawal, and grievance officer contact under India's Digital Personal Data Protection Act, 2023.",
+  alternates: { canonical: "/privacy/dpdp" },
 };
 
 export default function DpdpPage() {
