@@ -1,7 +1,7 @@
 {
   "name": "@ritualdev-lab/devpulse-mcp",
   "version": "1.0.1",
-  "description": "MCP server for DevPulse: inspect live crashes, OTel traces, uptime P95s & analytics in Claude/Cursor.",
+  "description": "MCP server for DevPulse: inspect live crashes, OTel traces & uptime P95s in Claude/Cursor.",
   "type": "module",
   "bin": {
     "devpulse-mcp": "./index.mjs"

@@ -8,8 +8,12 @@
 
 ## Quick Start
 
+- **Supported Runtimes:** Node.js `>= 20` on Linux, macOS, and Windows (stdio MCP transport).
+- **Zero-Install vs Global:** Run via `npx -y @ritualdev-lab/devpulse-mcp` inside MCP configs or install globally (`npm install -g @ritualdev-lab/devpulse-mcp`).
+
 ```bash
-npx -y @ritualdev-lab/devpulse-mcp
+DEVPULSE_API_KEY="dp_rw_..." npx -y @ritualdev-lab/devpulse-mcp --help
+# Expected output: DevPulse MCP server listening on stdio (tools: list_crashes, query_traces, uptime_status)
 ```
 
 ## Configuration (Claude Code / Cursor / Antigravity)
