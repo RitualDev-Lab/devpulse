@@ -8,17 +8,21 @@
 
 ## Quickstart
 
+- **Supported Runtimes:** Next.js `>= 14.0.0` (App Router & Edge runtime) on Node.js `>= 20`.
+- **Install & CLI Companion:** Add as a project dependency (`npm install @ritualdev-lab/devpulse-next`); upload Next.js source maps without extra global packages via `npx -y @ritualdev-lab/devpulse-cli upload-sourcemaps --dir .next`.
+
 ```bash
 npm install @ritualdev-lab/devpulse-next
 ```
 
 ```ts
-// instrumentation.ts
+// instrumentation.ts (with DEVPULSE_API_KEY in .env)
 import { createOnRequestErrorHandler } from "@ritualdev-lab/devpulse-next";
 
 export const onRequestError = createOnRequestErrorHandler({
   apiKey: process.env.DEVPULSE_API_KEY!,
 });
+// Expected: unhandled server/edge request errors are captured with route & release metadata
 ```
 
 ## Features

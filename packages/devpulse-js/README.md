@@ -8,21 +8,20 @@
 
 ## Quick Start
 
+- **Supported Runtimes:** Node.js `>= 20`, modern browsers, and Edge runtimes (`d.ts` included).
+- **Install:** Add as a project dependency (`npm install @ritualdev-lab/devpulse-js`), or run companion CLI tasks with `npx -y @ritualdev-lab/devpulse-cli`.
+
 ```bash
 npm install @ritualdev-lab/devpulse-js
 ```
 
 ```ts
-import { init, addBreadcrumb, captureException, trackEvent } from "@ritualdev-lab/devpulse-js";
+import { init, addBreadcrumb, trackEvent } from "@ritualdev-lab/devpulse-js";
 
-init({
-  apiKey: "dp_live_...",
-  release: "v1.2.0",
-  commitSha: process.env.VERCEL_GIT_COMMIT_SHA,
-});
-
-addBreadcrumb({ category: "ui", level: "info", message: "Opened billing settings" });
+init({ apiKey: "dp_live_...", release: "v1.2.0" });
+addBreadcrumb({ category: "ui", level: "info", message: "Opened settings" });
 trackEvent("app_launch");
+// Expected: queued event "app_launch" + breadcrumb sent to configured DevPulse host
 ```
 
 ## Features

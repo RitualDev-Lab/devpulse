@@ -11,11 +11,13 @@
 
 ## Quick Start
 
+- **Supported Runtime:** Node.js `>= 18` on Linux, macOS, and Windows.
+- **Install vs Zero-Install:** Run once with `npx -y @ritualdev-lab/devpulse-cli ...` or install globally via `npm install -g @ritualdev-lab/devpulse-cli`.
+
 ```bash
-npm install -g @ritualdev-lab/devpulse-cli
-# or run without installing:
-npx @ritualdev-lab/devpulse-cli health --key dp_live_...
-npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key dp_live_... --release v1.2.0 --dir ./dist
+export DEVPULSE_HOST="https://devpulse.ritualdev.in"
+npx -y @ritualdev-lab/devpulse-cli health --key dp_live_...
+# Expected output: [OK] Ingest health 200 OK (latency: 42ms)
 ```
 
 ## Features

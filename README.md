@@ -16,7 +16,7 @@
 [![Cloudflare](https://img.shields.io/badge/Edge-Cloudflare%20%2B%20R2-F38020?style=flat-square&logo=cloudflare)](https://pages.cloudflare.com)
 [![Supabase Auth](https://img.shields.io/badge/Auth-Supabase-3ECF8E?style=flat-square&logo=supabase)](https://supabase.com)
 
-**DevPulse by RitualDev** (`@ritualdev/pulse`) is a sovereign, open-source developer command center and observability platform. Unify **GitHub, GitLab, Bitbucket & Codeberg PRs**, **23+ package registries**, **OpenTelemetry OTLP traces**, **Loki structured logs**, **runtime crash diagnostics & symbolication**, **Core Web Vitals RUM**, **SBOM CVE auditing**, **MCP agent analytics**, and **Stripe / Dodo Payments MRR** into one customizable mission control dashboard.
+**DevPulse** (`@ritualdev-lab/devpulse`) is an open-source developer command center and observability platform unifying **GitHub, GitLab, Bitbucket & Codeberg PRs**, **23+ package registries**, **OpenTelemetry OTLP traces**, **Loki structured logs**, **crash symbolication**, **Core Web Vitals RUM**, **OSV SBOM auditing**, **MCP agent analytics**, and **Stripe / Dodo Payments MRR**.
 
 [🚀 Live Demo](https://devpulse.ritualdev.in/dashboard?demo=1) • [🔄 OSSInsight Alternative](https://devpulse.ritualdev.in/ossinsight-alternative) • [🐛 Public Bug Portal](https://devpulse.ritualdev.in/report/ritual-core) • [📘 OpenAPI Spec](./public/openapi.json) • [🤖 llms.txt](./public/llms.txt) • [🛡️ Security](./SECURITY.md)
 
@@ -24,8 +24,14 @@
 
 ### Zero-Friction 30-Second Quickstart
 
+- **Supported Runtimes & Platforms:** Node.js `>= 20.0.0` (`devpulse-cli` supports `Node >= 18`), Python `>= 3.9` (`devpulse-sdk`), Linux, macOS, Windows, Cloudflare Workers & Docker.
+- **Run vs Install:** Run CLI commands on demand with `npx -y @ritualdev-lab/devpulse-cli ...`, install SDKs per project (`npm install @ritualdev-lab/devpulse-js` / `pip install devpulse-sdk`), or self-host via Docker/Cloudflare.
+
 ```bash
-npx -y @ritualdev/pulse dev
+# 1. Verify connectivity without installing globally (config: DEVPULSE_HOST / DEVPULSE_API_KEY)
+npx -y @ritualdev-lab/devpulse-cli doctor --key dp_live_demo
+# Expected output:
+# ✓ DevPulse Edge API reachable (https://devpulse.ritualdev.in) — runtime OK
 ```
 
 <p align="center">

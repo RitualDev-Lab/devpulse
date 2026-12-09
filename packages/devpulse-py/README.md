@@ -8,6 +8,9 @@
 
 ## Quickstart
 
+- **Supported Runtimes & Platforms:** Python `>= 3.9` (`py.typed`) on Linux, macOS, and Windows.
+- **Install vs One-Off CLI:** Install as a project library (`pip install devpulse-sdk`), or run the symbol uploader on demand via `uvx --from devpulse-sdk devpulse-upload --dir ./dist`.
+
 ```bash
 pip install devpulse-sdk
 ```
@@ -15,12 +18,9 @@ pip install devpulse-sdk
 ```python
 import devpulse_sdk
 
-devpulse_sdk.init(
-    api_key="dp_live_...",
-    release="v1.2.0",
-    commit_sha="abcdef1",
-)
+devpulse_sdk.init(api_key="dp_live_...", release="v1.2.0")
 devpulse_sdk.add_breadcrumb(category="worker", message="Booted queue consumer")
+# Expected: SDK initialized; unhandled exceptions & breadcrumbs enqueue locally for configured host
 ```
 
 ## Features
