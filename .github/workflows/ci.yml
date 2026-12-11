@@ -47,6 +47,21 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run lint
 
+  production-dependency-audit:
+    name: Production Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fail on high/critical production dependency advisories
+        run: npm audit --omit=dev --audit-level=high
+
   coverage-build-and-e2e:
     name: Coverage, Live libSQL E2E & Browser UI Gate
     runs-on: ubuntu-latest

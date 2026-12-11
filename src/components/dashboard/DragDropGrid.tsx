@@ -24,15 +24,13 @@ import { DockerContainerCard } from "./widgets/DockerContainerCard";
 import { VsCodeStatsCard } from "./widgets/VsCodeStatsCard";
 import { McpStatsCard } from "./widgets/McpStatsCard";
 import { RevenueStatsCard } from "./widgets/RevenueStatsCard";
-import { WebAnalyticsCard, type AnalyticsSummary } from "./widgets/WebAnalyticsCard";
+import type { AnalyticsSummary } from "./widgets/WebAnalyticsCard";
+import { createNamedLazyVizComponent } from "@/components/charts/dynamic-viz";
 import { ErrorStreamCard, type ErrorEventItem } from "./widgets/ErrorStreamCard";
 import { TelemetrySetupCard } from "./widgets/TelemetrySetupCard";
 import { BugReportBadgeCard } from "./widgets/BugReportBadgeCard";
 import { ReleaseHealthCard, type ReleaseHealthItem } from "./widgets/ReleaseHealthCard";
-import {
-  UptimeMonitorsCard,
-  type UptimeSummaryPayload,
-} from "./widgets/UptimeMonitorsCard";
+import type { UptimeSummaryPayload } from "./widgets/UptimeMonitorsCard";
 import { Plus, Eye, Cloud, Sparkles } from "lucide-react";
 import {
   buildDefaultLayout,
@@ -54,6 +52,19 @@ import type { RevenueStats } from "@/lib/integrations/revenue";
 import type { DepsDevAdvisorySummary } from "@/lib/integrations/deps-dev";
 import { securitySummaryKey, type ExtraPackageSnapshot } from "@/lib/integrations/registry-adapter";
 import { getWorkspaceCapabilities } from "@/lib/dashboard/workspace-nav";
+
+// Recharts is a heavy client-only dependency pulled in by these two
+// widgets. Keep their type imports static (types cost nothing at runtime),
+// but load the implementations lazily via the repo's chart helper so the
+// main dashboard bundle doesn't pay for Recharts up front.
+const WebAnalyticsCard = createNamedLazyVizComponent(
+  () => import("./widgets/WebAnalyticsCard"),
+  "WebAnalyticsCard",
+);
+const UptimeMonitorsCard = createNamedLazyVizComponent(
+  () => import("./widgets/UptimeMonitorsCard"),
+  "UptimeMonitorsCard",
+);
 
 export interface DashboardData {
   project: {
