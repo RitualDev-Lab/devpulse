@@ -8,7 +8,7 @@ const openNextShimFile = path.resolve('node_modules/@opennextjs/cloudflare/dist/
 if (fs.existsSync(openNextShimFile)) {
   let content = fs.readFileSync(openNextShimFile, 'utf-8');
   content = content.replace(
-    /filter:\s*getCrossPlatformPathRegex\([^)]+\)/,
+    /filter:\s*getCrossPlatformPathRegex\([^\r\n]*?\}\)/,
     'filter: /require-hook/'
   );
   fs.writeFileSync(openNextShimFile, content, 'utf-8');
