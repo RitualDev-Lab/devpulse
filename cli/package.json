@@ -3,6 +3,9 @@
   "version": "1.0.1",
   "description": "DevPulse CLI for crash tailing, health checks, source-map uploads & DWARF/dSYM SymCache compilation.",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "devpulse": "./bin/devpulse.js"
   },
@@ -12,7 +15,11 @@
     "README.md"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node -c bin/devpulse.js && node -c lib/symcache.js && node -c lib/credentials.js",
+    "verify:pack": "npm test && npm pack --dry-run"
   },
   "repository": {
     "type": "git",

@@ -12,6 +12,16 @@
     "README.md"
   ],
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node -c index.mjs",
+    "verify:pack": "npm test && npm pack --dry-run"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/RitualDev-Lab/devpulse.git",

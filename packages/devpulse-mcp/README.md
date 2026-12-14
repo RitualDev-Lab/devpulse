@@ -8,12 +8,18 @@
 
 ## Quick Start
 
-- **Supported Runtimes:** Node.js `>= 20` on Linux, macOS, and Windows (stdio MCP transport).
+- **Supported Runtimes:** Node.js `>= 20.0.0` on Linux, macOS, and Windows (stdio MCP transport).
 - **Zero-Install vs Global:** Run via `npx -y @ritualdev-lab/devpulse-mcp` inside MCP configs or install globally (`npm install -g @ritualdev-lab/devpulse-mcp`).
+- **Companion Packages:** [`@ritualdev-lab/devpulse-cli`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-cli) (`npx -y @ritualdev-lab/devpulse-cli demo`) • [`@ritualdev-lab/devpulse-js`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-js) • [`@ritualdev-lab/devpulse-next`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-next)
 
 ```bash
-DEVPULSE_API_KEY="dp_rw_..." npx -y @ritualdev-lab/devpulse-mcp --help
-# Expected output: DevPulse MCP server listening on stdio (tools: list_crashes, query_traces, uptime_status)
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | DEVPULSE_API_KEY="dp_rw_..." npx -y @ritualdev-lab/devpulse-mcp
+```
+
+**Expected Output:**
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","serverInfo":{"name":"devpulse-mcp","version":"1.0.1"},"capabilities":{"tools":{}}}}
 ```
 
 ## Configuration (Claude Code / Cursor / Antigravity)
