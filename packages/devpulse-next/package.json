@@ -3,6 +3,12 @@
   "version": "1.0.1",
   "description": "DevPulse Next.js App Router & Edge SDK for onRequestError capture, Web Vitals RUM & source maps.",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -20,7 +26,8 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs && node test.mjs"
+    "test": "node build.mjs && node test.mjs",
+    "verify:pack": "npm test && npm pack --dry-run"
   },
   "peerDependencies": {
     "next": ">=14.0.0"

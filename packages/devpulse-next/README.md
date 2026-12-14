@@ -1,6 +1,6 @@
 # @ritualdev-lab/devpulse-next
 
-> **DevPulse Next.js App Router & Edge Runtime SDK for `onRequestError` crash capture, Core Web Vitals RUM & source maps (`d.ts` typed).**
+> **Zero-bloat Next.js App Router & Edge SDK for full-stack React teams — capture `onRequestError` server crashes, Core Web Vitals RUM, and source maps without heavy webpack wrappers (`.d.ts` typed).**
 
 [![npm](https://img.shields.io/npm/v/@ritualdev-lab/devpulse-next.svg?style=flat-square&color=cb3837)](https://www.npmjs.com/package/@ritualdev-lab/devpulse-next)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Typed-3178C6?style=flat-square)](https://www.typescriptlang.org/)
@@ -8,8 +8,9 @@
 
 ## Quickstart
 
-- **Supported Runtimes:** Next.js `>= 14.0.0` (App Router & Edge runtime) on Node.js `>= 20`.
-- **Install & CLI Companion:** Add as a project dependency (`npm install @ritualdev-lab/devpulse-next`); upload Next.js source maps without extra global packages via `npx -y @ritualdev-lab/devpulse-cli upload-sourcemaps --dir .next`.
+- **Supported Versions:** Next.js `>= 14.0.0` (App Router & Edge Runtime) on Node.js `>= 20.0.0`.
+- **Install vs Zero-Install:** Add as a project dependency (`npm install @ritualdev-lab/devpulse-next`), or run the zero-install 5-second CLI simulation (`npx -y @ritualdev-lab/devpulse-cli demo`) and `.next` source-map uploads (`npx -y @ritualdev-lab/devpulse-cli upload-sourcemaps --dir .next`).
+- **Companion Tools:** [`@ritualdev-lab/devpulse-cli`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-cli) (`npx -y @ritualdev-lab/devpulse-cli demo`) • [`@ritualdev-lab/devpulse-mcp`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-mcp) (inspect Next.js crashes, Web Vitals & uptime in Claude/Cursor).
 
 ```bash
 npm install @ritualdev-lab/devpulse-next
@@ -18,11 +19,17 @@ npm install @ritualdev-lab/devpulse-next
 ```ts
 // instrumentation.ts (with DEVPULSE_API_KEY in .env)
 import { createOnRequestErrorHandler } from "@ritualdev-lab/devpulse-next";
-
 export const onRequestError = createOnRequestErrorHandler({
   apiKey: process.env.DEVPULSE_API_KEY!,
+  release: process.env.DEVPULSE_RELEASE,
 });
-// Expected: unhandled server/edge request errors are captured with route & release metadata
+```
+
+**Expected Output:**
+
+```text
+# On unhandled App Router / Edge request error:
+# POST https://devpulse.ritualdev.in/api/v1/event -> 201 Created (route, runtime & release attached)
 ```
 
 ## Features

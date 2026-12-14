@@ -4,6 +4,12 @@
  * Zero-dependency JSON-RPC 2.0 stdio MCP server exposing DevPulse observability tools.
  */
 
+import { readFileSync } from "node:fs";
+
+const PKG_VERSION = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8")
+).version;
+
 const HOST = (process.env.DEVPULSE_HOST || "https://devpulse.ritualdev.in").replace(/\/$/, "");
 const API_KEY = process.env.DEVPULSE_API_KEY || "";
 
@@ -147,7 +153,7 @@ process.stdin.on("data", async (chunk) => {
           id,
           result: {
             protocolVersion: "2024-11-05",
-            serverInfo: { name: "devpulse-mcp", version: "1.0.0" },
+            serverInfo: { name: "devpulse-mcp", version: PKG_VERSION },
             capabilities: { tools: {} },
           },
         });

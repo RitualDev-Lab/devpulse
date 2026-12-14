@@ -42,7 +42,8 @@
     "test": "tsx --test tests/*.test.ts",
     "lint": "eslint",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
-    "openapi:check": "tsx scripts/generate-openapi.ts --check"
+    "openapi:check": "tsx scripts/generate-openapi.ts --check",
+    "verify:pack": "npm --prefix packages/devpulse-js run verify:pack && npm --prefix packages/devpulse-next run verify:pack && npm --prefix packages/devpulse-mcp run verify:pack && npm --prefix cli run verify:pack"
   },
   "dependencies": {
     "@deck.gl/aggregation-layers": "^9.4.2",
