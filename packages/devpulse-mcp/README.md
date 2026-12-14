@@ -19,7 +19,7 @@ printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | DEVPULSE
 **Expected Output:**
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","serverInfo":{"name":"devpulse-mcp","version":"1.0.1"},"capabilities":{"tools":{}}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","serverInfo":{"name":"devpulse-mcp","version":"1.0.2"},"capabilities":{"tools":{}}}}
 ```
 
 ## Configuration (Claude Code / Cursor / Antigravity)
