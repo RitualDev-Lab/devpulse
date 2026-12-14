@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           registry-url: https://registry.npmjs.org
@@ -47,7 +47,7 @@ jobs:
           npm install --prefix /tmp/verify-cli /tmp/sdk-artifacts/ritualdev-lab-devpulse-cli-*.tgz --ignore-scripts --no-audit --no-fund
           node -c /tmp/verify-cli/node_modules/@ritualdev-lab/devpulse-cli/bin/devpulse.js
       - name: Attest CLI tarball SLSA provenance
-        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: "/tmp/sdk-artifacts/*.tgz"
       - name: Publish @ritualdev-lab/devpulse-cli to npm
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           registry-url: https://registry.npmjs.org
@@ -89,7 +89,7 @@ jobs:
           npm install --prefix /tmp/verify-next /tmp/sdk-artifacts/ritualdev-lab-devpulse-next-*.tgz --ignore-scripts --no-audit --no-fund
           node --input-type=module -e 'import("/tmp/verify-next/node_modules/@ritualdev-lab/devpulse-next/dist/index.mjs").then((m) => { if (!m) throw new Error("Empty devpulse-next export"); })'
       - name: Attest JS & Next.js SDK SLSA provenance
-        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: "/tmp/sdk-artifacts/*.tgz"
       - name: Publish @ritualdev-lab/devpulse-js to npm
@@ -115,7 +115,7 @@ jobs:
           npm install --prefix /tmp/verify-mcp /tmp/sdk-artifacts/ritualdev-lab-devpulse-mcp-*.tgz --ignore-scripts --no-audit --no-fund
           node -c /tmp/verify-mcp/node_modules/@ritualdev-lab/devpulse-mcp/index.mjs
       - name: Attest MCP tarball SLSA provenance
-        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: "/tmp/sdk-artifacts/*.tgz"
       - name: Publish @ritualdev-lab/devpulse-mcp to npm
@@ -151,7 +151,7 @@ jobs:
           /tmp/devpulse-py-verify/bin/pip install --no-deps dist/*.whl
           /tmp/devpulse-py-verify/bin/python -c "import devpulse_sdk; print('Verified clean-venv devpulse_sdk:', getattr(devpulse_sdk, '__version__', 'ok'))"
       - name: Attest Python wheel SLSA provenance
-        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: "packages/devpulse-py/dist/*"
       - name: Publish devpulse-sdk to PyPI
@@ -179,7 +179,7 @@ jobs:
           cargo test
           cargo package --allow-dirty
       - name: Attest Rust crate SLSA provenance
-        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: "packages/devpulse-rs/target/package/*.crate"
       - name: Publish devpulse-sdk to crates.io
@@ -215,7 +215,7 @@ jobs:
       - name: Compile devpulse-jvm
         working-directory: packages/devpulse-jvm
         run: mvn -B compile
-      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: "3.3"
       - name: Verify devpulse-rb gemspec
