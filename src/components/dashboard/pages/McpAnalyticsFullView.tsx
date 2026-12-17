@@ -348,6 +348,7 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
+                aria-label="MCP tool to simulate"
                 value={simTool}
                 onChange={(e) => setSimTool(e.target.value)}
                 className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-white"

@@ -78,7 +78,7 @@ export function RevenueStatsCard({ stats, projectId }: RevenueStatsCardProps) {
     <div className="flex flex-col h-full justify-between p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 shadow-lg shadow-black/40 hover:border-zinc-700 transition">
       <div>
         {data?.revenueAtRisk && data.revenueAtRisk.length > 0 && <section aria-label="Revenue at risk" className="mb-3 p-3 rounded-xl bg-amber-950/20 border border-amber-800/40">
-          <div className="flex items-center justify-between gap-2 mb-2"><span className="text-[11px] font-semibold text-amber-200">Revenue at risk · trailing 30 days</span><span className="text-[10px] text-zinc-500">pending, unpaid + chargebacks{data.revenueAtRisk.some((risk) => risk.sampleLimited) ? " · recent sample" : ""}</span></div>
+          <div className="flex items-center justify-between gap-2 mb-2"><span className="text-[11px] font-semibold text-amber-200">Revenue at risk · trailing 30 days</span><span className="text-[10px] text-zinc-400">pending, unpaid + chargebacks{data.revenueAtRisk.some((risk) => risk.sampleLimited) ? " · recent sample" : ""}</span></div>
           <div className="space-y-1.5">{data.revenueAtRisk.filter((risk) => risk.exposedAmountMinor > 0).map((risk) => <div key={risk.currency} className="flex items-center justify-between text-[11px]"><span className="text-zinc-300">{risk.currency} · {risk.riskScorePercent}% exposure · {risk.transactionCount} payments</span><strong className="font-mono text-amber-300">{formatCurrency(minorToMajor(risk.exposedAmountMinor, risk.currency), risk.currency)}</strong></div>)}</div>
         </section>}
         {/* Header */}
@@ -235,7 +235,7 @@ export function RevenueStatsCard({ stats, projectId }: RevenueStatsCardProps) {
                         }`}
                       ></span>
                       <span className="text-zinc-200 truncate font-medium">{tx.customer}</span>
-                      <span className="text-[10px] text-zinc-500 font-mono hidden sm:inline">
+                      <span className="text-[10px] text-zinc-400 font-mono hidden sm:inline">
                         {tx.date}
                       </span>
                     </div>
@@ -273,7 +273,7 @@ export function RevenueStatsCard({ stats, projectId }: RevenueStatsCardProps) {
       </div>
 
       {/* Footer Info */}
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span className="flex items-center gap-1.5">
           <CreditCard className="w-3.5 h-3.5 text-zinc-400" />
           <span>Stripe &bull; Dodo Payments &bull; Sponsors</span>
@@ -326,7 +326,7 @@ export function RevenueStatsCard({ stats, projectId }: RevenueStatsCardProps) {
                   />
                   <Lock className="w-3.5 h-3.5 text-zinc-500 absolute right-3 top-2.5" />
                 </div>
-                <span className="text-[10px] text-zinc-500 mt-0.5 block">
+                <span className="text-[10px] text-zinc-400 mt-0.5 block">
                   Tip: Create a read-only key restricted to Charges & Subscriptions.
                 </span>
               </div>

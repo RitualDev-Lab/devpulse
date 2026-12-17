@@ -438,6 +438,7 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
                 />
               </div>
               <select
+                aria-label="Filter by SPDX license compliance"
                 value={spdxFilter}
                 onChange={(e) => setSpdxFilter(e.target.value as any)}
                 className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white"
