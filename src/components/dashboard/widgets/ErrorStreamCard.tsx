@@ -966,7 +966,7 @@ export function ErrorStreamCard({
                     onClick={() => setPlatformFilter(pf.id)}
                     className={`px-2 py-1 rounded-lg font-medium transition ${
                       platformFilter === pf.id
-                        ? "bg-cyan-600 text-white"
+                        ? "bg-cyan-700 text-white"
                         : "text-zinc-400 hover:text-white"
                     }`}
                   >
@@ -1154,7 +1154,7 @@ export function ErrorStreamCard({
                   isFocused
                     ? "ring-1 ring-indigo-500/70 border-indigo-500/60 bg-zinc-950"
                     : group.status === "resolved"
-                    ? "bg-zinc-950/40 border-zinc-800/40 opacity-65 hover:opacity-100"
+                    ? "bg-zinc-950/65 border-zinc-800/70 hover:border-zinc-700"
                     : "bg-zinc-950/80 border-zinc-800 hover:border-indigo-500/40"
                 }`}
               >
@@ -1191,7 +1191,7 @@ export function ErrorStreamCard({
                       </span>
                     )}
                     {group.latest.errorCategory && group.latest.errorCategory !== "exception" && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 uppercase font-mono">
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-950/80 text-rose-200 border border-rose-700/60 uppercase font-mono">
                         {group.latest.errorCategory}
                       </span>
                     )}
