@@ -17,6 +17,7 @@ import {
 } from "./org-roles";
 import { canSessionAccessProjectScope, isSamlSession } from "./session-scope";
 import { checkOpenFgaPermission, resolveOpenFgaConfig } from "./openfga";
+import { ensureProjectsColumns } from "@/db/ensure-projects-columns";
 
 export {
   VALID_ORG_ROLES,
@@ -53,6 +54,7 @@ export async function resolveProjectAccess(
   projectId: string,
   user: AuthenticatedUser
 ): Promise<ProjectAccessResult | null> {
+  await ensureProjectsColumns();
   const [proj] = await db
     .select()
     .from(projects)
@@ -237,6 +239,7 @@ export async function checkOrgFieldPermission(params: {
  * Lists all projects accessible to a user across multi-org / workspace memberships.
  */
 export const listAccessibleProjects = cache(async function listAccessibleProjects(user: AuthenticatedUser) {
+  await ensureProjectsColumns();
   if (isSamlSession(user)) {
     const ssoOrgId = user.ssoOrganizationId;
     if (!ssoOrgId) return [];

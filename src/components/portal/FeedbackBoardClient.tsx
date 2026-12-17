@@ -75,9 +75,29 @@ export function FeedbackBoardClient({
       viewerVoted: true,
       createdAt: "2026-11-22T00:00:00Z",
     },
+    {
+      id: "demo_pub_fb_3",
+      title: "MCP Tool Policy Dry-Run & Token Spend Alerts",
+      description: "Preview allowlist blocks and trigger Slack/Discord webhooks before runaway LLM loops.",
+      category: "sdk",
+      status: "planned",
+      targetVersion: "v1.4.3",
+      releaseUrl: null,
+      voteCount: 27,
+      authorName: "agent-ops",
+      viewerVoted: false,
+      createdAt: "2026-12-02T00:00:00Z",
+    },
   ];
   const [items, setItems] = useState<FeatureRequestItem[]>(isDemo ? DEMO_PUBLIC_ITEMS : []);
-  const [releases, setReleases] = useState<Array<{ version: string; url: string | null }>>([]);
+  const [releases, setReleases] = useState<Array<{ version: string; url: string | null }>>(
+    isDemo
+      ? [
+          { version: "v1.4.2", url: "https://github.com/RitualDev-Lab/devpulse/releases/tag/v1.4.2" },
+          { version: "v1.4.0", url: "https://github.com/RitualDev-Lab/devpulse/releases/tag/v1.4.0" },
+        ]
+      : []
+  );
   const [loading, setLoading] = useState(!isDemo);
   const [showForm, setShowForm] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>("all");

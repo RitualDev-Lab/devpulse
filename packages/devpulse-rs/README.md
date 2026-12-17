@@ -1,5 +1,7 @@
 # devpulse-sdk
 
+> **Status: `KEPT`** — Preserved in DevPulse SDK consolidation for the Rust panic hook, built-in PII scrubbing, offline queue, custom metrics, and release-health tagging. For standard error capture and distributed tracing/logs, we also recommend the official [`sentry`](https://crates.io/crates/sentry) and [`opentelemetry`](https://crates.io/crates/opentelemetry) crates via DevPulse standard ingest.
+
 Official Rust telemetry, crash reporting, custom metrics, and release-health SDK for DevPulse (`https://devpulse.ritualdev.in`).
 
 ## Installation

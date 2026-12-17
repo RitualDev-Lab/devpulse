@@ -52,6 +52,19 @@ import type { RevenueStats } from "@/lib/integrations/revenue";
 import type { DepsDevAdvisorySummary } from "@/lib/integrations/deps-dev";
 import { securitySummaryKey, type ExtraPackageSnapshot } from "@/lib/integrations/registry-adapter";
 import { getWorkspaceCapabilities } from "@/lib/dashboard/workspace-nav";
+import { resolveAvailableWidgetsFromRegistry } from "@/lib/dashboard/project-modules";
+import {
+  MANIFEST_UPDATED_EVENT,
+  applyDevPulseJsonToProject,
+  buildDevPulseJsonFromProject,
+  readProjectManifestOverride,
+  saveProjectManifestOverride,
+  type DevPulseJsonManifest,
+} from "@/lib/manifest/devpulse-json";
+import {
+  buildLayoutFromManifestWidgets,
+  gridItemsToManifestWidgets,
+} from "@/lib/layout/manifest-layout";
 
 // Recharts is a heavy client-only dependency pulled in by these two
 // widgets. Keep their type imports static (types cost nothing at runtime),
@@ -109,6 +122,7 @@ export interface DashboardData {
     dodoPaymentsApiKey?: string | null;
     theme?: string | null;
     customCss?: string | null;
+    enabledModules?: readonly string[] | null;
   };
   githubStats: (GitHubRepoStats & Partial<Pick<GitRepoStats, "provider" | "baseUrl" | "webUrl" | "pipelineStatus">>) | null;
   npmStats: NpmStats | null;
@@ -153,66 +167,58 @@ export function DragDropGrid({
     w: number;
     h: number;
   } | null>(null);
+  const [manifestOverride, setManifestOverride] = useState<DevPulseJsonManifest | null>(null);
 
-  // Determine available widgets based on active project ecosystems
-  const caps = getWorkspaceCapabilities(data.project as any, isDemo);
+  useEffect(() => {
+    const loadManifest = () => setManifestOverride(readProjectManifestOverride(data.project.id));
+    loadManifest();
+    const onManifestUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ projectId?: string }>).detail;
+      if (!detail || detail.projectId === data.project.id) {
+        loadManifest();
+      }
+    };
+    window.addEventListener(MANIFEST_UPDATED_EVENT, onManifestUpdate);
+    return () => window.removeEventListener(MANIFEST_UPDATED_EVENT, onManifestUpdate);
+  }, [data.project.id]);
+
+  const effectiveProject = useMemo(
+    () => (manifestOverride ? applyDevPulseJsonToProject(data.project, manifestOverride) : data.project),
+    [data.project, manifestOverride]
+  );
+
+  // Determine available widgets based on active project ecosystems & registered modules
+  const caps = getWorkspaceCapabilities(effectiveProject as any, isDemo);
   const showWebAnalytics =
     !caps.isPackageOnly || (data.analyticsSummary?.totalPageviews ?? 0) > 0;
   const showUptimeMonitors =
     !caps.isPackageOnly || (data.uptimeSummary?.monitors?.length ?? 0) > 0;
   const showReleaseHealth =
-    Boolean(data.project.githubRepo || data.project.gitRepo) ||
+    Boolean(effectiveProject.githubRepo || effectiveProject.gitRepo) ||
     (data.releases?.length ?? 0) > 0;
 
   const availableDefs = useMemo(
-    () => [
-      ...(data.project.githubRepo || data.project.gitRepo || data.githubStats
-        ? [{ id: "github_stats", title: "Git & PRs", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.project.npmPackage
-        ? [{ id: "npm_downloads", title: "npm Downloads", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.project.pypiPackage
-        ? [{ id: "pypi_downloads", title: "PyPI Downloads", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.project.rustCrate
-        ? [{ id: "rust_crates", title: "Rust Crates", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.project.goModule
-        ? [{ id: "go_module", title: "Go Module", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.project.dockerImage
-        ? [{ id: "docker_container", title: "Docker Hub Container", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.project.vscodeExtension
-        ? [{ id: "vscode_stats", title: "VS Code Extension", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.project.mcpServerName
-        ? [{ id: "mcp_stats", title: "MCP Server", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(data.revenueStats || data.project.stripeApiKey || data.project.dodoPaymentsApiKey
-        ? [{ id: "revenue_stats", title: "Revenue & Monetization", defaultW: 6, defaultH: 1 }]
-        : []),
-      ...(showWebAnalytics
-        ? [{ id: "web_analytics", title: "Cookie-Free Web Traffic", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(showUptimeMonitors
-        ? [{ id: "uptime_monitors", title: "Uptime & P95 Latency", defaultW: 4, defaultH: 1 }]
-        : []),
-      ...(!isPublicPortal
-        ? [
-            { id: "error_stream", title: "Runtime Crashes & Bugs", defaultW: 8, defaultH: 1 },
-            ...(showReleaseHealth
-              ? [{ id: "release_health", title: "Release Health & Commits", defaultW: 4, defaultH: 1 }]
-              : []),
-            { id: "telemetry_setup", title: "Runtime Crash SDK", defaultW: 4, defaultH: 1 },
-          ]
-        : []),
-      ...(showWebAnalytics
-        ? [{ id: "bug_report_badge", title: "Public Bug Report Hub", defaultW: 4, defaultH: 1 }]
-        : []),
-    ],
-    [data, isPublicPortal, showWebAnalytics, showUptimeMonitors, showReleaseHealth]
+    () =>
+      resolveAvailableWidgetsFromRegistry({
+        project: effectiveProject as Record<string, unknown>,
+        hasGithubStats: Boolean(data.githubStats),
+        hasRevenueStats: Boolean(data.revenueStats),
+        showWebAnalytics,
+        showUptimeMonitors,
+        showReleaseHealth,
+        isPublicPortal,
+        enabledModules: isDemo ? null : effectiveProject.enabledModules,
+      }),
+    [
+      effectiveProject,
+      data.githubStats,
+      data.revenueStats,
+      showWebAnalytics,
+      showUptimeMonitors,
+      showReleaseHealth,
+      isPublicPortal,
+      isDemo,
+    ]
   );
 
   const layoutSourceSignature = useMemo(() => {
@@ -220,12 +226,20 @@ export function DragDropGrid({
       .map((r) => `${r.id}:${r.x},${r.y},${r.w},${r.h},${r.isVisible ? 1 : 0}`)
       .sort()
       .join("|");
+    const manifestPart = (manifestOverride?.layout?.widgets || [])
+      .map((w) => `${w.id}:${w.w ?? ""},${w.h ?? ""},${w.visible === false ? 0 : 1}`)
+      .join("|");
     const availPart = availableDefs.map((d) => d.id).join(",");
-    return `${data.project.id}::${dbPart}::${availPart}`;
-  }, [data.project.id, data.initialLayout, availableDefs]);
+    return `${data.project.id}::${dbPart}::${manifestPart}::${availPart}`;
+  }, [data.project.id, data.initialLayout, manifestOverride, availableDefs]);
 
-  // Build canonical 12-col layout merging saved DB layout with available ecosystem widgets
+  // Build canonical 12-col layout merging manifest overrides or saved DB layout with available ecosystem widgets
   const computeInitialLayout = useCallback((): GridWidgetItem[] => {
+    const manifestWidgets = manifestOverride?.layout?.widgets;
+    if (manifestWidgets && manifestWidgets.length > 0) {
+      return buildLayoutFromManifestWidgets(manifestWidgets, availableDefs);
+    }
+
     const dbRows = data.initialLayout || [];
     // Ignore pre-Phase-4 legacy partial rows (width < 3 or single-item legacy remnants)
     const hasValid2DLayout = dbRows.length >= 2 && dbRows.every((r) => r.w >= 3);
@@ -262,7 +276,7 @@ export function DragDropGrid({
       return packDenseLayout(merged, 12);
     }
     return buildDefaultLayout(availableDefs);
-  }, [availableDefs, data.initialLayout]);
+  }, [availableDefs, data.initialLayout, manifestOverride]);
 
   const [desktopLayout, setDesktopLayout] = useState<GridWidgetItem[]>(computeInitialLayout);
   const lastAppliedSigRef = useRef<string>(layoutSourceSignature);
@@ -316,6 +330,15 @@ export function DragDropGrid({
     }
 
     if (isDemo) return;
+
+    // Persist arranged widgets directly into the project's devpulse.json manifest override
+    const baseManifest =
+      readProjectManifestOverride(data.project.id) ??
+      buildDevPulseJsonFromProject(effectiveProject);
+    saveProjectManifestOverride(data.project.id, {
+      ...baseManifest,
+      layout: { widgets: gridItemsToManifestWidgets(nextLayout) },
+    });
 
     setSyncStatus("saving");
     try {
@@ -604,7 +627,12 @@ export function DragDropGrid({
           />
         );
       case "telemetry_setup":
-        return <TelemetrySetupCard apiKey={data.project.telemetryApiKey || "YOUR_API_KEY"} />;
+        return (
+          <TelemetrySetupCard
+            apiKey={data.project.telemetryApiKey || "YOUR_API_KEY"}
+            projectId={data.project.slug || data.project.id}
+          />
+        );
       case "release_health":
         return (
           <ReleaseHealthCard
@@ -714,12 +742,12 @@ export function DragDropGrid({
               <span className="flex items-center gap-1 text-[11px] text-zinc-400">
                 <Cloud className={`w-3.5 h-3.5 ${syncStatus === "error" ? "text-red-400" : "text-emerald-400"}`} />
                 {syncStatus === "saving"
-                  ? "Syncing layout to Turso..."
+                  ? "Syncing layout to Turso & devpulse.json..."
                   : syncStatus === "saved"
-                  ? "Layout synced across devices"
+                  ? "Saved to Turso DB & devpulse.json"
                   : syncStatus === "error"
                   ? "Layout sync failed — check permissions"
-                  : "Auto-syncs to Turso DB"}
+                  : "Auto-syncs to DB & devpulse.json"}
               </span>
             )}
           </div>

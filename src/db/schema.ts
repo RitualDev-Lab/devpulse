@@ -61,6 +61,7 @@ export const projects = sqliteTable("projects", {
   
   // Telemetry & Security
   stackPreset: text("stack_preset").default("saas").notNull(), // 'saas' | 'package' | 'desktop' | 'mcp'
+  enabledModulesJson: text("enabled_modules_json"), // JSON array of explicitly enabled module IDs; null = auto capability detection
   telemetryApiKey: text("telemetry_api_key").unique().notNull(), // For crash reports & events
   publicWriteKey: text("public_write_key").unique(), // Public read/analytics beacon writeKey (dp_pub_*)
   ingestSampleRateBp: integer("ingest_sample_rate_bp").default(10000).notNull(), // 10000 = 100%

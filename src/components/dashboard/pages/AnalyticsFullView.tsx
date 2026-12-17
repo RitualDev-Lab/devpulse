@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { BarChart3, Users, Globe, Laptop } from "lucide-react";
+import React, { useState } from "react";
+import { BarChart3, Users, Globe, Laptop, ChevronDown, ChevronUp } from "lucide-react";
 import {
   AreaChart,
   Area,
@@ -37,6 +37,7 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
   const initialData = useWorkspaceData(workspace.initialData);
   const project = initialData.project;
   const summary = initialData.analyticsSummary;
+  const [showAdvancedTools, setShowAdvancedTools] = useState(false);
   const dailySeries = summary?.dailySeries || [];
   const cohortSeries =
     summary?.dailyCohorts && summary.dailyCohorts.length > 0
@@ -293,14 +294,9 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
         </div>
 
         <WebAnalyticsCard summary={summary || null} projectSlug={project.slug} />
-        <SeoAuditCard projectId={project.id} isDemo={isDemo} />
-        <SearchConsoleCard projectId={project.id} isDemo={isDemo} />
-        <NlExplorerPanel projectId={project.id} isDemo={isDemo} />
         <RumWebVitalsPanel summary={summary?.webVitals || null} />
-        <EngagementAnalyticsPanel projectId={project.id} isDemo={isDemo} />
-        <UnifiedBreakdownPanel projectId={project.id} view="downloads" isDemo={isDemo} />
+        <NlExplorerPanel projectId={project.id} isDemo={isDemo} />
 
-        {/* Custom Event Metrics (trackMetric("active_jobs", 42)) */}
         {(initialData.customMetrics || []).length > 0 && (
           <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
             <h2 className="text-sm font-bold text-white">
@@ -318,19 +314,52 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
           </div>
         )}
 
-        <ExternalAnalyticsHub
-          projectId={project.id}
-          projectSlug={project.slug}
-          publicWriteKey={project.publicWriteKey}
-          telemetryApiKey={project.telemetryApiKey}
-          isDemo={isDemo}
-        />
+        {/* Collapsible Secondary Web Audit, Search Console & Multi-Language SDK Tools */}
+        <div className="rounded-2xl bg-zinc-900/60 border border-zinc-800 p-4 space-y-4">
+          <button
+            type="button"
+            onClick={() => setShowAdvancedTools((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-left text-xs font-semibold text-zinc-200 hover:text-white transition"
+          >
+            <span>
+              Web SEO Audit, Google Search Console, Engagement &amp; External Analyzers
+            </span>
+            <span className="inline-flex items-center gap-1 text-cyan-300 font-mono text-[11px]">
+              {showAdvancedTools ? (
+                <>
+                  <span>Hide extra tools</span>
+                  <ChevronUp className="w-4 h-4" />
+                </>
+              ) : (
+                <>
+                  <span>Expand tools</span>
+                  <ChevronDown className="w-4 h-4" />
+                </>
+              )}
+            </span>
+          </button>
 
-        <LanguageSdkTabs
-          apiKey={project.telemetryApiKey}
-          projectSlug={project.slug}
-          isDemo={isDemo}
-        />
+          {showAdvancedTools && (
+            <div className="space-y-5 pt-2 border-t border-zinc-800/80">
+              <SeoAuditCard projectId={project.id} isDemo={isDemo} />
+              <SearchConsoleCard projectId={project.id} isDemo={isDemo} />
+              <EngagementAnalyticsPanel projectId={project.id} isDemo={isDemo} />
+              <UnifiedBreakdownPanel projectId={project.id} view="downloads" isDemo={isDemo} />
+              <ExternalAnalyticsHub
+                projectId={project.id}
+                projectSlug={project.slug}
+                publicWriteKey={project.publicWriteKey}
+                telemetryApiKey={project.telemetryApiKey}
+                isDemo={isDemo}
+              />
+              <LanguageSdkTabs
+                apiKey={project.telemetryApiKey}
+                projectSlug={project.slug}
+                isDemo={isDemo}
+              />
+            </div>
+          )}
+        </div>
       </div>
     </WorkspaceShell>
   );

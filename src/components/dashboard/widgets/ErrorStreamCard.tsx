@@ -287,6 +287,7 @@ export function ErrorStreamCard({
   }, [errors]);
 
   useEffect(() => {
+    if (!projectId || projectId === "prj_ritual_core") return;
     let cancelled = false;
     fetch(`/api/v1/projects/ingest-settings?projectId=${encodeURIComponent(projectId)}`)
       .then((r) => (r.ok ? r.json() : null))

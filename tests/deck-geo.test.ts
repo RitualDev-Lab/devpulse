@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDeckGeoDatasets,
+  buildGreatCircleArcPoints,
+  generateLandmassDotPositions,
   GRATICULE_PATHS,
   hexToRgba,
   LANDMASS_POLYGONS,
+  latLonToVec3,
   WORLD_OCEAN_RING,
 } from "../src/lib/charts/deck-geo";
 import { resolveVizPalette } from "../src/lib/charts/viz-runtime";
@@ -50,4 +53,18 @@ test("geospatial polygons and graticule arrays are closed and non-empty", () => 
   }
   assert.deepEqual(WORLD_OCEAN_RING[0], WORLD_OCEAN_RING[WORLD_OCEAN_RING.length - 1]);
   assert.ok(GRATICULE_PATHS.length >= 15);
+});
+
+test("3D globe landmass dots and great-circle arc curves are deterministic and finite", () => {
+  const dots = generateLandmassDotPositions(1.85, 2400);
+  assert.ok(dots.length > 300);
+  assert.equal(dots.length % 3, 0);
+
+  const [x, y, z] = latLonToVec3(21.1, 78.9, 1.85);
+  assert.ok(Math.abs(Math.hypot(x, y, z) - 1.85) < 1e-6);
+
+  const arcPts = buildGreatCircleArcPoints([-98.6, 39.8], [78.9, 21.1], 1.85, 0.45, 24);
+  assert.equal(arcPts.length, 25);
+  const midDist = Math.hypot(...arcPts[12]);
+  assert.ok(midDist > 2.2 && midDist < 2.4);
 });

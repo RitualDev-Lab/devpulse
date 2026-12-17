@@ -61,7 +61,10 @@ export default function DevpulseYamlGuidePage() {
               which is the one DevPulse reads. The project&apos;s Quick Connect settings tab has the same generator,
               prefilled with the project name and your owner.
             </p>
-            <DevpulseManifestGenerator defaultEcosystems={["npm", "github-actions"]} />
+            <DevpulseManifestGenerator
+              defaultEcosystems={["npm", "github-actions"]}
+              initialFormat="yaml"
+            />
           </section>
 
           <section className="rounded-2xl bg-zinc-900/90 border border-zinc-800 p-6 space-y-4">

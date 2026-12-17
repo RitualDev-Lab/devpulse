@@ -7,6 +7,7 @@ import { ReportPortalTabsClient } from "./ReportPortalTabsClient";
 import { notFound } from "next/navigation";
 import { AlertCircle, ShieldCheck } from "lucide-react";
 import { normalizeThemeId, getPresetThemeCss, scopeCustomCss } from "@/lib/layout/css-scoper";
+import { DEMO_PROJECT_SLUG, buildFallbackDemoProject } from "@/lib/security/demo-project";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ export default async function BugReportPage({ params, searchParams }: PageProps)
   const initialTab = sp.tab === "feedback" ? "feedback" : "bug";
 
   // Find project by slug (never expose private telemetryApiKey in public HTML)
-  const [project] = await db
+  const [dbProject] = await db
     .select({
       id: projects.id,
       name: projects.name,
@@ -60,7 +61,24 @@ export default async function BugReportPage({ params, searchParams }: PageProps)
     })
     .from(projects)
     .where(eq(projects.slug, slug))
-    .limit(1);
+    .limit(1)
+    .catch(() => []);
+
+  const isDemoPortal = slug === DEMO_PROJECT_SLUG;
+  const fallbackDemo = isDemoPortal ? buildFallbackDemoProject() : null;
+  const project =
+    dbProject ||
+    (fallbackDemo
+      ? {
+          id: fallbackDemo.id,
+          name: fallbackDemo.name,
+          slug: fallbackDemo.slug,
+          description:
+            "Submit crash logs, reproduction steps, and feature requests directly to the DevPulse HQ team.",
+          theme: fallbackDemo.theme,
+          customCss: fallbackDemo.customCss,
+        }
+      : null);
 
   if (!project) {
     notFound();
@@ -108,6 +126,7 @@ export default async function BugReportPage({ params, searchParams }: PageProps)
             turnstileSiteKey={turnstileSiteKey}
             initialTab={initialTab}
             portalTheme={activeTheme}
+            isDemo={isDemoPortal}
           />
         </div>
 

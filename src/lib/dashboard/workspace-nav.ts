@@ -1,20 +1,11 @@
 import type { ProjectSummary } from "@/components/dashboard/ProjectWorkspaceSwitcher";
+import {
+  getModuleDefinition,
+  isModuleEnabledForCapabilities,
+  type ModuleId,
+} from "@/lib/modules/registry";
 
-export type WorkspaceNavRequirement =
-  | "always"
-  | "git"
-  | "packages"
-  | "analytics"
-  | "traces"
-  | "logs"
-  | "uptime"
-  | "security"
-  | "defense"
-  | "mcp"
-  | "flags"
-  | "feedback"
-  | "revenue"
-  | "admin";
+export type WorkspaceNavRequirement = "always" | ModuleId;
 
 export interface WorkspaceCapabilities {
   hasGit: boolean;
@@ -25,6 +16,7 @@ export interface WorkspaceCapabilities {
   isPackageOnly: boolean;
   isMcpOnly: boolean;
   isDemo: boolean;
+  explicitModules?: readonly string[] | null;
 }
 
 /**
@@ -32,7 +24,12 @@ export interface WorkspaceCapabilities {
  * (e.g. Packages on a site/MCP-only workspace) are tucked away by default.
  */
 export function getWorkspaceCapabilities(
-  project: ProjectSummary & { gitRepo?: string | null; stackPreset?: string | null; hasRevenue?: boolean },
+  project: ProjectSummary & {
+    gitRepo?: string | null;
+    stackPreset?: string | null;
+    hasRevenue?: boolean;
+    enabledModules?: readonly string[] | null;
+  },
   isDemo = false
 ): WorkspaceCapabilities {
   const hasGit = Boolean(project.githubRepo || project.gitRepo);
@@ -48,9 +45,10 @@ export function getWorkspaceCapabilities(
   const hasRevenue = Boolean(project.hasRevenue);
 
   // Explicit SaaS/Desktop preset implies a web app or desktop runtime; otherwise
-  // a workspace with no packages and no MCP is treated as a web/site workspace.
+  // a workspace with packages (with or without Git, e.g. Git + npm) and no MCP/Web preset
+  // is treated as a focused package workspace (hiding Web Audit, SEO & Web Analytics clutter).
   const explicitWebPreset = project.stackPreset === "saas" || project.stackPreset === "desktop";
-  const isPackageOnly = hasPackages && !hasGit && !hasMcp && !explicitWebPreset;
+  const isPackageOnly = hasPackages && !hasMcp && !explicitWebPreset;
   const isMcpOnly = hasMcp && !hasPackages && !hasGit && project.stackPreset === "mcp";
   const hasSiteOrApp = explicitWebPreset || (!isPackageOnly && !isMcpOnly);
 
@@ -63,45 +61,20 @@ export function getWorkspaceCapabilities(
     isPackageOnly,
     isMcpOnly,
     isDemo,
+    explicitModules: project.enabledModules ?? null,
   };
 }
 
 /**
  * Determines whether a sidebar nav item should be shown in Focused mode
- * for the active workspace capabilities.
+ * by consulting the central module registry instead of a hardcoded switch table.
  */
 export function isNavRequirementSatisfied(
   req: WorkspaceNavRequirement,
   caps: WorkspaceCapabilities
 ): boolean {
   if (caps.isDemo || req === "always") return true;
-  switch (req) {
-    case "git":
-      return caps.hasGit;
-    case "packages":
-      return caps.hasPackages;
-    case "analytics":
-      return caps.hasSiteOrApp;
-    case "traces":
-      return caps.hasMcp || caps.hasSiteOrApp || caps.hasGit;
-    case "logs":
-      return caps.hasSiteOrApp || caps.hasGit;
-    case "uptime":
-      return caps.hasSiteOrApp || caps.hasMcp || caps.hasGit;
-    case "security":
-      return caps.hasPackages || caps.hasGit;
-    case "defense":
-      return caps.hasSiteOrApp || caps.hasGit;
-    case "mcp":
-      return caps.hasMcp;
-    case "flags":
-      return caps.hasSiteOrApp;
-    case "feedback":
-      return caps.hasSiteOrApp || caps.hasGit;
-    case "revenue":
-      return caps.hasRevenue || caps.hasSiteOrApp;
-    case "admin":
-      // Shown when expanding "All tools" or in demo showcase to keep daily nav lightweight.
-      return false;
-  }
+  const mod = getModuleDefinition(req);
+  if (!mod) return false;
+  return isModuleEnabledForCapabilities(mod, caps, caps.explicitModules);
 }

@@ -224,7 +224,7 @@ export function ForceGraph3DCard({
     <VizCanvasFrame
       engine="r3f"
       requiresWebGl2={!r3fErrored}
-      minHeight={350}
+      minHeight={420}
       fallback={(vizCtx) =>
         renderContent(false, vizCtx.palette, vizCtx.capabilities.prefersReducedMotion)
       }

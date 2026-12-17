@@ -18,8 +18,10 @@ import {
   GitBranch,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { STACK_PRESETS, type StackPresetId } from "@/lib/dashboard/presets";
+import type { ZeroCodeConnectPlan } from "@/lib/connect/zero-code-connect";
 import { PackageSearchPicker } from "./PackageSearchPicker";
 
 interface GitHubRepoChoice {
@@ -52,7 +54,11 @@ export function ImportRepositoryModal({
   onImportSuccess,
 }: ImportRepositoryModalProps) {
   const router = useRouter();
-  const [mode, setMode] = useState<"github" | "standalone">("github");
+  const [mode, setMode] = useState<"github" | "standalone" | "zerocode">("github");
+  const [zeroCodeInput, setZeroCodeInput] = useState("");
+  const [zeroCodePlan, setZeroCodePlan] = useState<ZeroCodeConnectPlan | null>(null);
+  const [zeroCodeModules, setZeroCodeModules] = useState<string[]>([]);
+  const [detectingZeroCode, setDetectingZeroCode] = useState(false);
 
   const [repos, setRepos] = useState<GitHubRepoChoice[]>([]);
   const [orgs, setOrgs] = useState<GitHubOrgSummary[]>([]);
@@ -122,6 +128,70 @@ export function ImportRepositoryModal({
         redirectTo: `${window.location.origin}/auth/callback`,
       },
     });
+  };
+
+  const handleDetectZeroCode = async () => {
+    if (!zeroCodeInput.trim()) return;
+    setError(null);
+    setDetectingZeroCode(true);
+    try {
+      const res = await fetch("/api/v1/projects/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "detect",
+          input: zeroCodeInput.trim(),
+          ...(manualPat.trim() ? { githubToken: manualPat.trim() } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not detect repository or package.");
+      setZeroCodePlan(data);
+      setSelectedPreset(data.suggestedPreset || "saas");
+      setZeroCodeModules(Array.isArray(data.suggestedModules) ? data.suggestedModules : []);
+    } catch (err: any) {
+      setError(err.message || "Zero-code detection failed.");
+      setZeroCodePlan(null);
+    } finally {
+      setDetectingZeroCode(false);
+    }
+  };
+
+  const handleConnectZeroCode = async () => {
+    if (!zeroCodeInput.trim()) return;
+    setError(null);
+    setIsScanning(true);
+    setScanStep(`Connecting "${zeroCodePlan?.name || zeroCodeInput.trim()}" and syncing git & registry data...`);
+    try {
+      const res = await fetch("/api/v1/projects/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "connect",
+          input: zeroCodeInput.trim(),
+          preset: selectedPreset,
+          modules: zeroCodeModules,
+          ...(manualPat.trim() ? { githubToken: manualPat.trim() } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Zero-code connect failed.");
+      setScanStep("Zero-code workspace connected with live git & registry data!");
+      setScanResult({
+        project: data.project,
+        summary: data.summary || [],
+      });
+      setTimeout(() => {
+        if (onImportSuccess) onImportSuccess(data.project);
+        setIsScanning(false);
+        onClose();
+        router.push(`/dashboard?project=${data.project.slug}`);
+        router.refresh();
+      }, 900);
+    } catch (err: any) {
+      setError(err.message || "Zero-code connect failed.");
+      setIsScanning(false);
+    }
   };
 
   const handleScanAndImport = async (targetRepo: string, explicitPat?: string) => {
@@ -267,12 +337,21 @@ export function ImportRepositoryModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/dashboard/onboarding"
+              onClick={onClose}
+              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25 transition"
+            >
+              5-Step Guided Wizard →
+            </Link>
+            <button
+              onClick={onClose}
+              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* 3-Step Visual Onboarding Progress Bar */}
@@ -292,30 +371,42 @@ export function ImportRepositoryModal({
         </div>
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-zinc-950 border border-zinc-800 mb-4 shrink-0">
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-zinc-950 border border-zinc-800 mb-4 shrink-0">
           <button
             type="button"
             onClick={() => setMode("github")}
-            className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${
               mode === "github"
                 ? "bg-indigo-600 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <GitBranch className="w-3.5 h-3.5" />
-            <span>GitHub Repo (Public / Private)</span>
+            <GitBranch className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">GitHub Repos</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("zerocode")}
+            className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${
+              mode === "zerocode"
+                ? "bg-cyan-600 text-white"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">URL or Package</span>
           </button>
           <button
             type="button"
             onClick={() => setMode("standalone")}
-            className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${
               mode === "standalone"
                 ? "bg-emerald-600 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Globe className="w-3.5 h-3.5" />
-            <span>Web / Package / OCI (No Git)</span>
+            <Globe className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Manual (No Git)</span>
           </button>
         </div>
 
@@ -344,7 +435,109 @@ export function ImportRepositoryModal({
             </div>
           </div>
 
-          {mode === "github" ? (
+          {mode === "zerocode" ? (
+            <div className="space-y-3 rounded-xl bg-zinc-950 border border-zinc-800 p-4">
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-white">
+                  Paste any Repository URL or Package Name (Zero App Code Required)
+                </label>
+                <p className="text-[11px] text-zinc-400">
+                  Accepts GitHub/GitLab URLs, <code className="text-zinc-200">owner/repo</code>, or package names like <code className="text-cyan-300">devpulse-sdk</code>, <code className="text-cyan-300">@ritualdev-lab/devpulse-js</code>, <code className="text-cyan-300">pypi:fastapi</code>, <code className="text-cyan-300">crates:serde</code>.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={zeroCodeInput}
+                  onChange={(e) => setZeroCodeInput(e.target.value)}
+                  placeholder="https://github.com/owner/repo or devpulse-sdk"
+                  className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-white placeholder-zinc-500"
+                />
+                <button
+                  type="button"
+                  disabled={detectingZeroCode || !zeroCodeInput.trim()}
+                  onClick={handleDetectZeroCode}
+                  className="px-3.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  {detectingZeroCode ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5" />
+                  )}
+                  <span>Detect Stack</span>
+                </button>
+              </div>
+
+              {zeroCodePlan && (
+                <div className="mt-2 pt-3 border-t border-zinc-800 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-white">{zeroCodePlan.name}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 font-mono text-[10px]">
+                      Suggested Preset: {zeroCodePlan.suggestedPreset}
+                    </span>
+                  </div>
+
+                  {zeroCodePlan.detectedStacks.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {zeroCodePlan.detectedStacks.map((st, idx) => (
+                        <span
+                          key={`${st.ecosystem}-${st.manifestFile}-${idx}`}
+                          className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-[10px] text-cyan-200"
+                        >
+                          {st.framework ? `${st.ecosystem}/${st.framework}` : st.ecosystem} ({st.manifestFile})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-zinc-400">Suggested Modules (click to toggle):</span>
+                    <div className="flex flex-wrap gap-1">
+                      {Array.from(new Set([...(zeroCodePlan.suggestedModules || []), "overview", "git", "packages", "analytics", "crashes", "traces", "uptime", "security", "settings"])).map((modId) => {
+                        const on = zeroCodeModules.includes(modId);
+                        return (
+                          <button
+                            key={modId}
+                            type="button"
+                            onClick={() =>
+                              setZeroCodeModules((prev) =>
+                                prev.includes(modId) ? prev.filter((x) => x !== modId) : [...prev, modId]
+                              )
+                            }
+                            className={`px-2 py-0.5 rounded border font-mono text-[10px] transition ${
+                              on
+                                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                                : "bg-zinc-900 border-zinc-800 text-zinc-500"
+                            }`}
+                          >
+                            {modId}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {zeroCodePlan.summary.length > 0 && (
+                    <ul className="space-y-0.5 text-[11px] text-zinc-400 font-mono">
+                      {zeroCodePlan.summary.slice(0, 5).map((line) => (
+                        <li key={line}>• {line}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isScanning}
+                    onClick={handleConnectZeroCode}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Connect Git &amp; Registry Sources</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : mode === "github" ? (
             <>
               {!loadingRepos && (!hasOAuthToken || orgs.length === 0) && (
                 <div className="p-3 rounded-xl bg-indigo-950/40 border border-indigo-500/40 flex items-center justify-between gap-3 text-xs">

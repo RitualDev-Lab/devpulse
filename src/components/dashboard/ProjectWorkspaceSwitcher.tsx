@@ -33,6 +33,7 @@ export interface ProjectSummary {
   vscodeExtension?: string | null;
   mcpServerName?: string | null;
   stackPreset?: string | null;
+  enabledModules?: readonly string[] | null;
   hasRevenue?: boolean;
   telemetryApiKey?: string | null;
   theme?: string | null;

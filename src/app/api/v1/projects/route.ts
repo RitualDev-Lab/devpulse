@@ -15,6 +15,16 @@ import { normalizeStackPreset } from "@/lib/dashboard/presets";
 import { buildEcosystemWidgets } from "@/lib/dashboard/ecosystem-widgets";
 import { refreshProjectSnapshots } from "@/lib/dashboard/snapshots";
 import { buildDefaultLayout } from "@/lib/layout/grid-engine";
+import {
+  buildLayoutFromManifestWidgets,
+  gridItemsToManifestWidgets,
+  sanitizeManifestWidgetsInput,
+} from "@/lib/layout/manifest-layout";
+import {
+  buildDevPulseJsonFromProject,
+} from "@/lib/manifest/devpulse-json";
+import { serializeEnabledModulesJson } from "@/lib/dashboard/project-modules";
+import { isValidModuleId, type ModuleId } from "@/lib/modules/registry";
 import { isValidPublicMonitorUrl } from "@/lib/monitors/checker";
 import { apiError } from "@/lib/security/api-error";
 import { resolveProjectAccess } from "@/lib/security/rbac";
@@ -80,6 +90,8 @@ export async function POST(request: Request) {
       stackPreset: rawPreset,
       websiteUrl,
       initialConnectors,
+      modules: rawModules,
+      widgets: rawWidgets,
     } = body;
 
     if (!name || typeof name !== "string" || !name.trim()) {
@@ -160,6 +172,17 @@ export async function POST(request: Request) {
     const cleanOpt = (v: unknown) =>
       typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null;
 
+    const chosenModules: ModuleId[] | null = Array.isArray(rawModules)
+      ? Array.from(
+          new Set(
+            (rawModules as unknown[]).filter(
+              (m): m is ModuleId => typeof m === "string" && isValidModuleId(m)
+            )
+          )
+        )
+      : null;
+    const requestedWidgets = sanitizeManifestWidgetsInput(rawWidgets);
+
     await db.insert(projects).values({
       id: projectId,
       userId: user.id,
@@ -176,6 +199,7 @@ export async function POST(request: Request) {
       vscodeExtension: cleanOpt(vscodeExtension),
       mcpServerName: cleanOpt(mcpServerName),
       stackPreset,
+      ...(chosenModules ? { enabledModulesJson: serializeEnabledModulesJson(chosenModules) } : {}),
       telemetryApiKey,
       publicWriteKey,
       isPublic: true,
@@ -183,21 +207,23 @@ export async function POST(request: Request) {
     });
 
     // Seed smart 2D dashboard widgets matching standalone packages / web / OCI apps
-    const layoutItems = buildDefaultLayout(
-      buildEcosystemWidgets(
-        {
-          githubRepo: verifiedGithubRepo,
-          npmPackage: cleanOpt(npmPackage),
-          pypiPackage: cleanOpt(pypiPackage),
-          rustCrate: cleanOpt(rustCrate),
-          goModule: cleanOpt(goModule),
-          dockerImage: cleanOpt(dockerImage),
-          vscodeExtension: cleanOpt(vscodeExtension),
-          mcpServerName: cleanOpt(mcpServerName),
-        },
-        stackPreset
-      )
+    const ecosystemDefs = buildEcosystemWidgets(
+      {
+        githubRepo: verifiedGithubRepo,
+        npmPackage: cleanOpt(npmPackage),
+        pypiPackage: cleanOpt(pypiPackage),
+        rustCrate: cleanOpt(rustCrate),
+        goModule: cleanOpt(goModule),
+        dockerImage: cleanOpt(dockerImage),
+        vscodeExtension: cleanOpt(vscodeExtension),
+        mcpServerName: cleanOpt(mcpServerName),
+      },
+      stackPreset
     );
+    const layoutItems =
+      requestedWidgets.length > 0
+        ? buildLayoutFromManifestWidgets(requestedWidgets, ecosystemDefs)
+        : buildDefaultLayout(ecosystemDefs);
     if (layoutItems.length > 0) {
       await db.insert(dashboardWidgets).values(
         layoutItems.map((w) => ({
@@ -282,9 +308,21 @@ export async function POST(request: Request) {
       await refreshProjectSnapshots(created[0], { userIdForOAuth: user.id }).catch(() => {});
     }
 
+    const createdManifest = created[0]
+      ? buildDevPulseJsonFromProject({
+          ...created[0],
+          enabledModules: chosenModules,
+          layoutWidgets:
+            requestedWidgets.length > 0
+              ? requestedWidgets
+              : gridItemsToManifestWidgets(layoutItems),
+        })
+      : null;
+
     return NextResponse.json({
       success: true,
-      project: created[0] ? sanitizeProjectRow(created[0]) : null,
+      project: created[0] ? sanitizeProjectRow(created[0], { includeTelemetryKey: true }) : null,
+      manifest: createdManifest,
     });
   } catch (error: any) {
     return apiError(error, "Internal Server Error", 500);

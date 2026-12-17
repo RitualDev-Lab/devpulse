@@ -55,13 +55,25 @@ import {
 } from "@/lib/layout/css-scoper";
 import {
   getWorkspaceCapabilities,
-  isNavRequirementSatisfied,
-  type WorkspaceNavRequirement,
 } from "@/lib/dashboard/workspace-nav";
+import {
+  getFocusedNavGroupsForWorkspace,
+} from "@/lib/dashboard/project-modules";
+import {
+  getNavGroupsFromRegistry,
+  type ModuleIconKey,
+} from "@/lib/modules/registry";
+import {
+  MANIFEST_UPDATED_EVENT,
+  applyDevPulseJsonToProject,
+  readProjectManifestOverride,
+  type DevPulseJsonManifest,
+} from "@/lib/manifest/devpulse-json";
 
 interface WorkspaceShellProps {
   currentProject: ProjectSummary & {
     stackPreset?: string | null;
+    enabledModules?: readonly string[] | null;
     hasNpmToken?: boolean;
     hasGithubToken?: boolean;
   };
@@ -107,53 +119,24 @@ export function useWorkspaceAppearance() {
   return useContext(WorkspaceShellContext);
 }
 
-const NAV_GROUPS: Array<{
-  title: string;
-  items: Array<{
-    href: string;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    exact?: boolean;
-    requires: WorkspaceNavRequirement;
-  }>;
-}> = [
-  {
-    title: "Core",
-    items: [
-      { href: "/dashboard", label: "Overview", icon: LayoutGrid, exact: true, requires: "always" },
-      { href: "/dashboard/github", label: "Git & PRs", icon: GitBranch, requires: "git" },
-      { href: "/dashboard/packages", label: "Packages", icon: Package, requires: "packages" },
-      { href: "/dashboard/analytics", label: "Daily Users", icon: BarChart3, requires: "analytics" },
-    ],
-  },
-  {
-    title: "Observability",
-    items: [
-      { href: "/dashboard/crashes", label: "Crashes & Maps", icon: Bug, requires: "always" },
-      { href: "/dashboard/traces", label: "Traces (OTEL)", icon: Workflow, requires: "traces" },
-      { href: "/dashboard/logs", label: "Logs (Loki)", icon: ScrollText, requires: "logs" },
-      { href: "/dashboard/uptime", label: "Uptime & P95", icon: HeartPulse, requires: "uptime" },
-    ],
-  },
-  {
-    title: "Security & AI",
-    items: [
-      { href: "/dashboard/security", label: "Security & SBOM", icon: ShieldAlert, requires: "security" },
-      { href: "/dashboard/defense", label: "Defense Suite", icon: Sparkles, requires: "defense" },
-      { href: "/dashboard/mcp", label: "MCP & AI Agents", icon: Bot, requires: "mcp" },
-      { href: "/dashboard/flags", label: "Flags & A/B", icon: Flag, requires: "flags" },
-      { href: "/dashboard/feedback", label: "Feedback & Releases", icon: MessageSquare, requires: "feedback" },
-    ],
-  },
-  {
-    title: "Platform",
-    items: [
-      { href: "/dashboard/revenue", label: "Revenue & Plan", icon: CreditCard, requires: "revenue" },
-      { href: "/dashboard/admin", label: "Org & RBAC Admin", icon: Building2, requires: "admin" },
-      { href: "/dashboard/settings", label: "Settings", icon: Settings, requires: "always" },
-    ],
-  },
-];
+const MODULE_ICON_MAP: Record<ModuleIconKey, React.ComponentType<{ className?: string }>> = {
+  "layout-grid": LayoutGrid,
+  "git-branch": GitBranch,
+  package: Package,
+  "bar-chart": BarChart3,
+  bug: Bug,
+  workflow: Workflow,
+  "scroll-text": ScrollText,
+  "heart-pulse": HeartPulse,
+  "shield-alert": ShieldAlert,
+  sparkles: Sparkles,
+  bot: Bot,
+  flag: Flag,
+  "message-square": MessageSquare,
+  "credit-card": CreditCard,
+  building: Building2,
+  settings: Settings,
+};
 
 export function WorkspaceShell({
   currentProject,
@@ -186,7 +169,22 @@ export function WorkspaceShell({
   const [appearancePrefs, setAppearancePrefs] = useState<AppearancePreferences>(
     DEFAULT_APPEARANCE_PREFS
   );
+  const [manifestOverride, setManifestOverride] = useState<DevPulseJsonManifest | null>(null);
   const dynamicStyleRef = useRef<HTMLStyleElement | null>(null);
+
+  useEffect(() => {
+    if (isInsideShell) return;
+    const loadManifest = () => setManifestOverride(readProjectManifestOverride(currentProject.id));
+    loadManifest();
+    const onManifestUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ projectId?: string; manifest?: DevPulseJsonManifest | null }>).detail;
+      if (!detail || detail.projectId === currentProject.id) {
+        loadManifest();
+      }
+    };
+    window.addEventListener(MANIFEST_UPDATED_EVENT, onManifestUpdate);
+    return () => window.removeEventListener(MANIFEST_UPDATED_EVENT, onManifestUpdate);
+  }, [currentProject.id, isInsideShell]);
 
   useEffect(() => {
     if (isInsideShell) return;
@@ -291,6 +289,11 @@ export function WorkspaceShell({
     dynamicStyleRef.current.textContent = combinedDynamicCss;
   }, [combinedDynamicCss, isInsideShell]);
 
+  const effectiveProject = useMemo(
+    () => (manifestOverride ? applyDevPulseJsonToProject(currentProject, manifestOverride) : currentProject),
+    [currentProject, manifestOverride]
+  );
+
   if (isInsideShell) {
     return <>{children}</>;
   }
@@ -319,7 +322,7 @@ export function WorkspaceShell({
     });
   };
 
-  const workspaceCaps = getWorkspaceCapabilities(currentProject, isDemo);
+  const workspaceCaps = getWorkspaceCapabilities(effectiveProject, isDemo);
 
   const toggleShowAllNavTabs = () => {
     setShowAllNavTabs((prev) => {
@@ -333,14 +336,13 @@ export function WorkspaceShell({
     });
   };
 
-  const totalNavCount = NAV_GROUPS.reduce((acc, g) => acc + g.items.length, 0);
-  const focusedNavGroups = NAV_GROUPS.map((group) => {
-    const items = group.items.filter((item) => {
-      const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
-      return showAllNavTabs || active || isNavRequirementSatisfied(item.requires, workspaceCaps);
-    });
-    return { ...group, items };
-  }).filter((group) => group.items.length > 0);
+  const registryNavGroups = getNavGroupsFromRegistry();
+  const totalNavCount = registryNavGroups.reduce((acc, g) => acc + g.items.length, 0);
+  const focusedNavGroups = getFocusedNavGroupsForWorkspace(
+    workspaceCaps,
+    pathname,
+    showAllNavTabs
+  );
   const visibleNavCount = focusedNavGroups.reduce((acc, g) => acc + g.items.length, 0);
   const hiddenNavCount = Math.max(0, totalNavCount - visibleNavCount);
 
@@ -355,7 +357,7 @@ export function WorkspaceShell({
           )}
           <nav className="space-y-0.5">
             {group.items.map((item) => {
-              const Icon = item.icon;
+              const Icon = MODULE_ICON_MAP[item.iconKey] || LayoutGrid;
               const active = item.exact
                 ? pathname === item.href
                 : pathname.startsWith(item.href);
@@ -381,18 +383,28 @@ export function WorkspaceShell({
           </nav>
         </div>
       ))}
-      {!isRail && (hiddenNavCount > 0 || showAllNavTabs) && (
-        <div className="pt-1 px-1">
-          <button
-            type="button"
-            onClick={toggleShowAllNavTabs}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800/80 text-[11px] text-zinc-400 hover:text-zinc-200 transition flex items-center justify-between"
+      {!isRail && (
+        <div className="pt-1 px-1 space-y-1.5">
+          {(hiddenNavCount > 0 || showAllNavTabs) && (
+            <button
+              type="button"
+              onClick={toggleShowAllNavTabs}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800/80 text-[11px] text-zinc-400 hover:text-zinc-200 transition flex items-center justify-between"
+            >
+              <span>{showAllNavTabs ? "Focused view" : "All workspace tools"}</span>
+              <span className="font-mono text-[10px] text-indigo-300">
+                {showAllNavTabs ? "Slim" : `+${hiddenNavCount}`}
+              </span>
+            </button>
+          )}
+          <Link
+            href={buildNavHref("/dashboard/settings")}
+            onClick={onClick}
+            className="w-full px-2.5 py-1 rounded-lg text-[10px] text-zinc-500 hover:text-cyan-300 transition flex items-center justify-between"
           >
-            <span>{showAllNavTabs ? "Focused view" : "All workspace tools"}</span>
-            <span className="font-mono text-[10px] text-indigo-300">
-              {showAllNavTabs ? "Slim" : `+${hiddenNavCount}`}
-            </span>
-          </button>
+            <span>Modules (On / Off)</span>
+            <span>Configure →</span>
+          </Link>
         </div>
       )}
     </div>

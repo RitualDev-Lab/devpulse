@@ -51,7 +51,25 @@ import {
 } from "@/lib/security/demo-project";
 import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { attachSessionShare } from "@/lib/metrics/daily-delta";
+import { parseEnabledModulesJson } from "@/lib/dashboard/project-modules";
 import { securitySummaryKey } from "@/lib/integrations/registry-adapter";
+import {
+  DEMO_WEB_VITAL_SAMPLES,
+  applyDemoProjectDefaults,
+  buildDemoAnalyticsSummary,
+  buildDemoDockerStats,
+  buildDemoErrors,
+  buildDemoExtraPackages,
+  buildDemoGitHubStats,
+  buildDemoGoStats,
+  buildDemoMcpStats,
+  buildDemoPyPiStats,
+  buildDemoReleases,
+  buildDemoRevenueStats,
+  buildDemoRustStats,
+  buildDemoUptimeSummary,
+  buildDemoVsCodeStats,
+} from "@/lib/dashboard/demo-telemetry";
 
 export interface LoadedWorkspaceReady {
   status: "ready";
@@ -176,6 +194,7 @@ function toProjectSummary(p: any, includeTelemetryKey = false): ProjectSummary {
     vscodeExtension: p.vscodeExtension ?? null,
     mcpServerName: p.mcpServerName ?? null,
     stackPreset: p.stackPreset ?? "saas",
+    enabledModules: parseEnabledModulesJson(p.enabledModulesJson),
     hasRevenue: Boolean(p.stripeApiKey || p.dodoPaymentsApiKey || p.githubSponsorsUsername),
     telemetryApiKey: includeTelemetryKey ? p.telemetryApiKey : null,
     theme: p.theme ?? "obsidian",
@@ -310,6 +329,10 @@ export async function loadDashboardWorkspace(
     }
   }
 
+  if (isDemoView && activeProject) {
+    activeProject = applyDemoProjectDefaults(activeProject);
+  }
+
   const planDef = getPlanDefinition(user?.storageTier || "free");
   const retentionCutoffIso = new Date(
     Date.now() - planDef.historyDays * 24 * 60 * 60 * 1000
@@ -430,7 +453,11 @@ export async function loadDashboardWorkspace(
     }).catch(() => {});
   }
 
-  const githubStats = needGithub ? snapshotBundle?.githubStats ?? null : null;
+  let githubStats = needGithub ? snapshotBundle?.githubStats ?? null : null;
+  if (isDemoView && needGithub && (!githubStats || githubStats.stars <= 1)) {
+    githubStats = buildDemoGitHubStats(activeProject.githubRepo || "RitualDev-Lab/devpulse");
+  }
+
   let npmStats = needPackages ? snapshotBundle?.npmStats ?? null : null;
   if (
     isDemoView &&
@@ -451,29 +478,61 @@ export async function loadDashboardWorkspace(
       license: npmStats?.license || "MIT",
       downloadsLastDay: 362,
       downloadsLastWeek: 2088,
-      downloadsLastMonth: 8940,
+      downloadsLastMonth: 18420,
       dailyHistory,
       totalReleases: npmStats?.totalReleases || 18,
       daysSinceLastRelease: npmStats?.daysSinceLastRelease ?? 3,
       dependenciesCount: npmStats?.dependenciesCount ?? 0,
     };
   }
-  const pypiStats = needPackages ? snapshotBundle?.pypiStats ?? null : null;
-  const rustStats = needPackages ? snapshotBundle?.rustStats ?? null : null;
-  const goStats = needPackages ? snapshotBundle?.goStats ?? null : null;
+
+  let pypiStats = needPackages ? snapshotBundle?.pypiStats ?? null : null;
+  if (isDemoView && needPackages && activeProject.pypiPackage && (!pypiStats || pypiStats.downloadsLastMonth === 0)) {
+    pypiStats = buildDemoPyPiStats(activeProject.pypiPackage);
+  }
+
+  let rustStats = needPackages ? snapshotBundle?.rustStats ?? null : null;
+  if (isDemoView && needPackages && activeProject.rustCrate && (!rustStats || rustStats.totalDownloads === 0)) {
+    rustStats = buildDemoRustStats(activeProject.rustCrate);
+  }
+
+  let goStats = needPackages ? snapshotBundle?.goStats ?? null : null;
+  if (isDemoView && needPackages && activeProject.goModule && !goStats) {
+    goStats = buildDemoGoStats(activeProject.goModule);
+  }
+
   const rawDockerStats = needPackages ? snapshotBundle?.dockerStats ?? null : null;
-  const dockerStats =
+  let dockerStats =
     rawDockerStats &&
     (isOfficialDockerBaseImage(activeProject.dockerImage) ||
       isOfficialDockerBaseImage(rawDockerStats.imageName) ||
       (isPublicDemoProject(activeProject.id) && rawDockerStats.pullCount > 100_000_000))
       ? null
       : rawDockerStats;
-  const vscodeStats = needPackages ? snapshotBundle?.vscodeStats ?? null : null;
-  const mcpStats = needPackages ? snapshotBundle?.mcpStats ?? null : null;
-  const revenueStats = needRevenue ? snapshotBundle?.revenueStats ?? null : null;
+  if (isDemoView && needPackages && activeProject.dockerImage && (!dockerStats || dockerStats.pullCount === 0)) {
+    dockerStats = buildDemoDockerStats(activeProject.dockerImage);
+  }
+
+  let vscodeStats = needPackages ? snapshotBundle?.vscodeStats ?? null : null;
+  if (isDemoView && needPackages && activeProject.vscodeExtension && (!vscodeStats || vscodeStats.installs === 0)) {
+    vscodeStats = buildDemoVsCodeStats(activeProject.vscodeExtension);
+  }
+
+  let mcpStats = needPackages ? snapshotBundle?.mcpStats ?? null : null;
+  if (isDemoView && needPackages && activeProject.mcpServerName && !mcpStats) {
+    mcpStats = buildDemoMcpStats(activeProject.mcpServerName);
+  }
+
+  let revenueStats = needRevenue ? snapshotBundle?.revenueStats ?? null : null;
+  if (isDemoView && needRevenue && (!revenueStats || revenueStats.mrr === 0)) {
+    revenueStats = buildDemoRevenueStats();
+  }
+
   const packageSecurity = needPackages ? snapshotBundle?.packageSecurity ?? {} : {};
-  const extraPackages = needPackages ? snapshotBundle?.extraPackages ?? [] : [];
+  let extraPackages = needPackages ? snapshotBundle?.extraPackages ?? [] : [];
+  if (isDemoView && needPackages && extraPackages.length === 0) {
+    extraPackages = buildDemoExtraPackages();
+  }
   const staleSnapshots = Boolean(needExternal && snapshotBundle?.isStale);
   const snapshotUpdatedAt = snapshotBundle?.snapshotUpdatedAt ?? null;
 
@@ -501,7 +560,7 @@ export async function loadDashboardWorkspace(
     ? (rawErrors || []).filter((e) => !isSyntheticProbeError(e.errorName, e.message))
     : rawErrors || [];
 
-  const errors = filteredRawErrors.map((err, idx) => {
+  const mappedErrors = filteredRawErrors.map((err, idx) => {
     let resolvedBreadcrumbs = err.breadcrumbsJson;
     let resolvedStackTrace = err.stackTrace;
     if (isDemoView && idx === 0 && !resolvedStackTrace) {
@@ -597,23 +656,31 @@ export async function loadDashboardWorkspace(
     };
   });
 
-  const analyticsSummary = analyticsSummarySql || {
-    totalPageviews: 0,
-    dau: null,
-    wau: null,
-    mau: null,
-    uniqueReferrers: 0,
-    topReferrers: [],
-    topCountries: [],
-    topPaths: [],
-    topPages: [],
-    topCustomEvents: [],
-    topOs: [],
-    dailySeries: [],
-    dailyCohorts: [],
-    sources: { web: 0, app: 0 },
-    devices: { desktop: 0, mobile: 0 },
-  };
+  const errors = isDemoView && mappedErrors.length === 0 ? buildDemoErrors() : mappedErrors;
+
+  const analyticsSummary =
+    isDemoView &&
+    (!analyticsSummarySql ||
+      analyticsSummarySql.totalPageviews < 50 ||
+      analyticsSummarySql.topCountries.length === 0)
+      ? buildDemoAnalyticsSummary()
+      : analyticsSummarySql || {
+          totalPageviews: 0,
+          dau: null,
+          wau: null,
+          mau: null,
+          uniqueReferrers: 0,
+          topReferrers: [],
+          topCountries: [],
+          topPaths: [],
+          topPages: [],
+          topCustomEvents: [],
+          topOs: [],
+          dailySeries: [],
+          dailyCohorts: [],
+          sources: { web: 0, app: 0 },
+          devices: { desktop: 0, mobile: 0 },
+        };
 
   const effectiveRole: OrgRole = isDemoView
     ? "viewer"
@@ -651,6 +718,7 @@ export async function loadDashboardWorkspace(
         }
       })(),
       stackPreset: activeProject.stackPreset || "saas",
+      enabledModules: parseEnabledModulesJson(activeProject.enabledModulesJson),
       hasNpmToken: canSeeWebhookStatus ? Boolean(activeProject.npmTokenEncrypted) : false,
       hasGithubToken: canSeeWebhookStatus ? Boolean(activeProject.githubTokenEncrypted) : false,
       telemetryApiKey: canManageSecrets ? activeProject.telemetryApiKey : null,
@@ -782,40 +850,34 @@ export async function loadDashboardWorkspace(
         }
       }
       if (isDemoView && vitalSamples.length === 0) {
-        vitalSamples.push(
-          { metric: "LCP", value: 1420, route: "/", country: "US", browser: "chrome", release: "v1.4.2" },
-          { metric: "INP", value: 78, route: "/", country: "US", browser: "chrome", release: "v1.4.2" },
-          { metric: "CLS", value: 0.032, route: "/", country: "US", browser: "chrome", release: "v1.4.2" },
-          { metric: "TTFB", value: 195, route: "/", country: "US", browser: "chrome", release: "v1.4.2" },
-          { metric: "LCP", value: 2780, route: "/dashboard/crashes", country: "DE", browser: "firefox", release: "v1.4.1" },
-          { metric: "INP", value: 142, route: "/dashboard/crashes", country: "DE", browser: "firefox", release: "v1.4.1" },
-          { metric: "CLS", value: 0.048, route: "/checkout", country: "IN", browser: "safari", release: "v1.4.2" },
-          { metric: "TTFB", value: 410, route: "/checkout", country: "IN", browser: "safari", release: "v1.4.2" }
-        );
+        vitalSamples.push(...DEMO_WEB_VITAL_SAMPLES);
       }
       return {
         ...analyticsSummary,
         webVitals: aggregateWebVitals(vitalSamples),
       };
     })(),
-    uptimeSummary: {
-      monitors: (rawMonitors || []).map((m) => ({
-        id: m.id,
-        name: m.name,
-        url: m.url,
-        lastStatus: m.lastStatus,
-        lastStatusCode: m.lastStatusCode,
-        lastLatencyMs: m.lastLatencyMs,
-        p95LatencyMs: m.p95LatencyMs,
-        uptimePercent: (m.uptimeBasisPoints / 100).toFixed(2),
-        lastCheckedAt: m.lastCheckedAt,
-      })),
-      recentChecks: (rawUptimeChecks || []).slice(0, 100).reverse(),
-      overallP95Ms: computeP95Latency((rawUptimeChecks || []).map((c) => c.latencyMs)),
-      overallUptimePercent: (
-        computeUptimeBasisPoints((rawUptimeChecks || []).map((c) => c.status)) / 100
-      ).toFixed(2),
-    },
+    uptimeSummary:
+      isDemoView && (!rawMonitors || rawMonitors.length === 0)
+        ? buildDemoUptimeSummary(activeProject.id)
+        : {
+            monitors: (rawMonitors || []).map((m) => ({
+              id: m.id,
+              name: m.name,
+              url: m.url,
+              lastStatus: m.lastStatus,
+              lastStatusCode: m.lastStatusCode,
+              lastLatencyMs: m.lastLatencyMs,
+              p95LatencyMs: m.p95LatencyMs,
+              uptimePercent: (m.uptimeBasisPoints / 100).toFixed(2),
+              lastCheckedAt: m.lastCheckedAt,
+            })),
+            recentChecks: (rawUptimeChecks || []).slice(0, 100).reverse(),
+            overallP95Ms: computeP95Latency((rawUptimeChecks || []).map((c) => c.latencyMs)),
+            overallUptimePercent: (
+              computeUptimeBasisPoints((rawUptimeChecks || []).map((c) => c.status)) / 100
+            ).toFixed(2),
+          },
     sourceMaps: (rawSourceMaps || []).map((s) => ({
       id: s.id,
       version: s.version,
@@ -838,6 +900,19 @@ export async function loadDashboardWorkspace(
         if (m.metricType === "stars") starsDaily.push({ date: m.date, stars: m.value });
         if (m.metricType === "clones") clonesDaily.push({ date: m.date, count: m.value, uniques: Number(meta.uniques || 0) });
         if (m.metricType === "views") viewsDaily.push({ date: m.date, count: m.value, uniques: Number(meta.uniques || 0) });
+      }
+      if (isDemoView && starsDaily.length === 0 && githubStats) {
+        const baseStars = Math.max(20, githubStats.stars - 28);
+        const dates = githubStats.trafficViews?.daily.map((d) => d.date) || [];
+        dates.forEach((date, idx) => {
+          starsDaily.push({ date, stars: baseStars + Math.round((idx / Math.max(1, dates.length - 1)) * 28) });
+        });
+      }
+      if (isDemoView && clonesDaily.length === 0 && githubStats?.trafficClones?.daily) {
+        clonesDaily.push(...githubStats.trafficClones.daily);
+      }
+      if (isDemoView && viewsDaily.length === 0 && githubStats?.trafficViews?.daily) {
+        viewsDaily.push(...githubStats.trafficViews.daily);
       }
       return {
         starsDaily: starsDaily.sort((a, b) => a.date.localeCompare(b.date)),
@@ -908,6 +983,15 @@ export async function loadDashboardWorkspace(
           if (!row[k]) row[k] = m.value;
         }
       }
+      if (isDemoView) {
+        const sortedRows = Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date));
+        sortedRows.forEach((row, idx) => {
+          if (!row.docker) row.docker = 180 + idx * 14;
+          if (!row.go) row.go = 48 + idx * 4;
+          if (!row.nuget) row.nuget = 74 + idx * 5;
+          if (!row.homebrew) row.homebrew = 112 + idx * 8;
+        });
+      }
       return Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
     })(),
     connectors: (rawConnectors || []).map((c) => ({
@@ -946,27 +1030,30 @@ export async function loadDashboardWorkspace(
       return Array.from(map.values());
     })(),
     errors,
-    releases: attachSessionShare(rawReleases || []).map((r) => {
-      const sessions = Math.max(r.totalSessions, r.crashCount);
-      const crashFreeRate =
-        sessions > 0
-          ? Number(Math.max(0, ((sessions - r.crashCount) / sessions) * 100).toFixed(2))
-          : null;
-      return {
-        id: r.id,
-        version: r.version,
-        commitSha: r.commitSha,
-        commitAuthor: r.commitAuthor,
-        commitMessage: r.commitMessage,
-        branch: r.branch,
-        source: r.source,
-        totalSessions: r.totalSessions,
-        sessionSharePct: r.sessionSharePct,
-        crashCount: r.crashCount,
-        crashFreeRate,
-        releasedAt: r.releasedAt,
-      };
-    }),
+    releases:
+      isDemoView && (!rawReleases || rawReleases.length === 0)
+        ? buildDemoReleases()
+        : attachSessionShare(rawReleases || []).map((r) => {
+            const sessions = Math.max(r.totalSessions, r.crashCount);
+            const crashFreeRate =
+              sessions > 0
+                ? Number(Math.max(0, ((sessions - r.crashCount) / sessions) * 100).toFixed(2))
+                : null;
+            return {
+              id: r.id,
+              version: r.version,
+              commitSha: r.commitSha,
+              commitAuthor: r.commitAuthor,
+              commitMessage: r.commitMessage,
+              branch: r.branch,
+              source: r.source,
+              totalSessions: r.totalSessions,
+              sessionSharePct: r.sessionSharePct,
+              crashCount: r.crashCount,
+              crashFreeRate,
+              releasedAt: r.releasedAt,
+            };
+          }),
     initialLayout,
   };
 

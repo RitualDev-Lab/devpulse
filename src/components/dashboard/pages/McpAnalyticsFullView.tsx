@@ -91,8 +91,9 @@ export function McpAnalyticsFullView({ workspace }: { workspace: LoadedWorkspace
   }, [project.id, isDemo]);
 
   useEffect(() => {
+    if (isDemo) return;
     void loadMcp();
-  }, [loadMcp]);
+  }, [loadMcp, isDemo]);
 
   const allKnownTools = Array.from(
     new Set([
@@ -184,7 +185,9 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800">
             <div className="text-[11px] text-zinc-400">30-Day MCP Tool Calls</div>
-            <div className="text-2xl font-bold text-white mt-1">{data.totalCalls.toLocaleString()}</div>
+            <div className="text-2xl font-bold text-white mt-1" suppressHydrationWarning>
+              {data.totalCalls.toLocaleString("en-US")}
+            </div>
           </div>
           <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800">
             <div className="text-[11px] text-zinc-400 flex items-center gap-1">
@@ -206,10 +209,10 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
             <div className="text-[11px] text-zinc-400 flex items-center gap-1">
               <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Cost &rarr; Attributed Revenue
             </div>
-            <div className="text-2xl font-bold text-emerald-300 mt-1">
+            <div className="text-2xl font-bold text-emerald-300 mt-1" suppressHydrationWarning>
               ${data.estimatedCostUsd.toFixed(2)}{" "}
-              <span className="text-xs font-normal text-cyan-300">
-                / ${(data.attributedRevenueUsd ?? 0).toLocaleString()} rev
+              <span className="text-xs font-normal text-cyan-300" suppressHydrationWarning>
+                / ${(data.attributedRevenueUsd ?? 0).toLocaleString("en-US")} rev
               </span>
             </div>
             <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
@@ -232,7 +235,7 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
                     <XAxis dataKey="date" tick={{ fill: "#71717a", fontSize: 10 }} />
                     <YAxis tick={{ fill: "#71717a", fontSize: 10 }} width={40} />
                     <Tooltip contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }} />
-                    <Area type="monotone" dataKey="calls" name="Calls" stroke="#818cf8" fill="#818cf825" strokeWidth={2} />
+                    <Area type="monotone" dataKey="calls" name="Calls" stroke="#818cf8" fill="#818cf825" strokeWidth={2} isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
@@ -261,7 +264,7 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
                     <XAxis dataKey="tool" tick={{ fill: "#71717a", fontSize: 10 }} />
                     <YAxis tick={{ fill: "#71717a", fontSize: 10 }} width={44} />
                     <Tooltip contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }} />
-                    <Bar dataKey="costUsd" name="Est. Cost ($)" fill="#10b981" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="costUsd" name="Est. Cost ($)" fill="#10b981" radius={[6, 6, 0, 0]} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -280,7 +283,7 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
                 <h2 className="text-sm font-bold text-white">Tool efficiency</h2>
                 <p className="text-[11px] text-zinc-500">p50 latency vs estimated cost · bubble size = calls</p>
               </div>
-              <span className="shrink-0 text-[10px] font-mono text-zinc-500">{data.windowDays}-day · tokens {data.totalTokens.toLocaleString()}</span>
+              <span className="shrink-0 text-[10px] font-mono text-zinc-500" suppressHydrationWarning>{data.windowDays}-day · tokens {data.totalTokens.toLocaleString("en-US")}</span>
             </div>
             <div className="h-64 min-w-0" role="img" aria-label="Scatter chart comparing MCP tool median latency and estimated cost; bubble size represents call count">
               <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 256 }}>
@@ -297,6 +300,7 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
                       data={[{ latencyMs: tool.p50DurationMs, costUsd: Number(tool.estimatedCostUsd.toFixed(4)), calls: tool.calls }]}
                       fill={tool.errorRatePercent >= 10 ? "#fb7185" : tool.errorRatePercent > 0 ? "#fbbf24" : "#22d3ee"}
                       fillOpacity={0.82}
+                      isAnimationActive={false}
                     />
                   ))}
                 </ScatterChart>
@@ -474,8 +478,8 @@ curl -X POST "${PUBLIC_APP_URL}/api/v1/mcp" \\
                       <td className="px-4 py-2.5 font-mono text-emerald-300">
                         ${row ? row.estimatedCostUsd.toFixed(4) : "0.0000"}
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-cyan-300">
-                        ${row ? (row.attributedRevenueUsd ?? 0).toLocaleString() : "0"}
+                      <td className="px-4 py-2.5 font-mono text-cyan-300" suppressHydrationWarning>
+                        ${row ? (row.attributedRevenueUsd ?? 0).toLocaleString("en-US") : "0"}
                       </td>
                       <td className="px-4 py-2.5">
                         <button

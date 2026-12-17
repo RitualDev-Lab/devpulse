@@ -30,6 +30,7 @@ import {
   PRESET_THEMES,
 } from "@/lib/layout/css-scoper";
 import { QuickConnectPanel } from "../QuickConnectPanel";
+import { WorkspaceModulesPanel } from "../WorkspaceModulesPanel";
 import { DevpulseManifestGenerator } from "../DevpulseManifestGenerator";
 import { AlertSettingsModal } from "../AlertSettingsModal";
 import { SecurityModal } from "../SecurityModal";
@@ -58,8 +59,8 @@ export function SettingsFullView({ workspace }: { workspace: LoadedWorkspaceRead
     "alerts" | "security" | "sso" | "domains" | "storage" | "integrations" | null
   >(null);
   const [activeTab, setActiveTab] = useState<
-    "quick_connect" | "appearance" | "alerts_embeds" | "security_storage" | "billing_danger"
-  >("quick_connect");
+    "modules" | "quick_connect" | "appearance" | "alerts_embeds" | "security_storage" | "billing_danger"
+  >("modules");
   const [defaultTab, setDefaultTab] = useState("/dashboard");
   const [piiScrubEnabled, setPiiScrubEnabled] = useState(true);
   const [themeFeedback, setThemeFeedback] = useState<string | null>(null);
@@ -212,11 +213,12 @@ export function SettingsFullView({ workspace }: { workspace: LoadedWorkspaceRead
           </p>
         </div>
 
-        {/* 5 Horizontal Settings Sub-Tabs */}
+        {/* Horizontal Settings Sub-Tabs */}
         <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 w-fit">
           {(
             [
-              { id: "quick_connect", label: "Quick Connect" },
+              { id: "modules", label: "Modules (On / Off)" },
+              { id: "quick_connect", label: "Quick Connect & Manifest" },
               { id: "appearance", label: "Appearance & Themes" },
               { id: "alerts_embeds", label: "Alerts & Embeds" },
               { id: "security_storage", label: "Security & R2 Storage" },
@@ -238,17 +240,34 @@ export function SettingsFullView({ workspace }: { workspace: LoadedWorkspaceRead
           ))}
         </div>
 
+        {activeTab === "modules" && (
+          <WorkspaceModulesPanel project={project} isDemo={isDemo} />
+        )}
+
         {activeTab === "billing_danger" && <BillingQuotaMeters isDemo={isDemo} />}
 
         {activeTab === "quick_connect" && (
           <div className="space-y-5">
             <DevpulseManifestGenerator
+              projectId={project.id}
               defaultService={project.name}
               defaultOwner={
                 (typeof workspace.user?.email === "string" && workspace.user.email) ||
                 project.githubRepo?.split("/")[0] ||
                 ""
               }
+              defaultPreset={project.stackPreset}
+              defaultSources={{
+                ...(project.githubRepo ? { github: project.githubRepo } : {}),
+                ...(project.npmPackage ? { npm: project.npmPackage } : {}),
+                ...(project.pypiPackage ? { pypi: project.pypiPackage } : {}),
+                ...(project.rustCrate ? { crates: project.rustCrate } : {}),
+                ...(project.goModule ? { go: project.goModule } : {}),
+                ...(project.dockerImage ? { docker: project.dockerImage } : {}),
+                ...(project.vscodeExtension ? { vscode: project.vscodeExtension } : {}),
+                ...(project.mcpServerName ? { mcp: project.mcpServerName } : {}),
+              }}
+              initialFormat="json"
             />
             <QuickConnectPanel
               projectId={project.id}

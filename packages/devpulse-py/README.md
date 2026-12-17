@@ -1,5 +1,7 @@
 # devpulse-sdk
 
+> **Status: `KEPT`** — Preserved in DevPulse SDK consolidation for `py.typed` typing, the `devpulse-upload` source-map CLI, offline retries, and Python release health. For standard error/crash capture and distributed tracing/logs, we also recommend the official [`sentry-sdk`](https://pypi.org/project/sentry-sdk/) and [`opentelemetry-sdk`](https://pypi.org/project/opentelemetry-sdk/) via DevPulse standard ingest.
+
 > **Zero-dependency Python telemetry & crash-reporting SDK with breadcrumbs, offline retries, release health & source-map CLI (`py.typed`).**
 
 [![PyPI version](https://img.shields.io/pypi/v/devpulse-sdk.svg?style=flat-square&color=3775A9)](https://pypi.org/project/devpulse-sdk/)

@@ -56,50 +56,63 @@ export const COUNTRY_GEO_COORDS: Record<string, CountryGeoCoord> = {
   EG: { name: "Egypt", lat: 26.8, lon: 30.8 },
 };
 
-// Simplified [lon, lat] landmass polygons rendered natively in deck.gl (no external map tiles required).
+// Continental & major-island [lon, lat] polygons rendered in both deck.gl & dotted 3D globe masks.
 export const LANDMASS_POLYGONS: Array<Array<[number, number]>> = [
-  // North America
+  // North America + Central America
   [
-    [-165, 65], [-145, 70], [-115, 70], [-85, 65], [-60, 52], [-67, 44],
-    [-75, 36], [-81, 25], [-90, 29], [-97, 26], [-92, 16], [-82, 10],
-    [-85, 13], [-105, 20], [-117, 32], [-125, 48], [-140, 59], [-165, 65],
+    [-168, 66], [-156, 71], [-136, 70], [-115, 71], [-95, 68], [-82, 62],
+    [-64, 58], [-55, 52], [-61, 46], [-67, 45], [-70, 42], [-76, 36],
+    [-81, 30], [-80, 25], [-83, 28], [-90, 29], [-97, 26], [-96, 19],
+    [-90, 21], [-87, 16], [-83, 10], [-79, 8], [-85, 11], [-93, 15],
+    [-105, 19], [-110, 24], [-117, 32], [-123, 38], [-125, 48], [-134, 57],
+    [-150, 60], [-162, 56], [-166, 61], [-168, 66],
   ],
   // Greenland
-  [[-55, 60], [-42, 82], [-20, 81], [-22, 68], [-44, 60], [-55, 60]],
+  [[-55, 60], [-51, 69], [-40, 82], [-20, 81], [-19, 71], [-28, 66], [-43, 60], [-55, 60]],
   // South America
   [
-    [-78, 9], [-62, 10], [-50, 1], [-35, -6], [-40, -22], [-53, -33],
-    [-65, -45], [-68, -55], [-74, -46], [-72, -30], [-70, -18], [-81, -5], [-78, 9],
+    [-77, 9], [-71, 12], [-62, 10], [-51, 3], [-35, -6], [-38, -14],
+    [-40, -22], [-48, -28], [-53, -34], [-62, -41], [-66, -50], [-68, -55],
+    [-74, -52], [-74, -42], [-72, -31], [-71, -18], [-81, -5], [-79, 2], [-77, 9],
   ],
-  // Europe + Scandinavia
+  // Continental Europe & Scandinavia
   [
-    [-9, 37], [-9, 43], [-2, 43], [-5, 48], [2, 51], [8, 55], [6, 60],
-    [15, 69], [28, 71], [32, 60], [28, 46], [24, 38], [16, 38], [12, 44],
-    [5, 43], [-4, 36], [-9, 37],
+    [-9, 37], [-9, 43], [-2, 43], [-4, 48], [2, 51], [8, 55], [10, 58],
+    [5, 61], [12, 66], [20, 70], [30, 71], [34, 65], [30, 59], [28, 46],
+    [25, 38], [21, 37], [17, 40], [13, 44], [9, 44], [4, 43], [-5, 36], [-9, 37],
   ],
-  // UK
-  [[-6, 50], [-5, 58], [-1, 58], [1, 52], [-6, 50]],
+  // Great Britain & Ireland
+  [[-6, 50], [-5, 58], [-2, 58], [1, 52], [-6, 50]],
+  [[-10, 52], [-9, 55], [-6, 54], [-7, 52], [-10, 52]],
   // Africa
   [
-    [-17, 15], [-12, 28], [-5, 36], [10, 37], [32, 31], [43, 12], [51, 11],
-    [41, -2], [40, -15], [33, -26], [20, -35], [14, -22], [12, -6], [8, 4],
-    [-8, 5], [-17, 15],
+    [-17, 15], [-16, 23], [-7, 34], [3, 37], [11, 37], [24, 32], [32, 31],
+    [39, 21], [43, 12], [51, 11], [45, 2], [40, -10], [35, -24], [28, -33],
+    [19, -35], [14, -22], [12, -7], [9, 4], [2, 6], [-8, 5], [-15, 11], [-17, 15],
   ],
-  // Asia
+  // Madagascar
+  [[44, -25], [47, -14], [50, -15], [47, -25], [44, -25]],
+  // Eurasia / Arabia / India / East & SE Asia
   [
-    [28, 41], [38, 46], [55, 55], [70, 68], [105, 75], [145, 70], [172, 65],
-    [160, 54], [140, 52], [130, 42], [122, 32], [115, 22], [108, 12],
-    [103, 2], [98, 15], [88, 22], [78, 8], [72, 20], [60, 25], [48, 29],
-    [35, 31], [28, 41],
+    [29, 41], [36, 46], [48, 52], [62, 63], [75, 72], [105, 77], [140, 73],
+    [172, 66], [162, 55], [142, 54], [136, 45], [128, 36], [122, 32],
+    [117, 23], [109, 20], [109, 12], [103, 2], [100, 7], [97, 16], [90, 22],
+    [82, 16], [77, 8], [72, 20], [67, 24], [57, 26], [51, 24], [59, 21],
+    [54, 16], [44, 13], [36, 28], [34, 35], [29, 41],
   ],
-  // Japan + Maritime SE Asia
-  [[130, 31], [140, 36], [145, 44], [138, 42], [130, 33], [130, 31]],
-  [[100, -1], [115, 2], [118, -4], [106, -7], [100, -1]],
+  // Japan
+  [[130, 31], [136, 35], [141, 39], [145, 44], [141, 45], [137, 38], [130, 33], [130, 31]],
+  // Maritime SE Asia (Sumatra, Java, Borneo, Philippines)
+  [[96, 5], [104, 0], [106, -6], [114, -8], [104, -5], [96, 5]],
+  [[109, 1], [116, 6], [118, 0], [114, -3], [109, 1]],
+  [[120, 18], [123, 14], [126, 7], [122, 6], [120, 14], [120, 18]],
   // Australia
   [
-    [114, -22], [128, -14], [138, -12], [145, -15], [153, -27], [148, -38],
-    [136, -35], [124, -34], [115, -34], [114, -22],
+    [114, -22], [122, -16], [131, -12], [137, -13], [142, -11], [146, -18],
+    [153, -27], [150, -37], [140, -38], [131, -32], [121, -34], [115, -34], [114, -22],
   ],
+  // New Zealand
+  [[167, -46], [174, -41], [178, -37], [173, -35], [170, -42], [167, -46]],
 ];
 
 export const WORLD_OCEAN_RING: Array<[number, number]> = [
@@ -243,4 +256,139 @@ export function buildDeckGeoDatasets(
     centerLon: hub ? hub.position[0] : 20,
     centerLat: hub ? Math.max(-35, Math.min(45, hub.position[1] * 0.45)) : 18,
   };
+}
+
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+
+/**
+ * Converts geographic `[latDeg, lonDeg]` into 3D Y-up Cartesian coordinates on a sphere.
+ */
+export function latLonToVec3(
+  latDeg: number,
+  lonDeg: number,
+  radius: number
+): [number, number, number] {
+  const phi = (90 - latDeg) * DEG_TO_RAD;
+  const theta = (lonDeg + 180) * DEG_TO_RAD;
+  const x = -radius * Math.sin(phi) * Math.cos(theta);
+  const y = radius * Math.cos(phi);
+  const z = radius * Math.sin(phi) * Math.sin(theta);
+  return [x, y, z];
+}
+
+function pointInRing(lon: number, lat: number, ring: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect =
+      yi > lat !== yj > lat &&
+      lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function isLandCoordinate(lonDeg: number, latDeg: number): boolean {
+  for (const ring of LANDMASS_POLYGONS) {
+    if (pointInRing(lonDeg, latDeg, ring)) return true;
+  }
+  return false;
+}
+
+/**
+ * Deterministically samples Fibonacci-lattice points on the sphere filtered to
+ * continental polygons so 3D globes render a crisp Cloudflare-style dotted Earth.
+ */
+export function generateLandmassDotPositions(
+  radius: number,
+  sampleCount = 4600
+): Float32Array {
+  const coords: number[] = [];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+  for (let i = 0; i < sampleCount; i++) {
+    const yNorm = 1 - (2 * (i + 0.5)) / sampleCount;
+    const latDeg = Math.asin(Math.max(-1, Math.min(1, yNorm))) * RAD_TO_DEG;
+    if (latDeg < -58 || latDeg > 82) continue;
+
+    const lonRad = ((goldenAngle * i) % (2 * Math.PI)) - Math.PI;
+    const lonDeg = lonRad * RAD_TO_DEG;
+    if (!isLandCoordinate(lonDeg, latDeg)) continue;
+
+    const [x, y, z] = latLonToVec3(latDeg, lonDeg, radius);
+    coords.push(x, y, z);
+  }
+
+  return new Float32Array(coords);
+}
+
+/**
+ * Generates an equirectangular dotted landmass lattice on the X/Z plane for the 3D Hex Density view.
+ */
+export function generateFlatLandmassDotPositions(
+  halfWidth = 2.65,
+  halfDepth = 1.32,
+  lonStep = 4,
+  latStep = 4
+): Float32Array {
+  const coords: number[] = [];
+  for (let lat = -56; lat <= 78; lat += latStep) {
+    for (let lon = -176; lon <= 176; lon += lonStep) {
+      if (!isLandCoordinate(lon, lat)) continue;
+      const x = (lon / 180) * halfWidth;
+      const z = -(lat / 85) * halfDepth;
+      coords.push(x, 0.01, z);
+    }
+  }
+  return new Float32Array(coords);
+}
+
+/**
+ * Computes elevated spherical great-circle arc points between two `[lon, lat]` endpoints.
+ */
+export function buildGreatCircleArcPoints(
+  sourceLonLat: [number, number],
+  targetLonLat: [number, number],
+  radius: number,
+  altitudePeak = 0.42,
+  segments = 44
+): Array<[number, number, number]> {
+  const [sx, sy, sz] = latLonToVec3(sourceLonLat[1], sourceLonLat[0], 1);
+  const [tx, ty, tz] = latLonToVec3(targetLonLat[1], targetLonLat[0], 1);
+
+  const dot = Math.max(-0.9999, Math.min(0.9999, sx * tx + sy * ty + sz * tz));
+  const omega = Math.acos(dot);
+  const sinOmega = Math.sin(omega);
+
+  const pts: Array<[number, number, number]> = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    let ux: number;
+    let uy: number;
+    let uz: number;
+
+    if (sinOmega < 1e-4) {
+      ux = sx + (tx - sx) * t;
+      uy = sy + (ty - sy) * t;
+      uz = sz + (tz - sz) * t;
+      const len = Math.hypot(ux, uy, uz) || 1;
+      ux /= len;
+      uy /= len;
+      uz /= len;
+    } else {
+      const a = Math.sin((1 - t) * omega) / sinOmega;
+      const b = Math.sin(t * omega) / sinOmega;
+      ux = a * sx + b * tx;
+      uy = a * sy + b * ty;
+      uz = a * sz + b * tz;
+    }
+
+    const elevation = radius + Math.sin(t * Math.PI) * altitudePeak;
+    pts.push([ux * elevation, uy * elevation, uz * elevation]);
+  }
+  return pts;
 }

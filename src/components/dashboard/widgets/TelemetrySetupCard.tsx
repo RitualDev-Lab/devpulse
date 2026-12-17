@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Copy, Check, Code2, Terminal, Key, Eye, EyeOff } from "lucide-react";
+import { Copy, Check, Code2, Terminal, Key, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import {
   getPythonSnippet,
   getNodeSnippet,
@@ -15,50 +15,116 @@ import {
   getRubySnippet,
   getCliSnippet,
   getWebAppSnippet,
+  getStandardIngestSnippets,
+  type StandardIngestPlatformId,
 } from "@/lib/sdk-generator";
 import { displaySnippetKey } from "@/lib/security/mask-key";
 
 interface TelemetrySetupCardProps {
   apiKey: string;
+  projectId?: string;
 }
 
-type SdkTabId = "web" | "mobile" | "python" | "node" | "rust" | "go" | "dotnet" | "jvm" | "php" | "swift" | "cpp" | "ruby" | "cli";
+type SdkTabId =
+  | "web"
+  | "node"
+  | "python"
+  | "jvm"
+  | "android"
+  | "dotnet"
+  | "rust"
+  | "go"
+  | "php"
+  | "swift"
+  | "cpp"
+  | "ruby"
+  | "cli";
 
-export function TelemetrySetupCard({ apiKey }: TelemetrySetupCardProps) {
+type ProtocolLayerTab = "sentry" | "otel" | "flags" | "legacy";
+
+export function TelemetrySetupCard({ apiKey, projectId }: TelemetrySetupCardProps) {
   const [tab, setTab] = useState<SdkTabId>("web");
+  const [layer, setLayer] = useState<ProtocolLayerTab>("sentry");
+  const [showAllLanguages, setShowAllLanguages] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [revealed, setRevealed] = useState(false);
 
   const visibleKey = displaySnippetKey(apiKey, revealed);
 
-  const buildSnippets = (k: string): Record<SdkTabId, { file: string; code: string }> => ({
-    web: { file: "devpulse-browser.ts", code: getWebAppSnippet(k) },
-    mobile: {
-      file: "mobile-telemetry.ts",
-      code: `// React Native (@ritualdev-lab/devpulse-js) or Flutter (devpulse_flutter)
-import { DevPulseClient } from "@ritualdev-lab/devpulse-js";
+  const buildLegacySnippet = (k: string, t: SdkTabId): { file: string; code: string } => {
+    switch (t) {
+      case "web":
+        return { file: "devpulse-browser.ts", code: getWebAppSnippet(k) };
+      case "node":
+        return { file: "tracker.js", code: getNodeSnippet(k) };
+      case "python":
+        return { file: "tracker.py", code: getPythonSnippet(k) };
+      case "jvm":
+      case "android":
+        return { file: "DevPulseInit.java", code: getJvmSnippet(k) };
+      case "dotnet":
+        return { file: "Program.cs", code: getDotnetSnippet(k) };
+      case "rust":
+        return { file: "panic_hook.rs", code: getRustSnippet(k) };
+      case "go":
+        return { file: "telemetry.go", code: getGoSnippet(k) };
+      case "php":
+        return { file: "bootstrap.php", code: getPhpSnippet(k) };
+      case "swift":
+        return { file: "AppDelegate.swift", code: getSwiftSnippet(k) };
+      case "cpp":
+        return { file: "telemetry.cpp", code: getCppSnippet(k) };
+      case "ruby":
+        return { file: "devpulse.rb", code: getRubySnippet(k) };
+      case "cli":
+        return { file: "beacon.sh", code: getCliSnippet(k) };
+    }
+  };
 
-const pulse = new DevPulseClient({
-  apiKey: "${k}",
-  release: "1.0.0",
-}).initReactNative({ platform: "ios", anrThresholdMs: 5000 });`,
-    },
-    python: { file: "tracker.py", code: getPythonSnippet(k) },
-    node: { file: "tracker.js", code: getNodeSnippet(k) },
-    rust: { file: "panic_hook.rs", code: getRustSnippet(k) },
-    go: { file: "telemetry.go", code: getGoSnippet(k) },
-    dotnet: { file: "Program.cs", code: getDotnetSnippet(k) },
-    jvm: { file: "DevPulseInit.java", code: getJvmSnippet(k) },
-    php: { file: "bootstrap.php", code: getPhpSnippet(k) },
-    swift: { file: "AppDelegate.swift", code: getSwiftSnippet(k) },
-    cpp: { file: "telemetry.cpp", code: getCppSnippet(k) },
-    ruby: { file: "devpulse.rb", code: getRubySnippet(k) },
-    cli: { file: "beacon.sh", code: getCliSnippet(k) },
-  });
+  const resolveSnippet = (k: string): { file: string; code: string; e2eVerified: boolean; badge: string } => {
+    if (layer === "legacy") {
+      const legacy = buildLegacySnippet(k, tab);
+      return {
+        ...legacy,
+        e2eVerified: false,
+        badge: "Legacy SDK (being replaced by Sentry + OTel)",
+      };
+    }
 
-  const currentDisplay = buildSnippets(visibleKey)[tab];
-  const currentCopy = buildSnippets(apiKey)[tab];
+    const platformForStd: StandardIngestPlatformId =
+      tab === "cli" ? "node" : (tab as StandardIngestPlatformId);
+    const std = getStandardIngestSnippets(platformForStd, {
+      apiKey: k,
+      projectId,
+    });
+
+    if (layer === "sentry") {
+      return {
+        file: `${platformForStd}-sentry.setup`,
+        code: std.sentryErrorsSnippet,
+        e2eVerified: std.e2eVerified,
+        badge: std.verificationMethod,
+      };
+    }
+    if (layer === "otel") {
+      return {
+        file: `${platformForStd}-otel.setup`,
+        code: std.otelTracesLogsSnippet,
+        e2eVerified: std.e2eVerified,
+        badge: std.verificationMethod,
+      };
+    }
+    return {
+      file: `${platformForStd}-flags-feedback.setup`,
+      code: std.devpulseFlagsFeedbackSnippet,
+      e2eVerified: std.e2eVerified,
+      badge: std.verificationMethod,
+    };
+  };
+
+  const currentDisplay = resolveSnippet(visibleKey);
+  const currentCopy = resolveSnippet(apiKey);
 
   const copyKey = () => {
     navigator.clipboard.writeText(apiKey);
@@ -82,31 +148,74 @@ const pulse = new DevPulseClient({
             </div>
             <div>
               <h3 className="font-semibold text-white text-base leading-tight">
-                Package Crash SDK
+                Standard Ingest &amp; SDK Setup
               </h3>
-              <p className="text-xs text-zinc-400">Zero dependencies &bull; Auto R2 trace offload</p>
+              <p className="text-xs text-zinc-400">
+                Sentry SDK (errors) &bull; OTel SDK (traces/logs) &bull; DevPulse (flags/feedback)
+              </p>
             </div>
           </div>
-          <div className="flex flex-wrap bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-[10px] gap-0.5">
-            {(
-              [
-                { id: "web", label: "Web", active: "bg-emerald-700 text-white" },
-                { id: "mobile", label: "Mobile", active: "bg-indigo-600 text-white" },
-                { id: "python", label: "Python", active: "bg-blue-600 text-white" },
-                { id: "node", label: "Node", active: "bg-red-600 text-white" },
-                { id: "rust", label: "Rust", active: "bg-orange-600 text-white" },
-                { id: "go", label: "Go", active: "bg-cyan-600 text-white" },
-                { id: "dotnet", label: ".NET", active: "bg-purple-600 text-white" },
-                { id: "jvm", label: "JVM", active: "bg-amber-600 text-white" },
-                { id: "php", label: "PHP", active: "bg-indigo-700 text-white" },
-                { id: "swift", label: "Swift", active: "bg-orange-700 text-white" },
-                { id: "cpp", label: "C++", active: "bg-sky-700 text-white" },
-                { id: "ruby", label: "Ruby", active: "bg-rose-700 text-white" },
-                { id: "cli", label: "CLI", active: "bg-zinc-700 text-white" },
-              ] as const
-            ).map((t) => (
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-mono ${
+              currentDisplay.e2eVerified
+                ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                : "bg-zinc-950 border-zinc-700 text-zinc-400"
+            }`}
+          >
+            {currentDisplay.e2eVerified && <ShieldCheck className="w-3 h-3" />}
+            <span>{currentDisplay.badge}</span>
+          </span>
+        </div>
+
+        {/* Standard Protocol Layer Tabs */}
+        <div className="flex flex-wrap gap-1 mb-2.5 text-[11px]">
+          {(
+            [
+              { id: "sentry", label: "1. Errors (Sentry SDK)" },
+              { id: "otel", label: "2. Traces & Logs (OTel)" },
+              { id: "flags", label: "3. Flags & Feedback (DevPulse)" },
+              { id: "legacy", label: "Legacy All-in-One" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setLayer(item.id)}
+              className={`px-2.5 py-1 rounded-lg border font-medium transition ${
+                layer === item.id
+                  ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
+                  : "bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Platform Tabs (Primary shown by default; extra runtimes expandable) */}
+        <div className="flex flex-wrap items-center bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-[10px] gap-0.5 mb-3">
+          {(
+            [
+              { id: "web", label: "Web/Next", active: "bg-emerald-700 text-white", primary: true },
+              { id: "node", label: "Node", active: "bg-red-600 text-white", primary: true },
+              { id: "python", label: "Python", active: "bg-blue-600 text-white", primary: true },
+              { id: "android", label: "Android", active: "bg-emerald-600 text-white", primary: true },
+              { id: "cli", label: "CLI", active: "bg-zinc-700 text-white", primary: true },
+              { id: "jvm", label: "JVM", active: "bg-amber-600 text-white", primary: false },
+              { id: "dotnet", label: ".NET", active: "bg-purple-600 text-white", primary: false },
+              { id: "go", label: "Go*", active: "bg-cyan-700 text-white", primary: false },
+              { id: "rust", label: "Rust*", active: "bg-orange-700 text-white", primary: false },
+              { id: "php", label: "PHP*", active: "bg-indigo-700 text-white", primary: false },
+              { id: "swift", label: "Swift*", active: "bg-orange-700 text-white", primary: false },
+              { id: "cpp", label: "C++*", active: "bg-sky-700 text-white", primary: false },
+              { id: "ruby", label: "Ruby*", active: "bg-rose-700 text-white", primary: false },
+            ] as const
+          )
+            .filter((t) => showAllLanguages || t.primary || tab === t.id)
+            .map((t) => (
               <button
                 key={t.id}
+                type="button"
                 onClick={() => setTab(t.id)}
                 className={`px-2 py-1 rounded-lg transition font-medium ${
                   tab === t.id ? `${t.active} shadow-sm` : "text-zinc-400 hover:text-zinc-200"
@@ -115,10 +224,16 @@ const pulse = new DevPulseClient({
                 {t.label}
               </button>
             ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowAllLanguages((v) => !v)}
+            className="ml-auto px-2 py-1 rounded-lg text-cyan-300 hover:bg-zinc-900 font-medium transition"
+          >
+            {showAllLanguages ? "Fewer runtimes" : "+8 languages"}
+          </button>
         </div>
 
-        {/* API Key Box (masked by default for screen safety) */}
+        {/* API Key Box */}
         <div className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/80 mb-3 text-xs gap-2">
           <div className="flex items-center gap-2 text-zinc-400 truncate">
             <Key className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -164,7 +279,7 @@ const pulse = new DevPulseClient({
           <pre
             tabIndex={0}
             aria-label="Telemetry SDK snippet"
-            className="text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-36 leading-relaxed select-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+            className="text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-40 leading-relaxed select-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
           >
             {currentDisplay.code}
           </pre>
@@ -172,7 +287,7 @@ const pulse = new DevPulseClient({
       </div>
 
       <div className="mt-3 pt-2 text-[11px] text-zinc-400 border-t border-zinc-800/40">
-        Captures unhandled exceptions, OS, and offloads 100 KB+ logs to Cloudflare R2 automatically.
+        Errors ingest via Sentry Envelope, traces via OTLP/HTTP, logs via Loki push; DevPulse SDK handles Flags &amp; Feedback only.
       </div>
     </div>
   );

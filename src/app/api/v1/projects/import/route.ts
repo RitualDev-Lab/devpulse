@@ -16,6 +16,7 @@ import { encryptSecret } from "@/lib/security/crypto";
 import { apiError } from "@/lib/security/api-error";
 import { sanitizeProjectRow } from "@/lib/security/sanitize-project";
 import { ensureProjectsColumns } from "@/db/ensure-projects-columns";
+import { refreshProjectSnapshots } from "@/lib/dashboard/snapshots";
 
 export async function POST(request: Request) {
   try {
@@ -232,10 +233,20 @@ export async function POST(request: Request) {
 
     const created = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
 
+    // Populate Git & Registry snapshots right away so zero-code repositories display live data
+    if (created[0]) {
+      await refreshProjectSnapshots(created[0], {
+        userIdForOAuth: user.id,
+      }).catch(() => null);
+    }
+
     return NextResponse.json({
       success: true,
       project: created[0] ? sanitizeProjectRow(created[0]) : null,
       summary: scanned.summary,
+      detectedStacks: scanned.detectedStacks,
+      suggestedPreset: scanned.suggestedPreset,
+      suggestedModules: scanned.suggestedModules,
     });
   } catch (error: any) {
     console.error("Error importing repository:", error);

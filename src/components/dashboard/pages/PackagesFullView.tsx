@@ -165,7 +165,7 @@ export function PackagesFullView({ workspace }: { workspace: LoadedWorkspaceRead
                       formatter={(val: unknown) => formatMetricNumber(val as number | undefined)}
                       contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }}
                     />
-                    <Area type="monotone" dataKey="downloads" name="npm" stroke="#ef4444" fill="#ef444425" strokeWidth={2} />
+                    <Area type="monotone" dataKey="downloads" name="npm" stroke="#ef4444" fill="#ef444425" strokeWidth={2} isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -244,30 +244,30 @@ export function PackagesFullView({ workspace }: { workspace: LoadedWorkspaceRead
                       formatter={(val: unknown) => formatMetricNumber(val as number | undefined)}
                       contentStyle={{ backgroundColor: "#09090b", borderColor: "#27272a", borderRadius: "8px", fontSize: "12px" }}
                     />
-                    {!hiddenSeries.pypi && <Area type="monotone" dataKey="pypi" name="PyPI" stroke="#3b82f6" fill="#3b82f620" />}
-                    {!hiddenSeries.crates && <Area type="monotone" dataKey="crates" name="Crates.io" stroke="#f97316" fill="#f9731620" />}
-                    {!hiddenSeries.docker && <Area type="monotone" dataKey="docker" name="Docker" stroke="#06b6d4" fill="#06b6d420" />}
-                    {!hiddenSeries.go && <Area type="monotone" dataKey="go" name="Go" stroke="#14b8a6" fill="#14b8a620" />}
+                    {!hiddenSeries.pypi && <Area type="monotone" dataKey="pypi" name="PyPI" stroke="#3b82f6" fill="#3b82f620" isAnimationActive={false} />}
+                    {!hiddenSeries.crates && <Area type="monotone" dataKey="crates" name="Crates.io" stroke="#f97316" fill="#f9731620" isAnimationActive={false} />}
+                    {!hiddenSeries.docker && <Area type="monotone" dataKey="docker" name="Docker" stroke="#06b6d4" fill="#06b6d420" isAnimationActive={false} />}
+                    {!hiddenSeries.go && <Area type="monotone" dataKey="go" name="Go" stroke="#14b8a6" fill="#14b8a620" isAnimationActive={false} />}
                     {(initialData.packageHistory || []).some((d) => (d.cran || 0) > 0) && (
-                      <Area type="monotone" dataKey="cran" name="CRAN (R)" stroke="#60a5fa" fill="#60a5fa20" />
+                      <Area type="monotone" dataKey="cran" name="CRAN (R)" stroke="#60a5fa" fill="#60a5fa20" isAnimationActive={false} />
                     )}
                     {(initialData.packageHistory || []).some((d) => (d.nuget || 0) > 0) && (
-                      <Area type="monotone" dataKey="nuget" name="NuGet" stroke="#a855f7" fill="#a855f720" />
+                      <Area type="monotone" dataKey="nuget" name="NuGet" stroke="#a855f7" fill="#a855f720" isAnimationActive={false} />
                     )}
                     {(initialData.packageHistory || []).some((d) => (d.packagist || 0) > 0) && (
-                      <Area type="monotone" dataKey="packagist" name="Packagist" stroke="#f59e0b" fill="#f59e0b20" />
+                      <Area type="monotone" dataKey="packagist" name="Packagist" stroke="#f59e0b" fill="#f59e0b20" isAnimationActive={false} />
                     )}
                     {(initialData.packageHistory || []).some((d) => (d.rubygems || 0) > 0) && (
-                      <Area type="monotone" dataKey="rubygems" name="RubyGems" stroke="#ef4444" fill="#ef444420" />
+                      <Area type="monotone" dataKey="rubygems" name="RubyGems" stroke="#ef4444" fill="#ef444420" isAnimationActive={false} />
                     )}
                     {(initialData.packageHistory || []).some((d) => (d.pubdev || 0) > 0) && (
-                      <Area type="monotone" dataKey="pubdev" name="pub.dev" stroke="#38bdf8" fill="#38bdf820" />
+                      <Area type="monotone" dataKey="pubdev" name="pub.dev" stroke="#38bdf8" fill="#38bdf820" isAnimationActive={false} />
                     )}
                     {(initialData.packageHistory || []).some((d) => (d.hex || 0) > 0) && (
-                      <Area type="monotone" dataKey="hex" name="Hex.pm" stroke="#c084fc" fill="#c084fc20" />
+                      <Area type="monotone" dataKey="hex" name="Hex.pm" stroke="#c084fc" fill="#c084fc20" isAnimationActive={false} />
                     )}
                     {(initialData.packageHistory || []).some((d) => (d.homebrew || 0) > 0) && (
-                      <Area type="monotone" dataKey="homebrew" name="Homebrew" stroke="#fbbf24" fill="#fbbf2420" />
+                      <Area type="monotone" dataKey="homebrew" name="Homebrew" stroke="#fbbf24" fill="#fbbf2420" isAnimationActive={false} />
                     )}
                   </AreaChart>
                 </ResponsiveContainer>

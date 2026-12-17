@@ -33,9 +33,12 @@ export default function PlotlyChartCanvas({
     const observer =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            if (!cancelled && el) {
+            if (!cancelled && el && el.offsetWidth > 0 && el.offsetHeight > 0) {
               try {
-                Plotly.Plots.resize(el);
+                const res = Plotly.Plots.resize(el);
+                if (res && typeof (res as Promise<unknown>).catch === "function") {
+                  (res as Promise<unknown>).catch(() => {});
+                }
               } catch {
                 // ignore transient resize error during unmount
               }

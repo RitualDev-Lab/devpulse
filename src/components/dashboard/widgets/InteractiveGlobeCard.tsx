@@ -340,7 +340,7 @@ function SvgGlobeFallback({
         </g>
       </svg>
 
-      <div className="w-full mt-2 flex items-center justify-between text-[11px] text-zinc-400 px-1">
+      <div className="w-full mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 px-1">
         <span>Drag to rotate globe (2D SVG)</span>
         {activeHover ? (
           <span className="font-mono text-zinc-200">
@@ -475,13 +475,19 @@ export function InteractiveGlobeCard({
           </button>
           <span className="inline-flex items-center gap-1 text-[11px] font-mono px-2.5 py-1 rounded-full bg-zinc-950 border border-zinc-800 text-zinc-300">
             <Layers className="w-3 h-3 text-cyan-400" />
-            <span>{useGpuDeck ? "deck.gl WebGL2" : "2D Vector"}</span>
+            <span>
+              {useGpuDeck
+                ? layerMode === "heatmap"
+                  ? "deck.gl WebGL2"
+                  : "Atmospheric 3D"
+                : "2D Vector"}
+            </span>
           </span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-        <div className="lg:col-span-6">
+      <div className={useGpuDeck ? "relative" : "grid grid-cols-1 lg:grid-cols-12 gap-4 items-center"}>
+        <div className={useGpuDeck ? "w-full" : "lg:col-span-6"}>
           {useGpuDeck ? (
             <LazyDeckGlGlobeCanvas
               points={points}
@@ -513,9 +519,15 @@ export function InteractiveGlobeCard({
           )}
         </div>
 
-        <div className="lg:col-span-6 space-y-2 max-h-72 overflow-y-auto pr-1">
+        <div
+          className={
+            useGpuDeck
+              ? "mt-3 lg:mt-0 lg:absolute lg:z-30 lg:right-3 lg:top-3 lg:bottom-3 lg:w-[244px] rounded-2xl bg-zinc-950/75 backdrop-blur-md border border-zinc-800/80 p-2 shadow-2xl space-y-1.5 overflow-y-auto max-h-72 lg:max-h-none"
+              : "lg:col-span-6 space-y-2 max-h-72 overflow-y-auto pr-1"
+          }
+        >
           {sortedRegions.length === 0 ? (
-            <div className="text-xs text-zinc-400 p-4 rounded-xl bg-zinc-950 border border-zinc-800">
+            <div className="text-xs text-zinc-400 p-4 rounded-xl bg-zinc-950/80 border border-zinc-800">
               {emptyMessage}
             </div>
           ) : (
@@ -534,10 +546,10 @@ export function InteractiveGlobeCard({
                   onClick={() => onSelectCountry?.(active ? null : item.code)}
                   className={`w-full text-left p-2.5 rounded-xl border space-y-1.5 text-xs transition ${
                     active
-                      ? "bg-cyan-950/30 border-cyan-500/60 ring-1 ring-cyan-500/40"
+                      ? "bg-cyan-950/55 border-cyan-500/60 ring-1 ring-cyan-500/40"
                       : hovered
-                        ? "bg-zinc-900 border-zinc-700"
-                        : "bg-zinc-950/80 border-zinc-800 hover:border-zinc-700"
+                        ? "bg-zinc-900/90 border-zinc-700"
+                        : "bg-zinc-950/65 border-zinc-800/90 hover:border-zinc-700"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">

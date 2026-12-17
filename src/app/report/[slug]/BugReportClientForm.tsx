@@ -18,6 +18,7 @@ interface BugReportClientFormProps {
   projectName: string;
   turnstileSiteKey: string;
   portalTheme?: string;
+  isDemo?: boolean;
 }
 
 export function BugReportClientForm({
@@ -25,6 +26,7 @@ export function BugReportClientForm({
   projectName,
   turnstileSiteKey,
   portalTheme,
+  isDemo = false,
 }: BugReportClientFormProps) {
   const [errorName, setErrorName] = useState("");
   const [message, setMessage] = useState("");
@@ -235,6 +237,20 @@ export function BugReportClientForm({
     );
   }
 
+  const loadSampleBugReport = () => {
+    setErrorName("UpstreamTimeoutError");
+    setMessage("Stripe webhook signature check exceeded 2800ms on edge POP FRA when promo code OSS2026 was applied.");
+    setStackTrace(
+      [
+        "UpstreamTimeoutError: Stripe webhook signature check exceeded 2800ms at edge POP",
+        "    at processPaymentQuote (src/app/api/billing/quote/route.ts:48:15)",
+        "    at checkoutHandler (src/components/checkout/CheckoutForm.tsx:112:9)",
+      ].join("\n")
+    );
+    setRuntime("node");
+    setReporterEmail("dev@ritualdev.in");
+  };
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -256,6 +272,42 @@ export function BugReportClientForm({
       }}
       className="space-y-4"
     >
+      {isDemo && (
+        <div className="p-3.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              Recent Publicly Triaged Reports (Demo)
+            </span>
+            <button
+              type="button"
+              onClick={loadSampleBugReport}
+              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-[11px] font-semibold text-cyan-200 transition"
+            >
+              Load Sample Bug Report
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+            <div className="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono font-semibold text-rose-300">UpstreamTimeoutError</span>
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono">AI Grouped</span>
+              </div>
+              <p className="text-zinc-400 mt-1 line-clamp-2">
+                Stripe tax lookup stall on cold FRA isolate &bull; Fix PR #181 linked
+              </p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono font-semibold text-amber-300">PyPiRateLimitWarning</span>
+                <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-mono">Resolved</span>
+              </div>
+              <p className="text-zinc-400 mt-1 line-clamp-2">
+                Bounded Retry-After mirror backoff added in v1.4.2
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
       {errorMessage && (
         <div className="p-3 rounded-xl bg-red-950/60 border border-red-800 text-red-300 text-xs flex items-center gap-2">
           <AlertOctagon className="w-4 h-4 shrink-0" />

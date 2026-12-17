@@ -36,6 +36,7 @@ export const PROJECTS_MIGRATION_COLUMNS: ReadonlyArray<readonly [name: string, d
   ["public_write_key", "TEXT"],
   ["ingest_sample_rate_bp", "INTEGER DEFAULT 10000 NOT NULL"],
   ["quota_alert_percent", "INTEGER DEFAULT 80 NOT NULL"],
+  ["enabled_modules_json", "TEXT"],
 ];
 
 let ensured = false;

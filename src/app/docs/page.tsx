@@ -2,6 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { ArrowLeft, BookOpen, CheckCircle2, ShieldCheck, Terminal } from "lucide-react";
+import {
+  VERIFIED_SUPPORT_PLATFORMS,
+  PREVIEW_ONLY_PLATFORMS,
+  getStandardIngestSnippets,
+} from "@/lib/sdk-generator";
 
 export const metadata: Metadata = {
   title: "SDKs, CLI & MCP Quickstarts | DevPulse Docs",
@@ -230,6 +235,92 @@ export default function DevPulseDocsPage() {
         </header>
 
         <main id="main-content" className="space-y-6">
+          {/* Standard Protocol Ingest Architecture & Verified Platform Support Matrix */}
+          <section
+            id="standard-ingest"
+            className="rounded-2xl bg-zinc-900/90 border border-cyan-500/30 p-6 space-y-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+                  Standard Protocol Architecture
+                </span>
+                <h2 className="text-xl font-bold text-white">
+                  Sentry SDK (Crashes) + OpenTelemetry (Traces &amp; Logs) + DevPulse (Flags &amp; Feedback)
+                </h2>
+                <p className="text-xs text-zinc-300 max-w-3xl leading-relaxed">
+                  Use battle-tested standard SDKs where they already excel: Sentry SDKs post crash envelopes to{" "}
+                  <code className="text-cyan-300">/api/v1/sentry/[projectId]/envelope</code>, OpenTelemetry SDKs
+                  ship traces &amp; logs to <code className="text-cyan-300">/api/v1/ingest/otlp/traces</code> and{" "}
+                  <code className="text-cyan-300">/api/v1/loki/api/v1/push</code>, and the minimal DevPulse SDK
+                  handles Feature Flags (<code className="text-emerald-300">/api/v1/flags/evaluate</code>) and Feedback
+                  (<code className="text-emerald-300">/api/v1/feedback</code>).
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950/70">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-zinc-950 text-zinc-400 border-b border-zinc-800">
+                  <tr>
+                    <th className="px-4 py-2.5">Platform</th>
+                    <th className="px-4 py-2.5">Errors (Sentry SDK)</th>
+                    <th className="px-4 py-2.5">Traces &amp; Logs (OTel)</th>
+                    <th className="px-4 py-2.5">Flags &amp; Feedback</th>
+                    <th className="px-4 py-2.5">E2E Check Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/70">
+                  {VERIFIED_SUPPORT_PLATFORMS.map((plat) => (
+                    <tr key={plat.id}>
+                      <td className="px-4 py-2.5 font-semibold text-white">{plat.label}</td>
+                      <td className="px-4 py-2.5 font-mono text-zinc-300">{plat.sentryPackage}</td>
+                      <td className="px-4 py-2.5 font-mono text-zinc-300">{plat.otelPackage}</td>
+                      <td className="px-4 py-2.5 font-mono text-emerald-300">{plat.flagsFeedbackSdk}</td>
+                      <td className="px-4 py-2.5 font-mono text-emerald-300">
+                        Verified ({plat.verificationMethod})
+                      </td>
+                    </tr>
+                  ))}
+                  {PREVIEW_ONLY_PLATFORMS.map((plat) => (
+                    <tr key={plat.id} className="text-zinc-500">
+                      <td className="px-4 py-2">{plat.label}</td>
+                      <td className="px-4 py-2 font-mono">{plat.sentryPackage}</td>
+                      <td className="px-4 py-2 font-mono">{plat.otelPackage}</td>
+                      <td className="px-4 py-2 font-mono">{plat.flagsFeedbackSdk}</td>
+                      <td className="px-4 py-2 font-mono text-zinc-400">{plat.verificationMethod}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {VERIFIED_SUPPORT_PLATFORMS.slice(0, 6).map((plat) => {
+                const sn = getStandardIngestSnippets(plat.id, {
+                  apiKey: "dp_live_your_key",
+                  projectId: "my-app",
+                });
+                return (
+                  <div
+                    key={plat.id}
+                    className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">{plat.label}</span>
+                      <span className="text-[10px] font-mono text-emerald-300">
+                        Sentry + OTel + Flags
+                      </span>
+                    </div>
+                    <pre className="text-[11px] font-mono text-cyan-200/90 overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                      {`${sn.sentryErrorsSnippet}\n\n${sn.otelTracesLogsSnippet}`}
+                    </pre>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
           {QUICKSTARTS.map((q) => (
             <section
               key={q.id}

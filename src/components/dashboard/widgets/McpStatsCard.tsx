@@ -14,14 +14,33 @@ interface McpUsageReport {
   tools: Array<{ toolName: string; calls: number; denied: number; errors: number; avgDurationMs: number }>;
 }
 
+const DEMO_MCP_USAGE: McpUsageReport = {
+  totalCalls: 1482,
+  truncated: false,
+  policy: {
+    mode: "all_allowed",
+    allowedTools: ["list_projects", "inspect_crashes", "query_logs", "get_analytics", "trigger_sync"],
+  },
+  tools: [
+    { toolName: "list_projects", calls: 420, denied: 0, errors: 1, avgDurationMs: 92 },
+    { toolName: "inspect_crashes", calls: 390, denied: 2, errors: 6, avgDurationMs: 188 },
+    { toolName: "query_logs", calls: 345, denied: 4, errors: 5, avgDurationMs: 164 },
+    { toolName: "get_analytics", calls: 215, denied: 0, errors: 2, avgDurationMs: 121 },
+  ],
+};
+
 export function McpStatsCard({ stats, serverName, projectId }: McpStatsCardProps & { projectId: string }) {
-  const [usage, setUsage] = useState<McpUsageReport | null>(null);
+  const isDemoProject = projectId === "prj_ritual_core";
+  const [usage, setUsage] = useState<McpUsageReport | null>(isDemoProject ? DEMO_MCP_USAGE : null);
   useEffect(() => {
+    if (isDemoProject) return;
     void fetch(`/api/v1/mcp?projectId=${encodeURIComponent(projectId)}`)
       .then(async (response) => response.ok ? response.json() as Promise<McpUsageReport> : null)
-      .then((report) => { if (report) setUsage(report); })
+      .then((report) => {
+        if (report) setUsage(report);
+      })
       .catch(() => {});
-  }, [projectId]);
+  }, [projectId, isDemoProject]);
 
   if (!stats) {
     return (

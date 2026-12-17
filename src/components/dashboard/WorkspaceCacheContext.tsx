@@ -156,7 +156,7 @@ export function WorkspaceCacheProvider({
   );
 
   const refreshProjectSnapshotsBg = useCallback((projectId: string) => {
-    if (!projectId) return;
+    if (!projectId || projectId === "prj_ritual_core") return;
     const now = Date.now();
     const last = lastRefreshRef.current[projectId] || 0;
     if (now - last < CLIENT_REFRESH_COOLDOWN_MS) return;
