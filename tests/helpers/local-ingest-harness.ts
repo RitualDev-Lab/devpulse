@@ -88,7 +88,7 @@ export async function startLocalIngestHarness(): Promise<LocalIngestHarness> {
 
   const projectId = "prj_phase3_e2e";
   const projectSlug = "phase3-e2e";
-  const apiKey = "dp_live_phase3_e2e_key_9988";
+  const apiKey = `dp_live_${crypto.randomBytes(12).toString("hex")}`;
   const keyHash = crypto.createHash("sha256").update(apiKey).digest("hex");
 
   await dbClient.execute({

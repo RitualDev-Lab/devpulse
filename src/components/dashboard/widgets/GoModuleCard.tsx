@@ -72,7 +72,7 @@ export function GoModuleCard({ stats, modulePath, security }: GoModuleCardProps)
           <div className="p-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/60 flex flex-col items-center justify-center">
             <span className="text-[10px] text-zinc-400 block mb-0.5">Last Push</span>
             <div className="flex items-center gap-1 text-zinc-300 font-medium text-[11px]" suppressHydrationWarning>
-              <Clock className="w-3 h-3 text-zinc-500" />
+              <Clock className="w-3 h-3 text-zinc-400" />
               <span>{stats.publishedAt ? formatDate(stats.publishedAt) : "Indexed"}</span>
             </div>
           </div>
@@ -102,7 +102,7 @@ export function GoModuleCard({ stats, modulePath, security }: GoModuleCardProps)
         )}
       </div>
 
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>proxy.golang.org</span>
         <span className="text-cyan-400 font-medium">Checksum Verified</span>
       </div>

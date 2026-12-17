@@ -153,7 +153,7 @@ export function McpStatsCard({ stats, serverName, projectId }: McpStatsCardProps
 
         {stats.supportedClients.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-            <span className="text-zinc-500">Clients:</span>
+            <span className="text-zinc-400">Clients:</span>
             {stats.supportedClients.map((client) => (
               <span
                 key={client}
@@ -168,7 +168,7 @@ export function McpStatsCard({ stats, serverName, projectId }: McpStatsCardProps
 
       {usage && <div className="mt-3 p-3 rounded-xl bg-zinc-950/70 border border-zinc-800/70 space-y-2">
         <div className="flex items-center justify-between gap-2"><span className="text-[10px] uppercase tracking-wide text-zinc-400">MCP tool calls · 30 days</span><span className="text-xs font-bold text-teal-300">{usage.totalCalls.toLocaleString()}{usage.truncated ? "+" : ""}</span></div>
-        <div className="text-[10px] text-zinc-500">Policy: {usage.policy.mode === "all_allowed" ? "All allowed" : `${usage.policy.allowedTools.length} allowlisted`}</div>
+        <div className="text-[10px] text-zinc-400">Policy: {usage.policy.mode === "all_allowed" ? "All allowed" : `${usage.policy.allowedTools.length} allowlisted`}</div>
         {(() => {
           const maxToolCalls = Math.max(1, ...usage.tools.map((t) => t.calls));
           return usage.tools.slice(0, 4).map((tool) => {
@@ -189,7 +189,7 @@ export function McpStatsCard({ stats, serverName, projectId }: McpStatsCardProps
           });
         })()}
       </div>}
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>MCP Registry Check</span>
         <span className={anyIndexed ? "text-teal-400 font-medium" : "text-amber-400 font-medium"}>
           {stats.status === "verified"

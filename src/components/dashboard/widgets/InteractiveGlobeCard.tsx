@@ -520,10 +520,13 @@ export function InteractiveGlobeCard({
         </div>
 
         <div
+          tabIndex={0}
+          role="region"
+          aria-label="Geographic telemetry regions"
           className={
             useGpuDeck
-              ? "mt-3 lg:mt-0 lg:absolute lg:z-30 lg:right-3 lg:top-3 lg:bottom-3 lg:w-[244px] rounded-2xl bg-zinc-950/75 backdrop-blur-md border border-zinc-800/80 p-2 shadow-2xl space-y-1.5 overflow-y-auto max-h-72 lg:max-h-none"
-              : "lg:col-span-6 space-y-2 max-h-72 overflow-y-auto pr-1"
+              ? "mt-3 lg:mt-0 lg:absolute lg:z-30 lg:right-3 lg:top-3 lg:bottom-3 lg:w-[244px] rounded-2xl bg-zinc-950/75 backdrop-blur-md border border-zinc-800/80 p-2 shadow-2xl space-y-1.5 overflow-y-auto max-h-72 lg:max-h-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+              : "lg:col-span-6 space-y-2 max-h-72 overflow-y-auto pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
           }
         >
           {sortedRegions.length === 0 ? (

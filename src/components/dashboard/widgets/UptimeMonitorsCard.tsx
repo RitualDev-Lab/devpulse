@@ -290,7 +290,12 @@ export function UptimeMonitorsCard({
             )}
           </div>
         ) : (
-          <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Uptime monitors"
+            className="space-y-2 max-h-40 overflow-y-auto pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+          >
             {summary.monitors.map((m) => (
               <div
                 key={m.id}

@@ -400,7 +400,7 @@ export function WorkspaceShell({
           <Link
             href={buildNavHref("/dashboard/settings")}
             onClick={onClick}
-            className="w-full px-2.5 py-1 rounded-lg text-[10px] text-zinc-500 hover:text-cyan-300 transition flex items-center justify-between"
+            className="w-full px-2.5 py-1 rounded-lg text-[10px] text-zinc-400 hover:text-cyan-300 transition flex items-center justify-between"
           >
             <span>Modules (On / Off)</span>
             <span>Configure →</span>

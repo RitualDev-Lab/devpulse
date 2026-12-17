@@ -120,7 +120,7 @@ export function PyPiDownloadsCard({ stats, packageName, security }: PyPiDownload
 
           {stats.pythonVersions && stats.pythonVersions.length > 0 && (
             <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-[10px] text-zinc-500">Python:</span>
+              <span className="text-[10px] text-zinc-400">Python:</span>
               {stats.pythonVersions.slice(0, 3).map((v) => (
                 <span
                   key={v.version}
@@ -176,7 +176,7 @@ export function PyPiDownloadsCard({ stats, packageName, security }: PyPiDownload
         </div>
       </div>
 
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>pypistats.org Non-Mirror API</span>
         <span className="text-emerald-400 font-medium flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse"></span>

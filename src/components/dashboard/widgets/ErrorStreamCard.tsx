@@ -998,6 +998,7 @@ export function ErrorStreamCard({
                 <span>AI Group &amp; RCA</span>
               </button>
               <select
+                aria-label="Sort crash stream"
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as any)}
                 className="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200"

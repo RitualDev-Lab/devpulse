@@ -84,11 +84,11 @@ export function VsCodeStatsCard({ stats, extensionId }: VsCodeStatsCardProps) {
               VS Code: {formatNumber(stats.vsMarketplaceInstalls)} &bull; Open VSX: {formatNumber(stats.openVsxInstalls)}
             </span>
           </div>
-          <span className="text-[10px] font-mono text-zinc-500">{stats.reviewCount} reviews</span>
+          <span className="text-[10px] font-mono text-zinc-400">{stats.reviewCount} reviews</span>
         </div>
       </div>
 
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-500 border-t border-zinc-800/40">
+      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-zinc-400 border-t border-zinc-800/40">
         <span>Visual Studio Marketplace</span>
         <span className="text-emerald-400 font-medium">Verified Publisher</span>
       </div>

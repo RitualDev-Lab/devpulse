@@ -113,7 +113,7 @@ export function DockerContainerCard({ stats, imageName }: DockerContainerCardPro
                   <Tag className="w-3 h-3 text-cyan-400" />
                   <span>{t.name}</span>
                   {t.sizeBytes > 0 && (
-                    <span className="text-zinc-500 text-[10px]">
+                    <span className="text-zinc-400 text-[10px]">
                       ({Math.round(t.sizeBytes / 1024 / 1024)} MB)
                     </span>
                   )}
@@ -125,7 +125,7 @@ export function DockerContainerCard({ stats, imageName }: DockerContainerCardPro
       </div>
 
       {/* Footer */}
-      <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
+      <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-400">
         <span>hub.docker.com API</span>
         <span className="flex items-center gap-1 text-emerald-400">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />

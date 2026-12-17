@@ -124,7 +124,7 @@ export function RustCratesCard({ stats, crateName, security }: RustCratesCardPro
                 <TrendingUp className="w-3 h-3 text-orange-400" />
                 <span>30-Day Inflow Trends</span>
               </span>
-              <span className="text-[10px] text-zinc-500 font-mono">
+              <span className="text-[10px] text-zinc-400 font-mono">
                 Peak: {formatNumber(maxDaily)}/day
               </span>
             </div>
@@ -177,7 +177,7 @@ export function RustCratesCard({ stats, crateName, security }: RustCratesCardPro
       </div>
 
       {/* Footer */}
-      <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
+      <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-400">
         <span>crates.io Public API</span>
         <span className="flex items-center gap-1 text-emerald-400">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
