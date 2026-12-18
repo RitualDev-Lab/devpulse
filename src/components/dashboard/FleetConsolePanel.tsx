@@ -1141,7 +1141,7 @@ export function FleetConsolePanel({
                 href={selfHostLaunchers.cloudflareDeployUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold"
               >
                 <span>Deploy Button</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -1151,7 +1151,7 @@ export function FleetConsolePanel({
               One-click isolated Cloudflare Workers + Turso edge deployment using your company account.
             </p>
             <div className="relative">
-              <pre className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
+              <pre tabIndex={0} className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
                 {selfHostLaunchers.cloudflareCliCmd}
               </pre>
               <button
@@ -1173,7 +1173,7 @@ export function FleetConsolePanel({
             <p className="text-xs text-zinc-400">
               Stands up DevPulse + local libsql-server SQLite/Turso in minutes inside a company VPC VM.
             </p>
-            <pre className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
+            <pre tabIndex={0} className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
               {selfHostLaunchers.dockerOneLinerSh}
             </pre>
             <button
@@ -1198,7 +1198,7 @@ export function FleetConsolePanel({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-2">
                 <div className="text-xs font-medium text-zinc-300">Standard GHCR OCI Chart</div>
-                <pre className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
+                <pre tabIndex={0} className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
                   {selfHostLaunchers.helmOciInstallCmd}
                 </pre>
                 <button
@@ -1216,7 +1216,7 @@ export function FleetConsolePanel({
               </div>
               <div className="space-y-2">
                 <div className="text-xs font-medium text-zinc-300">Air-Gapped Zero-Egress Chart</div>
-                <pre className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
+                <pre tabIndex={0} className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
                   {selfHostLaunchers.helmAirgapInstallCmd}
                 </pre>
                 <button
@@ -1246,7 +1246,7 @@ export function FleetConsolePanel({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="space-y-2">
                 <div className="text-xs font-medium text-zinc-300">macOS .mobileconfig / .pkg Signing</div>
-                <pre className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
+                <pre tabIndex={0} className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
                   {signingCommands.macosMobileconfigSignCmd}
                 </pre>
                 <button
@@ -1264,7 +1264,7 @@ export function FleetConsolePanel({
               </div>
               <div className="space-y-2">
                 <div className="text-xs font-medium text-zinc-300">Windows Authenticode Signing</div>
-                <pre className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
+                <pre tabIndex={0} className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
                   {signingCommands.windowsAuthenticodeCmd}
                 </pre>
                 <button
@@ -1282,7 +1282,7 @@ export function FleetConsolePanel({
               </div>
               <div className="space-y-2">
                 <div className="text-xs font-medium text-zinc-300">Verify Helm OCI Chart (Cosign)</div>
-                <pre className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
+                <pre tabIndex={0} className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-[11px] font-mono text-zinc-200 overflow-x-auto">
                   {signingCommands.helmOciCosignVerifyCmd}
                 </pre>
                 <button
