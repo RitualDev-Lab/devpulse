@@ -13,6 +13,7 @@ import { pruneExpiredRateLimits } from "@/lib/security/rate-limit";
 import { pruneExpiredPendingUploads } from "@/lib/storage/quota";
 import { purgeExpiredTelemetryForAllTiers, syncR2RetentionLifecycle } from "@/lib/retention/worker";
 import { rollupAnalyticsEngineToLongTermStorage } from "@/lib/retention/ae-rollup";
+import { syncAutoSyncGithubOrgs } from "@/lib/fleet/org-auto-sync";
 import { apiError } from "@/lib/security/api-error";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +60,7 @@ async function handleSync(req: NextRequest) {
       retentionSummary,
       r2LifecycleSummary,
       aeRollupSummary,
+      orgAutoSyncSummary,
     ] = await Promise.all([
       syncAllProjectsSharded({
         offset,
@@ -88,6 +90,12 @@ async function handleSync(req: NextRequest) {
         tursoRowsUpserted: 0,
         r2ArchiveKey: null,
         retentionHorizonDays: 365 as const,
+      })),
+      syncAutoSyncGithubOrgs({ limitPerOrg: 5 }).catch(() => ({
+        orgsChecked: 0,
+        projectsImported: 0,
+        importedRepos: [],
+        errors: [],
       })),
     ]);
 
@@ -131,6 +139,7 @@ async function handleSync(req: NextRequest) {
       heartbeatSummary,
       escalationSummary,
       syntheticsSummary,
+      orgAutoSyncSummary,
       maintenance: {
         prunedRateLimits,
         prunedPendingUploads,

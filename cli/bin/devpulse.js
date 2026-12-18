@@ -11,9 +11,24 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { compileSymCacheFromFile } = require("../lib/symcache");
-const { readCredentials, writeCredentials, deleteCredentials, resolveApiKey, isWellFormedKey, readSecret, credentialsPath } = require("../lib/credentials");
+const {
+  readCredentials,
+  writeCredentials,
+  deleteCredentials,
+  resolveApiKey,
+  isWellFormedKey,
+  readSecret,
+  credentialsPath,
+  readManagedConfig,
+  ensureFleetEnrolled,
+} = require("../lib/credentials");
+const { version: CLI_VERSION } = require("../package.json");
 
-const DEFAULT_HOST = process.env.DEVPULSE_HOST || readCredentials()?.endpoint || "https://devpulse.ritualdev.in";
+const DEFAULT_HOST =
+  process.env.DEVPULSE_HOST ||
+  readCredentials()?.endpoint ||
+  readManagedConfig()?.endpoint ||
+  "https://devpulse.ritualdev.in";
 const DEFAULT_SLUG = process.env.DEVPULSE_PROJECT || "ritual-core";
 
 function fetchJson(url) {
@@ -383,8 +398,34 @@ function maskKeyPreview(apiKey) {
 async function handleDoctor(rawArgs) {
   const flags = parseFlags(rawArgs);
   const markdownMode = flags.markdown === "true" || flags.markdown === true;
-  const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
-  const apiKey = resolveApiKey(flags.key);
+  const managedConfig = readManagedConfig();
+  let endpoint = (flags.endpoint || managedConfig?.endpoint || DEFAULT_HOST).replace(/\/$/, "");
+  let apiKey = resolveApiKey(flags.key);
+  let fleetEnrollNote = managedConfig ? `MDM payload detected (${managedConfig.path})` : "Not configured (standalone)";
+  let orgPolicySummary = readCredentials()?.policy || managedConfig?.policy || null;
+
+  if (!apiKey && managedConfig) {
+    try {
+      const enrolled = await ensureFleetEnrolled({
+        endpoint,
+        cliVersion: CLI_VERSION,
+      });
+      if (enrolled.status === "enrolled" && enrolled.apiKey) {
+        apiKey = enrolled.apiKey;
+        endpoint = enrolled.endpoint || endpoint;
+        orgPolicySummary = enrolled.policy || orgPolicySummary;
+        fleetEnrollNote = `Zero-touch auto-enrolled (${enrolled.deviceId || "machine-scoped"})`;
+      } else if (enrolled.status === "already-enrolled" && enrolled.apiKey) {
+        apiKey = enrolled.apiKey;
+        fleetEnrollNote = `Enrolled via MDM (${managedConfig.path})`;
+      } else if (enrolled.status === "error") {
+        fleetEnrollNote = `MDM enroll failed: ${enrolled.error}`;
+      }
+    } catch (err) {
+      fleetEnrollNote = `MDM enroll error: ${err.message}`;
+    }
+  }
+
   let failed = !apiKey;
 
   const keyPreview = maskKeyPreview(apiKey);
@@ -430,6 +471,10 @@ async function handleDoctor(rawArgs) {
     keyCheckText = "Skipped (endpoint unreachable)";
   }
 
+  const policyText = orgPolicySummary
+    ? `piiScrubbing=${orgPolicySummary.enforcePiiScrubbing !== false}, preset=${orgPolicySummary.approvedPreset || "full"}`
+    : "Default";
+
   if (markdownMode) {
     const lines = [
       "### DevPulse Environment Doctor",
@@ -438,6 +483,8 @@ async function handleDoctor(rawArgs) {
       "| --- | --- | --- |",
       `| Target Endpoint | ${edgePingOk ? "✅" : "⚠️"} | \`${endpoint}\` |`,
       `| Telemetry Key | ${apiKey ? "✅" : "❌"} | ${apiKey ? `\`${keyPreview}\`` : "Missing (run `devpulse login` or set `DEVPULSE_API_KEY`)"} |`,
+      `| MDM Zero-Touch | ${managedConfig ? "✅" : "ℹ️"} | ${fleetEnrollNote} |`,
+      `| Org Policy | ℹ️ | ${policyText} |`,
       `| Node Runtime | ✅ | \`${process.version}\` (${process.platform}/${process.arch}) |`,
       `| Edge API Ping | ${edgePingOk ? "✅" : "❌"} | ${edgePingText} |`,
       `| Key Check | ${keyCheckOk ? "✅" : keyCheckStatus === "fail" ? "❌" : "⚠️"} | ${keyCheckText} |`,
@@ -454,6 +501,8 @@ async function handleDoctor(rawArgs) {
         apiKey ? keyPreview : "❌ Missing (run devpulse login or set DEVPULSE_API_KEY)"
       }`
     );
+    console.log(`   • MDM Zero-Touch  : ${fleetEnrollNote}`);
+    console.log(`   • Org Policy      : ${policyText}`);
     console.log(`   • Node Runtime    : ${process.version}`);
     console.log(`   • Edge API Ping   : ${edgePingOk ? "✅" : "❌"} ${edgePingText}`);
     console.log(
@@ -629,6 +678,54 @@ function handleLogout() {
   }
 }
 
+async function handleFleetEnroll(rawArgs) {
+  const flags = parseFlags(rawArgs);
+  const jsonMode = flags.json === "true" || flags.json === true;
+  const rotateKey = flags.rotate === "true" || flags.rotate === true;
+  const endpoint = flags.endpoint ? String(flags.endpoint).replace(/\/$/, "") : undefined;
+
+  let result;
+  try {
+    result = await ensureFleetEnrolled({
+      endpoint,
+      cliVersion: CLI_VERSION,
+      rotateKey,
+    });
+  } catch (err) {
+    result = { status: "error", error: err.message };
+  }
+
+  if (jsonMode) {
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status !== "enrolled" && result.status !== "already-enrolled") process.exit(1);
+    return;
+  }
+
+  printHeader();
+  if (result.status === "no-managed-config") {
+    console.error("❌ No MDM managed.json payload found on this machine.");
+    console.error("   Expected DEVPULSE_MANAGED_CONFIG or OS MDM path:");
+    console.error("   - macOS  : /Library/Application Support/DevPulse/managed.json");
+    console.error("   - Windows: C:\\ProgramData\\DevPulse\\managed.json");
+    console.error("   - Linux  : /etc/devpulse/managed.json\n");
+    process.exit(1);
+  }
+  if (result.status === "error") {
+    console.error(`❌ Zero-touch enrollment failed: ${result.error}\n`);
+    process.exit(1);
+  }
+  console.log(`✅ Machine ${result.status === "already-enrolled" ? "already enrolled" : "enrolled"} via MDM (${result.managedPath})`);
+  if (result.deviceId) console.log(`   • Device ID    : ${result.deviceId}`);
+  if (result.organizationId) console.log(`   • Organization : ${result.organizationName || result.organizationId}`);
+  console.log(`   • Key Prefix   : ${maskKeyPreview(result.apiKey)}`);
+  if (result.policy) {
+    console.log(
+      `   • Org Policy   : piiScrubbing=${result.policy.enforcePiiScrubbing !== false}, preset=${result.policy.approvedPreset || "full"}`
+    );
+  }
+  console.log("");
+}
+
 function handleInit() {
   printHeader();
   console.log("🚀 Quickstart Configuration (Zero-Leak Sovereign Telemetry):\n");
@@ -649,6 +746,7 @@ function handleHelp() {
   console.log("  \x1b[36mdemo\x1b[0m              [flags] Run zero-config local simulation (--markdown, --json)");
   console.log("  \x1b[36mlogin\x1b[0m             [flags] Store a telemetry key locally (hidden prompt; --endpoint)");
   console.log("  \x1b[36mlogout\x1b[0m                   Remove the stored telemetry key");
+  console.log("  \x1b[36mfleet-enroll\x1b[0m      [flags] Zero-touch MDM workstation enrollment (--rotate, --json)");
   console.log("  \x1b[36mdoctor\x1b[0m            [flags] Verify CLI keys, runtime & edge reachability (--markdown)");
   console.log("  \x1b[36mstatus\x1b[0m            [slug]  Print package downloads, release status & badges");
   console.log("  \x1b[36mcrashes\x1b[0m           [slug]  Stream live crashes (--key, --project, --tail, --json)");
@@ -682,6 +780,9 @@ switch (command) {
     break;
   case "logout":
     handleLogout();
+    break;
+  case "fleet-enroll":
+    handleFleetEnroll(args.slice(1));
     break;
   case "doctor":
     handleDoctor(args.slice(1));

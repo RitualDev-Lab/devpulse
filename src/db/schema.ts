@@ -1044,3 +1044,60 @@ export const ingestDeadLetters = sqliteTable("ingest_dead_letters", {
   createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
 
+/**
+ * MDM Zero-Touch Org Enrollment Tokens (Jamf Pro, Intune, Kandji, Ansible)
+ */
+export const fleetEnrollmentTokens = sqliteTable("fleet_enrollment_tokens", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  createdByUserId: text("created_by_user_id").notNull(),
+  label: text("label").default("MDM Fleet Enrollment").notNull(),
+  tokenPrefix: text("token_prefix").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  status: text("status", { enum: ["active", "revoked"] }).default("active").notNull(),
+  maxDevices: integer("max_devices").default(1000).notNull(),
+  expiresAt: text("expires_at"),
+  lastUsedAt: text("last_used_at"),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+/**
+ * Enrolled Enterprise Developer Workstations (up to 1,000+ per Org)
+ */
+export const fleetDevices = sqliteTable("fleet_devices", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  enrollmentTokenId: text("enrollment_token_id").references(() => fleetEnrollmentTokens.id, { onDelete: "set null" }),
+  telemetryKeyId: text("telemetry_key_id"),
+  hostname: text("hostname").notNull(),
+  osPlatform: text("os_platform").notNull(),
+  osVersion: text("os_version"),
+  arch: text("arch"),
+  cliVersion: text("cli_version").default("1.0.2").notNull(),
+  sdkVersion: text("sdk_version"),
+  username: text("username"),
+  machineFingerprint: text("machine_fingerprint"),
+  status: text("status", { enum: ["active", "revoked"] }).default("active").notNull(),
+  revokedAt: text("revoked_at"),
+  revokedByUserId: text("revoked_by_user_id"),
+  lastSeenAt: text("last_seen_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+  enrolledAt: text("enrolled_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+/**
+ * Organization-Wide Inherited Security & Module Policy (`org-policy.json`)
+ */
+export const orgPolicies = sqliteTable("org_policies", {
+  organizationId: text("organization_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  enforcePiiScrubbing: integer("enforce_pii_scrubbing", { mode: "boolean" }).default(true).notNull(),
+  approvedPreset: text("approved_preset").default("saas").notNull(),
+  approvedModulesJson: text("approved_modules_json"),
+  mcpAllowedToolsJson: text("mcp_allowed_tools_json"),
+  autoSyncGithubOrg: integer("auto_sync_github_org", { mode: "boolean" }).default(false).notNull(),
+  githubOrgLogin: text("github_org_login"),
+  updatedByUserId: text("updated_by_user_id"),
+  updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+

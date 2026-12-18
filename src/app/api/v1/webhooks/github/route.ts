@@ -6,6 +6,7 @@ import { recordAuditEvent } from "@/lib/security/audit";
 import { verifyGitHubSignature } from "@/lib/security/github-webhook";
 import { classifyGitHubWebhookEvent } from "@/lib/github/webhook-events";
 import { correlateDeployWithCrashesAndFlags } from "@/lib/deployments/correlation";
+import { handleGitHubOrgRepoWebhook } from "@/lib/fleet/org-auto-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,18 @@ export async function POST(req: NextRequest) {
       .where(sql`lower(${projects.githubRepo}) = ${repoFullName.toLowerCase()}`);
 
     if (matchedProjects.length === 0) {
+      if (ghEvent === "repository") {
+        const autoRes = await handleGitHubOrgRepoWebhook(payload).catch(() => null);
+        if (autoRes?.imported) {
+          return NextResponse.json({
+            received: true,
+            autoImported: true,
+            projectId: autoRes.projectId,
+            slug: autoRes.slug,
+            githubRepo: autoRes.githubRepo,
+          });
+        }
+      }
       return NextResponse.json({ received: true, ignored: "No DevPulse project linked to repo" });
     }
 

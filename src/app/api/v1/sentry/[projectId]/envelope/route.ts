@@ -11,6 +11,8 @@ import { getMaxEventBytes, readBoundedRequestText } from "@/lib/validation/event
 import { enforceMonthlyEventQuota } from "@/lib/billing/meter";
 import { extractSentryKeyFromHeaders, parseSentryEnvelope } from "@/lib/telemetry/sentry-envelope";
 import { computeSemanticGroupKey } from "@/lib/crashes/impact";
+import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
+import { resolveOrgPiiEnforcement } from "@/lib/security/org-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -89,21 +91,30 @@ export async function POST(
     );
   }
 
+  const enforcePiiScrub = await resolveOrgPiiEnforcement(project.organizationId);
   let ingested = 0;
   for (const ev of parsed.events.slice(0, 20)) {
     if (ev.itemType === "event") {
+      const errorName = enforcePiiScrub ? scrubTelemetryText(ev.errorName) : ev.errorName;
+      const message = enforcePiiScrub ? scrubTelemetryText(ev.message) : ev.message;
+      const stackTrace = (enforcePiiScrub ? scrubTelemetryText(ev.stackTrace) : ev.stackTrace).slice(0, 2000);
+      const routePath = ev.routePath
+        ? enforcePiiScrub
+          ? scrubTelemetryText(ev.routePath)
+          : ev.routePath
+        : null;
       await db.insert(errorEvents).values({
         id: `sen_${ev.eventId.slice(0, 20)}`,
         projectId: project.id,
-        errorName: ev.errorName,
-        message: ev.message,
-        stackTrace: ev.stackTrace.slice(0, 2000),
+        errorName,
+        message,
+        stackTrace,
         runtime: ev.runtime,
         version: ev.version,
         environment: ev.environment,
         status: "unresolved",
-        routePath: ev.routePath,
-        aiGroupKey: computeSemanticGroupKey(ev.errorName, ev.message, ev.stackTrace),
+        routePath,
+        aiGroupKey: computeSemanticGroupKey(errorName, message, stackTrace),
         createdAt: ev.timestampIso,
       });
       ingested++;
