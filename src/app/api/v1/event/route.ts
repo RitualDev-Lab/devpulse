@@ -8,6 +8,7 @@ import { hashApiKey, verifyScopedTelemetryApiKey, verifyTelemetryApiKey } from "
 import { buildRateLimitHeaders, checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
 import { scrubTelemetryText } from "@/lib/security/ingest-scrub";
+import { isOrgPiiLocked } from "@/lib/security/org-policy";
 import { getDbForOrganization } from "@/lib/db/tenant-router";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { isValidProjectR2ObjectKey } from "@/lib/security/ssrf";
@@ -105,6 +106,9 @@ export async function GET(req: NextRequest) {
       }
       targetProject = found;
       canUnmaskPii = hasFieldPermission(access.permissions, "pii:unmask");
+      if (canUnmaskPii && (await isOrgPiiLocked(found.organizationId))) {
+        canUnmaskPii = false;
+      }
     }
 
     const { db: tenantDb, rawClient } = await getDbForOrganization(targetProject.organizationId);

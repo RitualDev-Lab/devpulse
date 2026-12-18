@@ -69,3 +69,79 @@ jobs:
           subject-name: ${{ steps.push.outputs.image }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+  helm-ghcr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure Helm CLI >= 3.14 is available
+        run: |
+          if ! command -v helm >/dev/null 2>&1; then
+            HELM_VER="v3.17.3"
+            curl -fsSL "https://get.helm.sh/helm-${HELM_VER}-linux-amd64.tar.gz" -o /tmp/helm.tar.gz
+            curl -fsSL "https://get.helm.sh/helm-${HELM_VER}-linux-amd64.tar.gz.sha256sum" -o /tmp/helm.tar.gz.sha256sum
+            EXPECTED_SHA=$(awk '{print $1}' /tmp/helm.tar.gz.sha256sum)
+            echo "${EXPECTED_SHA}  /tmp/helm.tar.gz" | sha256sum -c -
+            tar -xzf /tmp/helm.tar.gz -C /tmp
+            sudo mv /tmp/linux-amd64/helm /usr/local/bin/helm
+          fi
+          helm version
+
+      - name: Install Cosign for keyless OIDC chart signing
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Lint and Package Helm Chart
+        id: pkg
+        run: |
+          helm lint deploy/helm/devpulse
+          BASE_VER=$(awk '/^version:/{print $2}' deploy/helm/devpulse/Chart.yaml | tr -d '"')
+          if echo "${{ github.ref }}" | grep -q "^refs/tags/v"; then
+            CHART_VER="${GITHUB_REF_NAME#v}"
+            APP_VER="${CHART_VER}"
+          else
+            SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+            CHART_VER="${BASE_VER}-sha.${SHORT_SHA}"
+            APP_VER="sha-${SHORT_SHA}"
+          fi
+          mkdir -p /tmp/helm-dist
+          helm package deploy/helm/devpulse \
+            --version "${CHART_VER}" \
+            --app-version "${APP_VER}" \
+            --destination /tmp/helm-dist
+          CHART_TGZ=$(ls /tmp/helm-dist/devpulse-*.tgz | head -n 1)
+          echo "chart_tgz=${CHART_TGZ}" >> "$GITHUB_OUTPUT"
+          echo "chart_ver=${CHART_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR OCI Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+
+      - name: Push Helm Chart to GHCR OCI
+        id: push_chart
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          helm push "${{ steps.pkg.outputs.chart_tgz }}" "oci://ghcr.io/${OWNER_LOWER}/charts" 2>&1 | tee /tmp/helm-push.log
+          DIGEST=$(awk '/^Digest:/{print $2}' /tmp/helm-push.log | tail -n 1)
+          echo "chart_ref=ghcr.io/${OWNER_LOWER}/charts/devpulse" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign Helm OCI Chart with Cosign (OIDC keyless)
+        if: steps.push_chart.outputs.digest != ''
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: cosign sign --yes "${{ steps.push_chart.outputs.chart_ref }}@${{ steps.push_chart.outputs.digest }}"
+
+      - name: Attest SLSA Build Provenance for Helm Chart
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: "${{ steps.pkg.outputs.chart_tgz }}"

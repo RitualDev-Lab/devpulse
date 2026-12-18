@@ -17,7 +17,13 @@ function readCredentials() {
   try {
     const parsed = JSON.parse(fs.readFileSync(credentialsPath(), "utf8"));
     if (parsed && typeof parsed.apiKey === "string" && KEY_PATTERN.test(parsed.apiKey)) {
-      return { apiKey: parsed.apiKey, endpoint: typeof parsed.endpoint === "string" ? parsed.endpoint : undefined };
+      return {
+        apiKey: parsed.apiKey,
+        endpoint: typeof parsed.endpoint === "string" ? parsed.endpoint : undefined,
+        deviceId: typeof parsed.deviceId === "string" ? parsed.deviceId : undefined,
+        organizationId: typeof parsed.organizationId === "string" ? parsed.organizationId : undefined,
+        policy: parsed.policy && typeof parsed.policy === "object" ? parsed.policy : undefined,
+      };
     }
     return null;
   } catch {
@@ -25,10 +31,18 @@ function readCredentials() {
   }
 }
 
-function writeCredentials({ apiKey, endpoint }) {
+function writeCredentials({ apiKey, endpoint, deviceId, organizationId, policy }) {
   const file = credentialsPath();
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify({ apiKey, endpoint, savedAt: new Date().toISOString() }, null, 2) + "\n", {
+  const payload = {
+    apiKey,
+    endpoint,
+    savedAt: new Date().toISOString(),
+  };
+  if (deviceId) payload.deviceId = deviceId;
+  if (organizationId) payload.organizationId = organizationId;
+  if (policy && typeof policy === "object") payload.policy = policy;
+  fs.writeFileSync(file, JSON.stringify(payload, null, 2) + "\n", {
     mode: 0o600,
   });
   // The mode argument is ignored for existing files and on Windows, so tighten it explicitly where possible.
@@ -38,6 +52,136 @@ function writeCredentials({ apiKey, endpoint }) {
     /* best effort */
   }
   return file;
+}
+
+function managedConfigPaths() {
+  if (process.env.DEVPULSE_MANAGED_CONFIG) {
+    return [process.env.DEVPULSE_MANAGED_CONFIG];
+  }
+  const winProgramData = process.env.ProgramData || "C:\\ProgramData";
+  const candidates = [];
+  if (process.platform === "darwin") {
+    candidates.push("/Library/Application Support/DevPulse/managed.json");
+  } else if (process.platform === "win32") {
+    candidates.push(path.join(winProgramData, "DevPulse", "managed.json"));
+  } else {
+    candidates.push("/etc/devpulse/managed.json");
+  }
+  for (const fallback of [
+    "/Library/Application Support/DevPulse/managed.json",
+    path.join(winProgramData, "DevPulse", "managed.json"),
+    "/etc/devpulse/managed.json",
+  ]) {
+    if (!candidates.includes(fallback)) candidates.push(fallback);
+  }
+  return candidates;
+}
+
+function readManagedConfig() {
+  for (const candidate of managedConfigPaths()) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(candidate, "utf8"));
+      if (parsed && typeof parsed.orgEnrollmentToken === "string" && parsed.orgEnrollmentToken.trim()) {
+        return {
+          path: candidate,
+          orgEnrollmentToken: parsed.orgEnrollmentToken.trim(),
+          endpoint: typeof parsed.endpoint === "string" ? parsed.endpoint.replace(/\/$/, "") : undefined,
+          organizationId: typeof parsed.organizationId === "string" ? parsed.organizationId : undefined,
+          projectId: typeof parsed.projectId === "string" ? parsed.projectId : undefined,
+          policy: parsed.policy && typeof parsed.policy === "object" ? parsed.policy : undefined,
+          raw: parsed,
+        };
+      }
+    } catch {
+      /* ignore missing or unreadable MDM path */
+    }
+  }
+  return null;
+}
+
+async function ensureFleetEnrolled({ endpoint, cliVersion, sdkVersion, rotateKey = false, fetchImpl } = {}) {
+  const managed = readManagedConfig();
+  if (!managed) {
+    return { status: "no-managed-config" };
+  }
+
+  const targetEndpoint = (endpoint || managed.endpoint || "https://devpulse.ritualdev.in").replace(/\/$/, "");
+  const existing = readCredentials();
+  if (existing && existing.apiKey && !rotateKey) {
+    return {
+      status: "already-enrolled",
+      apiKey: existing.apiKey,
+      endpoint: existing.endpoint || targetEndpoint,
+      deviceId: existing.deviceId,
+      organizationId: existing.organizationId || managed.organizationId,
+      managedPath: managed.path,
+      policy: existing.policy || managed.policy || null,
+    };
+  }
+
+  let username = "unknown";
+  try {
+    username = os.userInfo().username || process.env.USER || process.env.USERNAME || "unknown";
+  } catch {
+    username = process.env.USER || process.env.USERNAME || "unknown";
+  }
+
+  const fn = fetchImpl || fetch;
+  const res = await fn(`${targetEndpoint}/api/v1/fleet/enroll`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      orgEnrollmentToken: managed.orgEnrollmentToken,
+      hostname: os.hostname(),
+      osPlatform: process.platform,
+      osVersion: os.release(),
+      arch: process.arch,
+      cliVersion: cliVersion || "1.0.2",
+      sdkVersion: sdkVersion || undefined,
+      username,
+      rotateKey: Boolean(rotateKey),
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    return {
+      status: "error",
+      httpStatus: res.status,
+      error: (data && data.error) || `Enrollment rejected (HTTP ${res.status})`,
+      managedPath: managed.path,
+      endpoint: targetEndpoint,
+    };
+  }
+
+  const nextKey = data && typeof data.machineApiKey === "string" ? data.machineApiKey : existing?.apiKey;
+  if (nextKey && isWellFormedKey(nextKey)) {
+    writeCredentials({
+      apiKey: nextKey,
+      endpoint: targetEndpoint,
+      deviceId: data?.deviceId,
+      organizationId: data?.organizationId || managed.organizationId,
+      policy: data?.policy || managed.policy || null,
+    });
+  }
+
+  return {
+    status: "enrolled",
+    apiKey: nextKey || "",
+    deviceId: data?.deviceId,
+    organizationId: data?.organizationId || managed.organizationId,
+    organizationName: data?.organizationName,
+    endpoint: targetEndpoint,
+    managedPath: managed.path,
+    policy: data?.policy || managed.policy || null,
+  };
 }
 
 function deleteCredentials() {
@@ -102,4 +246,7 @@ module.exports = {
   resolveApiKey,
   isWellFormedKey,
   readSecret,
+  managedConfigPaths,
+  readManagedConfig,
+  ensureFleetEnrolled,
 };

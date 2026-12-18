@@ -7,6 +7,7 @@ import { hasFieldPermission, resolveProjectAccess } from "@/lib/security/rbac";
 import { verifyTelemetryApiKey } from "@/lib/security/api-keys";
 import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
 import { scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
+import { isOrgPiiLocked } from "@/lib/security/org-policy";
 import { detectLogErrorSpike } from "@/lib/logs/spike-detector";
 import {
   resolveTenantContext,
@@ -28,7 +29,9 @@ export async function GET(req: NextRequest) {
     if (!resolved.ok) return resolved.response;
 
     return await withTenant(resolved.tenant, async ({ tenant, db: tenantDb, projectWhere, assertOwned }) => {
-      const canUnmaskPii = hasFieldPermission(tenant.permissions, "pii:unmask");
+      const canUnmaskPii =
+        hasFieldPermission(tenant.permissions, "pii:unmask") &&
+        !(await isOrgPiiLocked(tenant.organizationId));
       // Correlate log lines right before a crash (default +-2000ms window, highlighting <= 500ms prior)
       if (aroundErrorId) {
         const [errRow] = await tenantDb

@@ -11,6 +11,7 @@ import {
   FileDown,
   Key,
   KeyRound,
+  Laptop,
   Loader2,
   Plus,
   RefreshCw,
@@ -24,6 +25,7 @@ import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import type { OrgRole } from "@/lib/security/rbac";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { SsoScimPanel } from "../SsoScimPanel";
+import { FleetConsolePanel } from "../FleetConsolePanel";
 import { BillingQuotaMeters } from "../widgets/BillingQuotaMeters";
 import { WidgetSkeleton } from "../ui/DashboardStates";
 
@@ -72,7 +74,7 @@ interface ChainVerifyState {
   reason?: string;
 }
 
-type AdminTab = "rbac" | "sso" | "audit" | "keys" | "billing";
+type AdminTab = "rbac" | "sso" | "fleet" | "audit" | "keys" | "billing";
 
 export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceReady }) {
   const { initialData, projects, customDomain, storageTier, isDemo } = workspace;
@@ -107,7 +109,7 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
     setLoading(true);
     setErrorMsg(null);
     try {
-      if (tab === "rbac") {
+      if (tab === "rbac" || (tab === "fleet" && orgs.length === 0)) {
         const res = await fetch("/api/v1/security/orgs");
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || "Failed to load organizations");
@@ -304,6 +306,7 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
             [
               { id: "rbac", label: "Orgs & RBAC", icon: Users },
               { id: "sso", label: "SSO & SCIM v2", icon: KeyRound },
+              { id: "fleet", label: "Fleet, Policy & Deploy", icon: Laptop },
               { id: "audit", label: "Audit Chain Verify", icon: ScrollText },
               { id: "keys", label: "API Keys", icon: Key },
               { id: "billing", label: "Usage Meters", icon: CreditCard },
@@ -627,6 +630,15 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
               </div>
             )}
           </div>
+        )}
+
+        {tab === "fleet" && (
+          <FleetConsolePanel
+            orgs={orgs.map((o) => ({ id: o.id, name: o.name, slug: o.slug, role: o.myRole }))}
+            projects={projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug }))}
+            activeProjectId={project.id}
+            isDemo={isDemo}
+          />
         )}
 
         {tab === "billing" && (
