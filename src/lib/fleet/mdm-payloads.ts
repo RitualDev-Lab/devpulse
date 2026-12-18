@@ -136,7 +136,7 @@ New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
 $ManagedJson = @'
 ${managedJson}
 '@
-Set-Content -Path $ConfigPath -Value $ManagedJson -Encoding UTF8
+[IO.File]::WriteAllText($ConfigPath, $ManagedJson, [Text.UTF8Encoding]::new($false))
 
 # Install Node.js LTS via winget if absent, then install DevPulse CLI globally
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {

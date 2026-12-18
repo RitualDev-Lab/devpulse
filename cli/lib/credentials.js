@@ -15,7 +15,8 @@ function credentialsPath() {
 
 function readCredentials() {
   try {
-    const parsed = JSON.parse(fs.readFileSync(credentialsPath(), "utf8"));
+    const raw = fs.readFileSync(credentialsPath(), "utf8").replace(/^\uFEFF/, "");
+    const parsed = JSON.parse(raw);
     if (parsed && typeof parsed.apiKey === "string" && KEY_PATTERN.test(parsed.apiKey)) {
       return {
         apiKey: parsed.apiKey,
@@ -80,7 +81,8 @@ function managedConfigPaths() {
 function readManagedConfig() {
   for (const candidate of managedConfigPaths()) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(candidate, "utf8"));
+      const raw = fs.readFileSync(candidate, "utf8").replace(/^\uFEFF/, "");
+      const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.orgEnrollmentToken === "string" && parsed.orgEnrollmentToken.trim()) {
         return {
           path: candidate,

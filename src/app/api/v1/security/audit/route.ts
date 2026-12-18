@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { auditLogs } from "@/db/schema";
 import { eq, desc, or, inArray } from "drizzle-orm";
 import { hasFieldPermission, resolveProjectAccess, listAccessibleProjects } from "@/lib/security/rbac";
+import { requireOrgFleetAdmin } from "@/lib/fleet/access";
 import { recordAuditEvent } from "@/lib/security/audit";
 import {
   buildVantaSoc2EvidenceBundle,
@@ -68,8 +69,27 @@ function logsToCsv(logs: Array<typeof auditLogs.$inferSelect>): string {
 async function queryScopedAuditLogs(
   user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
   projectId: string | null,
-  limit = 100
+  limit = 100,
+  organizationId: string | null = null
 ) {
+  if (organizationId) {
+    const gate = await requireOrgFleetAdmin(user, organizationId);
+    if (!gate.ok) {
+      return { forbidden: true as const, logs: [] };
+    }
+    const logs = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        projectId
+          ? or(eq(auditLogs.organizationId, gate.org.id), eq(auditLogs.projectId, projectId))
+          : eq(auditLogs.organizationId, gate.org.id)
+      )
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(limit);
+    return { forbidden: false as const, logs, organizationId: gate.org.id };
+  }
+
   if (projectId) {
     const access = await resolveProjectAccess(projectId, user);
     if (!access || !hasFieldPermission(access.permissions, "audit:export")) {
@@ -120,10 +140,11 @@ export async function GET(req: NextRequest) {
     }
 
     const projectId = req.nextUrl.searchParams.get("projectId");
+    const organizationId = req.nextUrl.searchParams.get("organizationId")?.trim() || null;
     const format = (req.nextUrl.searchParams.get("format") || "json").toLowerCase();
     const limit = ["csv", "ndjson", "cef", "vanta"].includes(format) ? 500 : 100;
 
-    const scoped = await queryScopedAuditLogs(user, projectId, limit);
+    const scoped = await queryScopedAuditLogs(user, projectId, limit, organizationId);
     if (scoped.forbidden) {
       return NextResponse.json(
         { error: "Forbidden: owner or admin (audit:export) permission required" },

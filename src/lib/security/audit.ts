@@ -1,4 +1,5 @@
 import { db } from "@/db";
+import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { auditLogs } from "@/db/schema";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { getClientIp } from "./rate-limit";
@@ -34,6 +35,7 @@ function isUniqueConstraintError(err: unknown): boolean {
  */
 export async function recordAuditEvent(input: AuditEventInput): Promise<void> {
   try {
+    await ensurePhase4Schema().catch(() => {});
     const id = `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`;
     const ipAddress = input.headers ? getClientIp(input.headers) : null;
     const userAgent = input.headers?.get("user-agent")?.slice(0, 240) || null;

@@ -124,7 +124,9 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
         if (!res.ok) throw new Error(d.error || "Failed to load telemetry keys");
         setKeys(d.keys || []);
       } else if (tab === "audit") {
-        const res = await fetch(`/api/v1/security/audit?projectId=${encodeURIComponent(project.id)}`);
+        const qs = new URLSearchParams({ projectId: project.id });
+        if (selectedOrgId) qs.set("organizationId", selectedOrgId);
+        const res = await fetch(`/api/v1/security/audit?${qs.toString()}`);
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || "Failed to load audit log");
         setAuditLogs(d.logs || []);
@@ -498,7 +500,7 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
                 </button>
                 {!isDemo && (
                   <a
-                    href={`/api/v1/security/audit?projectId=${encodeURIComponent(project.id)}&format=csv`}
+                    href={`/api/v1/security/audit?projectId=${encodeURIComponent(project.id)}${selectedOrgId ? `&organizationId=${encodeURIComponent(selectedOrgId)}` : ""}&format=csv`}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200"
                   >
                     <FileDown className="w-3.5 h-3.5" />

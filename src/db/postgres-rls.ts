@@ -29,10 +29,15 @@ export async function getPostgresPool(connectionString: string): Promise<PgPoolL
   const existing = pgPools.get(connectionString);
   if (existing) return existing;
 
-  const pgModuleName = "pg";
-  const pgMod = (await import(/* webpackIgnore: true */ pgModuleName)) as {
+  const pgModuleName = process.env.DEVPULSE_PG_DRIVER?.trim() || ["p", "g"].join("");
+  const pgMod = (await import(/* webpackIgnore: true */ pgModuleName).catch(() => null)) as {
     Pool: new (opts: { connectionString: string; max?: number; ssl?: { rejectUnauthorized: boolean } }) => PgPoolLike;
-  };
+  } | null;
+  if (!pgMod?.Pool) {
+    throw new Error(
+      'Optional "pg" driver package is not installed; install "pg" in self-hosted Node/Docker runtime for PostgreSQL RLS.'
+    );
+  }
   const requiresSsl =
     connectionString.includes("sslmode=require") || process.env.NODE_ENV === "production";
   const pool = new pgMod.Pool({
