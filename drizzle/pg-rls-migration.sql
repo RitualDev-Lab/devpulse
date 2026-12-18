@@ -7,7 +7,13 @@ DECLARE
   direct_tbl text;
   child_tbl text;
 BEGIN
-  FOREACH direct_tbl IN ARRAY ARRAY['projects', 'audit_logs']
+  FOREACH direct_tbl IN ARRAY ARRAY[
+    'projects',
+    'audit_logs',
+    'fleet_enrollment_tokens',
+    'fleet_devices',
+    'org_policies'
+  ]
   LOOP
     EXECUTE format('ALTER TABLE IF EXISTS %I ENABLE ROW LEVEL SECURITY;', direct_tbl);
     EXECUTE format('ALTER TABLE IF EXISTS %I FORCE ROW LEVEL SECURITY;', direct_tbl);
@@ -22,10 +28,17 @@ BEGIN
   FOREACH child_tbl IN ARRAY ARRAY[
     'daily_metrics',
     'error_events',
+    'crash_issues',
     'pageviews',
     'deployments',
     'structured_logs',
-    'mcp_tool_calls'
+    'mcp_tool_calls',
+    'telemetry_keys',
+    'otel_traces',
+    'otel_spans',
+    'uptime_monitors',
+    'feature_flags',
+    'unified_events'
   ]
   LOOP
     EXECUTE format('ALTER TABLE IF EXISTS %I ENABLE ROW LEVEL SECURITY;', child_tbl);

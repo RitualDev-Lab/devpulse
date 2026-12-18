@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { withTenantTx, assertValidTenantOrgId } from "../src/db/postgres-rls";
 import {
   resolveEnterpriseStorageConfig,
   validateEnterpriseStorageConfig,
   EnterpriseDataPlane,
+  insertClickHouseJsonEachRow,
 } from "../src/db/enterprise-adapter";
 import { checkOpenFgaPermission, evaluateRebacPermission } from "../src/lib/security/openfga";
 
@@ -172,4 +175,36 @@ test("checkOpenFgaPermission calls HTTP OpenFGA /stores/{id}/check when enabled"
     relation: "can_read_secrets",
     object: "project:proj_99",
   });
+});
+
+test("insertClickHouseJsonEachRow formats NDJSON rows and pg-rls migration covers fleet + OTel tables", async () => {
+  let reqUrl = "";
+  let reqBody = "";
+  const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    reqUrl = String(input);
+    reqBody = String(init?.body || "");
+    return new Response("", { status: 200 });
+  }) as typeof fetch;
+
+  const res = await insertClickHouseJsonEachRow(
+    "http://ch.internal:8123",
+    "unified_events",
+    [
+      { organization_id: "org_1", project_id: "prj_1", kind: "pageview", name: "/" },
+      { organization_id: "org_1", project_id: "prj_1", kind: "download", name: "devpulse-cli" },
+    ],
+    mockFetch
+  );
+  assert.equal(res.inserted, 2);
+  assert.ok(reqUrl.includes("INSERT+INTO+unified_events+FORMAT+JSONEachRow"));
+  assert.equal(reqBody.trim().split("\n").length, 2);
+
+  const root = path.resolve(process.cwd());
+  const rlsSql = fs.readFileSync(path.join(root, "drizzle", "pg-rls-migration.sql"), "utf8");
+  for (const tbl of ["fleet_devices", "fleet_enrollment_tokens", "org_policies", "telemetry_keys", "otel_traces"]) {
+    assert.ok(rlsSql.includes(tbl), `Expected ${tbl} to be protected in pg-rls-migration.sql`);
+  }
+  const chSql = fs.readFileSync(path.join(root, "deploy", "clickhouse", "schema.sql"), "utf8");
+  assert.ok(chSql.includes("CREATE TABLE IF NOT EXISTS unified_events"));
+  assert.ok(chSql.includes("CREATE TABLE IF NOT EXISTS otel_spans"));
 });

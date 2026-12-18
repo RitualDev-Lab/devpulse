@@ -193,6 +193,41 @@ export async function queryClickHouse(
   return (await res.json()) as { data: Array<Record<string, unknown>> };
 }
 
+export async function insertClickHouseJsonEachRow(
+  clickhouseUrl: string,
+  table: string,
+  rows: Array<Record<string, unknown>>,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ inserted: number }> {
+  if (rows.length === 0) return { inserted: 0 };
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(table)) {
+    throw new Error("Invalid ClickHouse table name");
+  }
+  const url = new URL(clickhouseUrl);
+  url.searchParams.set("query", `INSERT INTO ${table} FORMAT JSONEachRow`);
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+  };
+  if (url.username || url.password) {
+    headers.Authorization = `Basic ${btoa(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`)}`;
+    url.username = "";
+    url.password = "";
+  }
+
+  const ndjson = rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+  const res = await fetchFn(url.toString(), {
+    method: "POST",
+    headers,
+    body: ndjson,
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    throw new Error(`ClickHouse insert failed (${res.status})`);
+  }
+  return { inserted: rows.length };
+}
+
 export class EnterpriseDataPlane {
   public readonly config: DualStorageConfig;
 
@@ -210,6 +245,16 @@ export class EnterpriseDataPlane {
     params: unknown[] = [],
   ): Promise<{ rows: Array<Record<string, unknown>> }> {
     return queryWithTenantRls(orgId, sqlText, params, this.config.postgresUrl, this.pgPoolOverride);
+  }
+
+  async insertAnalyticsRows(
+    table: string,
+    rows: Array<Record<string, unknown>>,
+  ): Promise<{ inserted: number }> {
+    if (this.config.mode !== "scale" || !this.config.clickhouseUrl) {
+      return { inserted: 0 };
+    }
+    return insertClickHouseJsonEachRow(this.config.clickhouseUrl, table, rows, this.fetchFn);
   }
 
   async queryAnalytics(

@@ -7,6 +7,7 @@ import { tenantDatabases } from "@/db/schema";
 import { initDb } from "@/db/setup";
 import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
+import { queryWithTenantRls, type PgPoolLike } from "@/db/postgres-rls";
 import {
   DEFAULT_EXPLORE_MAX_LIMIT,
   DEFAULT_EXPLORE_TIMEOUT_MS,
@@ -138,9 +139,29 @@ export async function getDbForOrganization(
   return { db: isolatedDb, rawClient: isolatedClient, isolationMode: "dedicated_turso" };
 }
 
+export function translateQMarksToPgParams(sqlText: string): string {
+  let idx = 0;
+  let inSingleQuote = false;
+  let out = "";
+  for (let i = 0; i < sqlText.length; i++) {
+    const ch = sqlText[i];
+    if (ch === "'" && sqlText[i - 1] !== "\\") {
+      inSingleQuote = !inSingleQuote;
+      out += ch;
+    } else if (!inSingleQuote && ch === "?") {
+      idx += 1;
+      out += `$${idx}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 /**
  * Executes an AST-validated, project-scoped read-only SQL query against the tenant's isolated DB client
  * with strict LIMIT clamping and query timeout enforcement.
+ * Routes `postgres_rls` tenants directly through `queryWithTenantRls` (`SET LOCAL app.current_org_id`).
  */
 export async function executeReadOnlyTenantSql(params: {
   organizationId?: string | null;
@@ -149,6 +170,7 @@ export async function executeReadOnlyTenantSql(params: {
   args: string[];
   maxLimit?: number;
   timeoutMs?: number;
+  pgPoolOverride?: PgPoolLike;
 }): Promise<{
   columns: string[];
   rows: Array<Record<string, unknown>>;
@@ -166,6 +188,27 @@ export async function executeReadOnlyTenantSql(params: {
   }
 
   const resolved = await getDbForOrganization(params.organizationId);
+  if (
+    resolved.isolationMode === "postgres_rls" &&
+    params.organizationId &&
+    (process.env.POSTGRES_DATABASE_URL?.trim() || params.pgPoolOverride)
+  ) {
+    const pgSql = translateQMarksToPgParams(params.parameterizedSql);
+    const pgRes = await queryWithTenantRls(
+      params.organizationId,
+      pgSql,
+      params.args,
+      process.env.POSTGRES_DATABASE_URL?.trim(),
+      params.pgPoolOverride
+    );
+    const firstRow = pgRes.rows[0];
+    return {
+      columns: firstRow ? Object.keys(firstRow) : [],
+      rows: pgRes.rows.slice(0, maxLimit),
+      isolationMode: "postgres_rls",
+    };
+  }
+
   const targetClient = resolved.rawClient || (await getSharedDbAndClient()).client;
 
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -390,6 +390,8 @@ test("enterprise installer packager emits verified scripts, SHA256SUMS, and CI w
     const slsaRelease = fs.readFileSync(path.join(rootDir, ".github", "workflows", "slsa-release.yml"), "utf8");
     assert.ok(slsaRelease.includes("scripts/package-enterprise-installers.mjs"));
     assert.ok(slsaRelease.includes("dist/enterprise-installers/*"));
+    assert.ok(slsaRelease.includes("macos-pkg-installer:"));
+    assert.ok(slsaRelease.includes("windows-signed-installer:"));
   } finally {
     fs.rmSync(tempOut, { recursive: true, force: true });
   }

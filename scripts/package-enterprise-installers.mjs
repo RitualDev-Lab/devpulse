@@ -139,9 +139,7 @@ devpulse doctor --markdown
   artifacts.push(linuxInstallSh);
 
   const debRecipe = path.join(outDir, "devpulse-deb-control.txt");
-  fs.writeFileSync(
-    debRecipe,
-    `Package: devpulse-cli
+  const debControlText = `Package: devpulse-cli
 Version: ${version}
 Section: utils
 Priority: optional
@@ -150,10 +148,41 @@ Depends: nodejs (>= 20.0.0), npm
 Maintainer: RitualDev Lab <security@ritualdev.in>
 Homepage: https://devpulse.ritualdev.in
 Description: DevPulse Enterprise CLI with zero-touch MDM fleet enrollment
-`,
-    "utf8"
-  );
+`;
+  fs.writeFileSync(debRecipe, debControlText, "utf8");
   artifacts.push(debRecipe);
+
+  // Build genuine Debian .deb package on Linux runners when dpkg-deb is installed
+  try {
+    execFileSync("dpkg-deb", ["--version"], { stdio: "ignore" });
+    const debRoot = path.join(outDir, "_deb_staging");
+    const debBinDir = path.join(debRoot, "usr", "local", "bin");
+    const debLibDir = path.join(debRoot, "usr", "local", "lib", "devpulse-cli");
+    const debEtcDir = path.join(debRoot, "etc", "devpulse");
+    const debMetaDir = path.join(debRoot, "DEBIAN");
+    fs.rmSync(debRoot, { recursive: true, force: true });
+    fs.mkdirSync(debBinDir, { recursive: true });
+    fs.mkdirSync(debLibDir, { recursive: true });
+    fs.mkdirSync(debEtcDir, { recursive: true });
+    fs.mkdirSync(debMetaDir, { recursive: true });
+
+    fs.cpSync(path.join(ROOT, "cli", "bin"), path.join(debLibDir, "bin"), { recursive: true });
+    fs.cpSync(path.join(ROOT, "cli", "lib"), path.join(debLibDir, "lib"), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, "cli", "package.json"), path.join(debLibDir, "package.json"));
+    fs.writeFileSync(
+      path.join(debBinDir, "devpulse"),
+      `#!/usr/bin/env bash\nexec node /usr/local/lib/devpulse-cli/bin/devpulse.js "$@"\n`,
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(path.join(debMetaDir, "control"), debControlText, "utf8");
+
+    const debFile = path.join(outDir, `devpulse-cli_${version}_all.deb`);
+    execFileSync("dpkg-deb", ["--build", "--root-owner-group", debRoot, debFile], { stdio: "pipe" });
+    fs.rmSync(debRoot, { recursive: true, force: true });
+    artifacts.push(debFile);
+  } catch {
+    /* dpkg-deb unavailable on non-Debian hosts */
+  }
 
   // Optional real Windows Authenticode signing when osslsigncode + PFX are configured in CI
   if (

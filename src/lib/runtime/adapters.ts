@@ -59,6 +59,7 @@ export function getRuntimeAdapterStatus() {
     storageMode: process.env.DEVPULSE_STORAGE_MODE || (runtime === "kubernetes" ? "lean" : "edge"),
     airgapped: process.env.DEVPULSE_AIRGAPPED === "true",
     openfgaEnabled: Boolean(process.env.OPENFGA_API_URL?.trim()),
+    postgresRlsConfigured: Boolean(process.env.POSTGRES_DATABASE_URL?.trim()),
     clickhouseEnabled: Boolean(process.env.CLICKHOUSE_URL?.trim()),
     redisEnabled: Boolean(process.env.REDIS_URL?.trim()),
   };

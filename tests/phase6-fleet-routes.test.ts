@@ -235,3 +235,56 @@ test("syncAutoSyncGithubOrgs discovers new repositories under enabled org polici
     globalThis.fetch = originalFetch;
   }
 });
+
+test("executeReadOnlyTenantSql routes postgres_rls tenants through SET LOCAL app.current_org_id", async () => {
+  const { translateQMarksToPgParams, executeReadOnlyTenantSql, clearTenantDatabaseCache } = await import(
+    "../src/lib/db/tenant-router"
+  );
+  assert.equal(
+    translateQMarksToPgParams("SELECT id FROM error_events WHERE project_id = ? AND status = ? AND note = '?' LIMIT 10"),
+    "SELECT id FROM error_events WHERE project_id = $1 AND status = $2 AND note = '?' LIMIT 10"
+  );
+
+  const now = new Date().toISOString();
+  const orgId = "org_route_e2e";
+  await harness.dbClient.execute({
+    sql: `INSERT INTO tenant_databases (id, organization_id, isolation_mode, status, created_at, updated_at)
+          VALUES (?, ?, 'postgres_rls', 'active', ?, ?)
+          ON CONFLICT(organization_id) DO UPDATE SET isolation_mode = 'postgres_rls'`,
+    args: [`tdb_${orgId}`, orgId, now, now],
+  });
+  clearTenantDatabaseCache(orgId);
+
+  const executed: Array<{ sql: string; params?: unknown[] }> = [];
+  const mockPool = {
+    async connect() {
+      return {
+        async query(sql: string, params?: unknown[]) {
+          executed.push({ sql, params });
+          if (sql.includes("FROM error_events")) {
+            return { rows: [{ id: "err_pg_rls_1", project_id: harness.projectId }] };
+          }
+          return { rows: [] };
+        },
+        release() {},
+      };
+    },
+    async query() {
+      return { rows: [] };
+    },
+  };
+
+  const result = await executeReadOnlyTenantSql({
+    organizationId: orgId,
+    projectId: harness.projectId,
+    parameterizedSql: "SELECT id, project_id FROM error_events WHERE project_id = ? LIMIT 10",
+    args: [harness.projectId],
+    pgPoolOverride: mockPool,
+  });
+
+  assert.equal(result.isolationMode, "postgres_rls");
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].id, "err_pg_rls_1");
+  assert.ok(executed.some((e) => e.sql.includes("set_config('app.current_org_id', $1, true)") && e.params?.[0] === orgId));
+  assert.ok(executed.some((e) => e.sql.includes("WHERE project_id = $1")));
+});

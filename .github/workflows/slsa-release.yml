@@ -93,3 +93,109 @@ jobs:
               --title "DevPulse $TAG_NAME" \
               --generate-notes
           fi
+
+  macos-pkg-installer:
+    needs: release-sbom-provenance
+    runs-on: macos-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Build & Optionally Sign/Notarize macOS .pkg Installer
+        env:
+          APPLE_INSTALLER_P12_BASE64: ${{ secrets.APPLE_INSTALLER_P12_BASE64 }}
+          APPLE_INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_INSTALLER_P12_PASSWORD }}
+          APPLE_INSTALLER_IDENTITY: ${{ secrets.APPLE_INSTALLER_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          VER=$(node -e "console.log(require('./cli/package.json').version)")
+          mkdir -p pkg-root/usr/local/bin pkg-root/usr/local/lib/devpulse-cli dist/macos
+          cp -R cli/bin cli/lib cli/package.json pkg-root/usr/local/lib/devpulse-cli/
+          cat <<'SH' > pkg-root/usr/local/bin/devpulse
+          #!/usr/bin/env bash
+          exec node /usr/local/lib/devpulse-cli/bin/devpulse.js "$@"
+          SH
+          chmod +x pkg-root/usr/local/bin/devpulse
+          UNSIGNED_PKG="dist/macos/DevPulseCLI-${VER}-unsigned.pkg"
+          pkgbuild --root pkg-root --identifier in.ritualdev.devpulse.cli --version "$VER" "$UNSIGNED_PKG"
+          if [ -n "$APPLE_INSTALLER_P12_BASE64" ] && [ -n "$APPLE_INSTALLER_IDENTITY" ]; then
+            echo "$APPLE_INSTALLER_P12_BASE64" | base64 --decode > /tmp/apple-cert.p12
+            KEYCHAIN_PASS=$(openssl rand -hex 16)
+            security create-keychain -p "$KEYCHAIN_PASS" build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p "$KEYCHAIN_PASS" build.keychain
+            security import /tmp/apple-cert.p12 -k build.keychain -P "$APPLE_INSTALLER_P12_PASSWORD" -T /usr/bin/productsign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASS" build.keychain
+            SIGNED_PKG="dist/macos/DevPulseCLI-${VER}-signed.pkg"
+            productsign --sign "$APPLE_INSTALLER_IDENTITY" "$UNSIGNED_PKG" "$SIGNED_PKG"
+            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
+              xcrun notarytool submit "$SIGNED_PKG" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+              xcrun stapler staple "$SIGNED_PKG"
+            fi
+            rm -f /tmp/apple-cert.p12
+          fi
+
+      - name: Upload macOS .pkg to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: gh release upload "$TAG_NAME" dist/macos/*.pkg --clobber
+
+  windows-signed-installer:
+    needs: release-sbom-provenance
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Package & Optionally Authenticode-Sign Windows Intune Installer
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_CODESIGN_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
+        run: |
+          node scripts/package-enterprise-installers.mjs --out-dir dist/windows
+          $ps1 = Join-Path (Get-Location) "dist/windows/devpulse-enterprise-windows-intune.ps1"
+          if ($env:WINDOWS_CODESIGN_PFX_BASE64) {
+            $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_CODESIGN_PFX_BASE64)
+            $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+            $secPass = ConvertTo-SecureString $env:WINDOWS_CODESIGN_PASSWORD -AsPlainText -Force
+            $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxPath, $secPass)
+            $signedPs1 = Join-Path (Get-Location) "dist/windows/devpulse-enterprise-windows-intune-signed.ps1"
+            Copy-Item $ps1 $signedPs1
+            Set-AuthenticodeSignature -FilePath $signedPs1 -Certificate $cert -TimestampServer "http://timestamp.digicert.com" | Out-Null
+            Remove-Item $pfxPath -Force
+          }
+
+      - name: Upload Signed Windows Script to Release (when signed)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if (Test-Path "dist/windows/*-signed.ps1") {
+            gh release upload $env:TAG_NAME dist/windows/*-signed.ps1 --clobber
+          }
