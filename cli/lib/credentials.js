@@ -136,7 +136,7 @@ async function ensureFleetEnrolled({ endpoint, cliVersion, sdkVersion, rotateKey
       osPlatform: process.platform,
       osVersion: os.release(),
       arch: process.arch,
-      cliVersion: cliVersion || "1.0.2",
+      cliVersion: cliVersion || "1.0.3",
       sdkVersion: sdkVersion || undefined,
       username,
       rotateKey: Boolean(rotateKey),
