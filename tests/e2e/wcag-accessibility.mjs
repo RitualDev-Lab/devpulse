@@ -128,6 +128,19 @@ async function main() {
     await assertNoHorizontalOverflow(page, "Desktop /dashboard/logs?demo=1");
     await runAxeAudit(page, "Desktop /dashboard/logs?demo=1");
 
+    // 3b. Admin Fleet, Policy & Deploy Console (Desktop Demo)
+    const adminRes = await page.goto(`${BASE_URL}/dashboard/admin?demo=1`, { waitUntil: "networkidle" });
+    assert.ok(adminRes && adminRes.status() < 400, "Admin demo must return HTTP < 400");
+    const fleetTabBtn = page.getByRole("button", { name: /Fleet, Policy & Deploy/i }).first();
+    await fleetTabBtn.click();
+    await page.getByRole("button", { name: /MDM 1-Click Rollout/i }).first().waitFor({ state: "visible", timeout: 5000 });
+    await assertNoHorizontalOverflow(page, "Desktop /dashboard/admin?demo=1 (Fleet)");
+    await runAxeAudit(page, "Desktop /dashboard/admin?demo=1 (Fleet MDM)");
+    for (const subLabel of ["Fleet Inventory", "Org Policy JSON", "Cloud & Self-Host"]) {
+      await page.getByRole("button", { name: new RegExp(subLabel, "i") }).first().click();
+      await runAxeAudit(page, `Desktop /dashboard/admin?demo=1 (${subLabel})`);
+    }
+
     // 4. Mobile Viewport (< 768px): Single-column stacking + zero overflow + Axe WCAG 2.2
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/dashboard?demo=1`, { waitUntil: "networkidle" });

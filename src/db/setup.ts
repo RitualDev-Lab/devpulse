@@ -339,6 +339,7 @@ export async function initDb(targetClient?: typeof DefaultClientType) {
       user_id TEXT NOT NULL,
       actor_username TEXT NOT NULL,
       organization_id TEXT,
+      workspace_id TEXT,
       project_id TEXT,
       action TEXT NOT NULL,
       resource_type TEXT NOT NULL,
@@ -1021,6 +1022,62 @@ export async function initDb(targetClient?: typeof DefaultClientType) {
     CREATE INDEX IF NOT EXISTS idx_unified_events_project_kind_occurred
     ON unified_events(project_id, kind, occurred_at);
   `).catch(() => {});
+
+  await dbClient.execute(`
+    CREATE TABLE IF NOT EXISTS fleet_enrollment_tokens (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      created_by_user_id TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT 'MDM Fleet Enrollment',
+      token_prefix TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'active',
+      max_devices INTEGER NOT NULL DEFAULT 1000,
+      expires_at TEXT,
+      last_used_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+  `);
+  await dbClient.execute(`
+    CREATE TABLE IF NOT EXISTS fleet_devices (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      enrollment_token_id TEXT REFERENCES fleet_enrollment_tokens(id) ON DELETE SET NULL,
+      telemetry_key_id TEXT,
+      hostname TEXT NOT NULL,
+      os_platform TEXT NOT NULL,
+      os_version TEXT,
+      arch TEXT,
+      cli_version TEXT NOT NULL DEFAULT '1.0.2',
+      sdk_version TEXT,
+      username TEXT,
+      machine_fingerprint TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      revoked_at TEXT,
+      revoked_by_user_id TEXT,
+      last_seen_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      enrolled_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+  `);
+  await dbClient.execute(`
+    CREATE INDEX IF NOT EXISTS idx_fleet_devices_org_status
+    ON fleet_devices(organization_id, status, last_seen_at);
+  `).catch(() => {});
+  await dbClient.execute(`
+    CREATE TABLE IF NOT EXISTS org_policies (
+      organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+      enforce_pii_scrubbing INTEGER NOT NULL DEFAULT 1,
+      approved_preset TEXT NOT NULL DEFAULT 'saas',
+      approved_modules_json TEXT,
+      mcp_allowed_tools_json TEXT,
+      auto_sync_github_org INTEGER NOT NULL DEFAULT 0,
+      github_org_login TEXT,
+      updated_by_user_id TEXT,
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+  `);
 
   console.log("DevPulse Database tables verified successfully.");
 }
