@@ -18,6 +18,7 @@ import {
   type DetectedStackManifest,
   type ScannedRepoResult,
 } from "@/lib/scanner/manifest-scanner";
+import type { LockfileScanSummary } from "@/lib/scanner/lockfiles";
 import { buildDevPulseJsonFromProject, type DevPulseJsonManifest } from "@/lib/manifest/devpulse-json";
 import type { StackPresetId } from "@/lib/dashboard/presets";
 import type { ModuleId } from "@/lib/modules/types";
@@ -56,6 +57,7 @@ export interface ZeroCodeConnectPlan {
     connectors: DetectedConnectorPackage[];
   };
   detectedStacks: DetectedStackManifest[];
+  dependencyGraph?: LockfileScanSummary;
   suggestedPreset: StackPresetId;
   suggestedModules: ModuleId[];
   manifest: DevPulseJsonManifest;
@@ -278,6 +280,7 @@ function buildPlanFromScannedRepo(scanned: ScannedRepoResult, gitProvider: GitPr
     },
     registrySources,
     detectedStacks: scanned.detectedStacks,
+    ...(scanned.dependencyGraph ? { dependencyGraph: scanned.dependencyGraph } : {}),
     suggestedPreset: scanned.suggestedPreset,
     suggestedModules: scanned.suggestedModules,
     manifest,

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import type { CveSeverity, SbomInventoryReport, SbomVulnerability } from "@/lib/security/sbom";
+import type { RuntimeTaintSummary } from "@/lib/security/runtime-taint";
 import type { ServiceTopologySnapshot } from "@/lib/idp/topology";
 import { analyzeSupplyChainBehavior } from "@/lib/security/watchdog";
 import { ForceGraph3DCard } from "@/components/charts/ForceGraph3DCard";
@@ -25,6 +26,7 @@ import { EChartCard } from "@/components/charts/EChartCard";
 import { buildSbomSunburstOption } from "@/lib/charts/echarts-builders";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { useWorkspaceData } from "../WorkspaceCacheContext";
+import { DependencyGraphPanel } from "../DependencyGraphPanel";
 
 interface EnrichedVulnerability extends SbomVulnerability {
   fixIssueUrl?: string | null;
@@ -34,8 +36,10 @@ interface EnrichedReport extends SbomInventoryReport {
   packages: Array<
     SbomInventoryReport["packages"][number] & {
       vulnerabilities: EnrichedVulnerability[];
+      runtimeTaint?: RuntimeTaintSummary;
     }
   >;
+  runtimeTaintedCount?: number;
   githubRepo?: string | null;
 }
 
@@ -459,13 +463,14 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
                   <th className="px-4 py-2.5">Version</th>
                   <th className="px-4 py-2.5">License / SPDX</th>
                   <th className="px-4 py-2.5">OpenSSF Scorecard</th>
+                  <th className="px-4 py-2.5">Runtime Taint</th>
                   <th className="px-4 py-2.5">CVEs</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60">
                 {filteredPackages.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-6 text-center text-zinc-500">
+                    <td colSpan={8} className="px-4 py-6 text-center text-zinc-500">
                       No SBOM dependencies match the active filter.
                     </td>
                   </tr>
@@ -505,6 +510,20 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
                           </span>
                         ) : (
                           <span className="text-zinc-500">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {pkg.runtimeTaint?.activeInProd ? (
+                          <span
+                            title={pkg.runtimeTaint.matchedFrame || undefined}
+                            className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-200 font-mono text-[10px] font-bold"
+                          >
+                            ACTIVE ({pkg.runtimeTaint.crashCount})
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-500 font-mono text-[10px]">
+                            Idle
+                          </span>
                         )}
                       </td>
                       <td className="px-4 py-2.5 font-mono">
@@ -653,6 +672,9 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
             </div>
           </section>
         )}
+
+        {/* Phase 1: Transitive Lockfile Dependency Graph */}
+        <DependencyGraphPanel projectId={project.id} isDemo={isDemo} />
 
         {/* CVE Advisory Detail Slide-Over Drawer */}
         {inspectedVuln && (

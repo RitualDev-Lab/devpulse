@@ -4,17 +4,15 @@ This document defines the deployment topology, storage modes, database tenant is
 
 ---
 
-## 1. Active Runtime Storage & Enterprise Adapter Modules (`src/db/enterprise-adapter.ts`)
+## 1. Active Runtime Storage & Selectable Enterprise Topologies (`src/db/index.ts`, `src/db/postgres-oltp.ts`, `src/db/enterprise-adapter.ts`)
 
-By default, DevPulse's active Drizzle runtime (`src/db/index.ts`) runs on **Turso / self-hosted `libsql-server` + Cloudflare R2** (`edge` mode) for sub-50ms global edge deployments and `docker-compose.yml` self-hosting.
-
-Enterprise VPC helper modules (`src/db/enterprise-adapter.ts`, `src/db/postgres-rls.ts`, `drizzle/pg-rls-migration.sql`, `src/lib/security/openfga.ts`) provide tested scaffolding for regulated environments extending into dedicated Postgres / ClickHouse / OpenFGA topologies:
+DevPulse's primary OLTP database runtime (`src/db/index.ts`) supports selectable backends driven by `DEVPULSE_STORAGE_MODE`:
 
 | Mode | Relational Store | Analytical Time-Series Store | Object Store | Integration Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **`edge`** (active default) | Managed Turso / self-hosted `libsql-server` | Hourly rollup tables + Analytics Engine | Cloudflare R2 (`DEVPULSE_R2` + S3-compatible) | **Active runtime default** (Workers, Docker Compose, Helm) |
-| **`lean`** | PostgreSQL 16 + `FORCE RLS` | TimescaleDB / Indexed Partitions | AWS S3 / MinIO | Adapter helpers & RLS SQL provided (`withTenantTx`) |
-| **`scale`** | PostgreSQL 16 + `FORCE RLS` | ClickHouse cluster | AWS S3 / MinIO | Adapter helpers & Terraform VPC SG scaffolding provided |
+| **`edge`** (default) | Managed Turso / self-hosted `libsql-server` | Hourly rollup tables + Analytics Engine | Cloudflare R2 (`DEVPULSE_R2` + S3-compatible) | **Active runtime default** (Workers, Docker Compose, Helm) |
+| **`lean`** | PostgreSQL 16 + `FORCE ROW LEVEL SECURITY` (`postgres-oltp.ts`) | Indexed PostgreSQL / TimescaleDB partitions | AWS S3 / MinIO | **Selectable primary OLTP runtime** (`DEVPULSE_STORAGE_MODE=lean` + `POSTGRES_DATABASE_URL`) |
+| **`scale`** | PostgreSQL 16 + `FORCE ROW LEVEL SECURITY` (`postgres-oltp.ts`) | ClickHouse OLAP (`unified_events`, `otel_spans`, `error_events`) | AWS S3 / MinIO | **Selectable primary OLTP + ClickHouse OLAP runtime** (`DEVPULSE_STORAGE_MODE=scale` + `CLICKHOUSE_URL`) |
 
 ---
 

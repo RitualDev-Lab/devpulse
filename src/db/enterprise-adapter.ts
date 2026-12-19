@@ -277,3 +277,87 @@ export class EnterpriseDataPlane {
     throw new Error("No enterprise PostgreSQL or ClickHouse backend configured");
   }
 }
+
+export function getEnterpriseDataPlane(
+  env: Record<string, string | undefined> = process.env,
+  pgPoolOverride?: PgPoolLike,
+  fetchFn: typeof fetch = fetch,
+): EnterpriseDataPlane {
+  return new EnterpriseDataPlane(env, pgPoolOverride, fetchFn);
+}
+
+/**
+ * Dual-writes unified telemetry events into ClickHouse `unified_events` when `DEVPULSE_STORAGE_MODE=scale`
+ * and `CLICKHOUSE_URL` are configured. No-ops cleanly in `edge` and `lean` modes.
+ */
+export async function mirrorUnifiedEventsToClickHouse(
+  params: {
+    organizationId: string;
+    projectId: string;
+    events: Array<{
+      id: string;
+      kind: string;
+      name: string;
+      path?: string | null;
+      amountMinor?: number | null;
+      currency?: string | null;
+      occurredAt: string;
+    }>;
+  },
+  env: Record<string, string | undefined> = process.env,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ inserted: number }> {
+  const cfg = resolveEnterpriseStorageConfig(env);
+  if (cfg.mode !== "scale" || !cfg.clickhouseUrl || params.events.length === 0) {
+    return { inserted: 0 };
+  }
+  const chUrlObj = new URL(cfg.clickhouseUrl);
+  if (!chUrlObj.username && env.CLICKHOUSE_USER?.trim()) {
+    chUrlObj.username = env.CLICKHOUSE_USER.trim();
+  }
+  if (!chUrlObj.password && env.CLICKHOUSE_PASSWORD?.trim()) {
+    chUrlObj.password = env.CLICKHOUSE_PASSWORD.trim();
+  }
+  const rows = params.events.map((ev) => ({
+    organization_id: params.organizationId,
+    project_id: params.projectId,
+    event_id: ev.id,
+    kind: ev.kind,
+    name: ev.name,
+    route: ev.path ?? "",
+    country: "XX",
+    duration_ms: 0,
+    amount_minor: typeof ev.amountMinor === "number" ? ev.amountMinor : 0,
+    currency: ev.currency ?? "",
+    created_at: ev.occurredAt.replace("T", " ").replace(/Z$/, ""),
+  }));
+  return insertClickHouseJsonEachRow(chUrlObj.toString(), "unified_events", rows, fetchFn);
+}
+
+export async function checkEnterpriseStorageHealth(
+  env: Record<string, string | undefined> = process.env,
+  fetchFn: typeof fetch = fetch,
+): Promise<{
+  mode: EnterpriseStorageMode;
+  clickhouseConfigured: boolean;
+  clickhouseHealthy: boolean | null;
+}> {
+  const cfg = resolveEnterpriseStorageConfig(env);
+  const clickhouseConfigured = Boolean(cfg.clickhouseUrl);
+  if (cfg.mode !== "scale" || !cfg.clickhouseUrl) {
+    return { mode: cfg.mode, clickhouseConfigured, clickhouseHealthy: null };
+  }
+  try {
+    const chUrlObj = new URL(cfg.clickhouseUrl);
+    if (!chUrlObj.username && env.CLICKHOUSE_USER?.trim()) {
+      chUrlObj.username = env.CLICKHOUSE_USER.trim();
+    }
+    if (!chUrlObj.password && env.CLICKHOUSE_PASSWORD?.trim()) {
+      chUrlObj.password = env.CLICKHOUSE_PASSWORD.trim();
+    }
+    await queryClickHouse(chUrlObj.toString(), "SELECT 1 AS ok", {}, fetchFn);
+    return { mode: cfg.mode, clickhouseConfigured: true, clickhouseHealthy: true };
+  } catch {
+    return { mode: cfg.mode, clickhouseConfigured: true, clickhouseHealthy: false };
+  }
+}

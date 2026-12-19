@@ -12,6 +12,7 @@ import { LanguageSdkTabs } from "../LanguageSdkTabs";
 import { SmartAlertsPanel } from "../widgets/SmartAlertsPanel";
 import { GeoErrorHeatmap } from "../widgets/GeoErrorHeatmap";
 import { DeploymentsPanel } from "../widgets/DeploymentsPanel";
+import { CommitImpactPanel } from "../CommitImpactPanel";
 
 export function CrashesFullView({ workspace }: { workspace: LoadedWorkspaceReady }) {
   const { initialData, projects, customDomain, storageTier, isDemo } = workspace;
@@ -65,6 +66,7 @@ export function CrashesFullView({ workspace }: { workspace: LoadedWorkspaceReady
             releases={initialData.releases || []}
             githubRepo={project.githubRepo}
           />
+          <CommitImpactPanel projectId={project.id} isDemo={isDemo} />
           <LanguageSdkTabs
             apiKey={project.telemetryApiKey}
             projectSlug={project.slug}

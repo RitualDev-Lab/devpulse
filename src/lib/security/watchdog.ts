@@ -4,13 +4,25 @@
  * across packages monitored by DevPulse.
  */
 
+import type { CapabilityHit, PackageCapabilityReport } from "@/lib/security/archive-scanner";
+
 export type WatchdogSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export interface WatchdogFinding {
   id: string;
   packageName: string;
   ecosystem: string;
-  category: "install_script" | "typosquat" | "provenance" | "license";
+  category:
+    | "install_script"
+    | "typosquat"
+    | "provenance"
+    | "license"
+    | "network_access"
+    | "filesystem_access"
+    | "shell_exec"
+    | "env_read"
+    | "obfuscated_code"
+    | "native_binary";
   severity: WatchdogSeverity;
   title: string;
   detail: string;
@@ -26,6 +38,7 @@ export interface WatchdogInputPackage {
   sourceRepo?: string | null;
   scripts?: Record<string, string> | null;
   recentMaintainerChange?: boolean;
+  capabilities?: PackageCapabilityReport | null;
 }
 
 const POPULAR_ANCHORS: Record<string, string[]> = {
@@ -80,9 +93,13 @@ export function analyzeSupplyChainBehavior(packages: WatchdogInputPackage[]): Wa
     const eco = pkg.ecosystem.toLowerCase();
     const pkgLower = pkg.packageName.toLowerCase().trim();
 
-    // 1. Install-script lifecycle inspection
-    if (pkg.scripts) {
-      for (const [hook, cmd] of Object.entries(pkg.scripts)) {
+    // 1. Install-script lifecycle inspection (merge tarball package.json scripts if discovered)
+    const mergedScripts = {
+      ...(pkg.capabilities?.packageScripts || {}),
+      ...(pkg.scripts || {}),
+    };
+    if (Object.keys(mergedScripts).length > 0) {
+      for (const [hook, cmd] of Object.entries(mergedScripts)) {
         if (!/^(pre|post)?install$/i.test(hook) || typeof cmd !== "string") continue;
         let matchedDanger = false;
         for (const rule of DANGEROUS_SCRIPT_PATTERNS) {
@@ -158,6 +175,29 @@ export function analyzeSupplyChainBehavior(packages: WatchdogInputPackage[]): Wa
         detail: `${pkg.packageName} lacks hardened branch protection or signed release workflows.`,
         recommendation: "Enable Dependabot SHA pinning and binary provenance checks in CI.",
       });
+    }
+
+    // 4. Archive / source behavioral capability signals
+    if (pkg.capabilities?.hits?.length) {
+      const seenCap = new Set<string>();
+      for (const hit of pkg.capabilities.hits as CapabilityHit[]) {
+        const capKey = `${hit.capability}:${hit.severity}`;
+        if (seenCap.has(capKey)) continue;
+        seenCap.add(capKey);
+        findings.push({
+          id: `cap:${eco}:${pkg.packageName}:${hit.capability}:${hit.severity}`,
+          packageName: pkg.packageName,
+          ecosystem: eco,
+          category: hit.capability,
+          severity: hit.severity,
+          title: `${hit.capability.replace(/_/g, " ")} detected in ${pkg.packageName}`,
+          detail: `${hit.detail} (in ${hit.file})`,
+          recommendation:
+            hit.severity === "CRITICAL" || hit.severity === "HIGH"
+              ? "Inspect package archive source before approving PR or running lifecycle hooks."
+              : "Confirm this capability is expected for the package's purpose.",
+        });
+      }
     }
   }
 

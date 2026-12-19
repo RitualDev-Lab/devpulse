@@ -7,26 +7,69 @@ metadata:
     {{- include "devpulse.labels" . | nindent 4 }}
 data:
   rls_policies.sql: |
-    -- DevPulse Enterprise Zero-Egress PostgreSQL Row-Level Security
-    ALTER TABLE IF EXISTS projects ENABLE ROW LEVEL SECURITY;
-    ALTER TABLE IF EXISTS error_events ENABLE ROW LEVEL SECURITY;
-    ALTER TABLE IF EXISTS pageviews ENABLE ROW LEVEL SECURITY;
-    ALTER TABLE IF EXISTS structured_logs ENABLE ROW LEVEL SECURITY;
-    ALTER TABLE IF EXISTS otel_traces ENABLE ROW LEVEL SECURITY;
+    -- DevPulse Enterprise Zero-Egress PostgreSQL Row-Level Security (FORCE ROW LEVEL SECURITY)
+    -- Matches src/db/postgres-rls.ts (`app.current_org_id`) and drizzle/pg-rls-migration.sql.
+    DO $$
+    DECLARE
+      direct_tbl text;
+      child_tbl text;
+    BEGIN
+      FOREACH direct_tbl IN ARRAY ARRAY[
+        'projects',
+        'workspaces',
+        'organization_members',
+        'audit_logs',
+        'saml_config',
+        'scim_tokens',
+        'saml_sessions',
+        'tenant_databases',
+        'fleet_enrollment_tokens',
+        'fleet_devices',
+        'org_policies'
+      ]
+      LOOP
+        EXECUTE format('ALTER TABLE IF EXISTS %I ENABLE ROW LEVEL SECURITY;', direct_tbl);
+        EXECUTE format('ALTER TABLE IF EXISTS %I FORCE ROW LEVEL SECURITY;', direct_tbl);
+        EXECUTE format('DROP POLICY IF EXISTS devpulse_tenant_isolation ON %I;', direct_tbl);
+        EXECUTE format(
+          'CREATE POLICY devpulse_tenant_isolation ON %I USING (organization_id = current_setting(''app.current_org_id'', true)) WITH CHECK (organization_id = current_setting(''app.current_org_id'', true));',
+          direct_tbl
+        );
+      END LOOP;
 
-    DROP POLICY IF EXISTS devpulse_tenant_isolation_projects ON projects;
-    CREATE POLICY devpulse_tenant_isolation_projects ON projects
-      USING (organization_id = current_setting('app.current_tenant_id', true));
-
-    DROP POLICY IF EXISTS devpulse_tenant_isolation_errors ON error_events;
-    CREATE POLICY devpulse_tenant_isolation_errors ON error_events
-      USING (project_id IN (
-        SELECT id FROM projects WHERE organization_id = current_setting('app.current_tenant_id', true)
-      ));
-
-    DROP POLICY IF EXISTS devpulse_tenant_isolation_logs ON structured_logs;
-    CREATE POLICY devpulse_tenant_isolation_logs ON structured_logs
-      USING (project_id IN (
-        SELECT id FROM projects WHERE organization_id = current_setting('app.current_tenant_id', true)
-      ));
+      FOREACH child_tbl IN ARRAY ARRAY[
+        'daily_metrics',
+        'metrics_hourly',
+        'error_events',
+        'crash_issues',
+        'crash_issue_users',
+        'pageviews',
+        'unified_events',
+        'deployments',
+        'project_releases',
+        'source_maps',
+        'structured_logs',
+        'mcp_tool_calls',
+        'telemetry_keys',
+        'otel_traces',
+        'otel_spans',
+        'uptime_monitors',
+        'uptime_incidents',
+        'alert_rules',
+        'alert_incidents',
+        'feature_flags',
+        'flag_exposures',
+        'project_dependency_nodes',
+        'project_dependency_edges'
+      ]
+      LOOP
+        EXECUTE format('ALTER TABLE IF EXISTS %I ENABLE ROW LEVEL SECURITY;', child_tbl);
+        EXECUTE format('ALTER TABLE IF EXISTS %I FORCE ROW LEVEL SECURITY;', child_tbl);
+        EXECUTE format('DROP POLICY IF EXISTS devpulse_tenant_isolation ON %I;', child_tbl);
+        EXECUTE format(
+          'CREATE POLICY devpulse_tenant_isolation ON %I USING (EXISTS (SELECT 1 FROM projects p WHERE p.id = project_id AND p.organization_id = current_setting(''app.current_org_id'', true))) WITH CHECK (EXISTS (SELECT 1 FROM projects p WHERE p.id = project_id AND p.organization_id = current_setting(''app.current_org_id'', true)));',
+          child_tbl
+        );
+      END LOOP;
+    END $$;
 {{- end }}

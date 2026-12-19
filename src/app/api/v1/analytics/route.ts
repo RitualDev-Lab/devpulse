@@ -16,11 +16,9 @@ import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { validateUnifiedEvent } from "@/lib/events/contract";
 import { insertUnifiedEvents } from "@/lib/events/store";
 import { normalizeAttribution } from "@/lib/revenue/attribution";
+import { buildBotTrafficSummary, classifyUserAgent } from "@/lib/analytics/bot-classify";
 
 export const dynamic = "force-dynamic";
-
-const BOT_UA_REGEX =
-  /\b(bot|crawler|spider|slurp|headlesschrome|puppeteer|playwright|selenium|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|bingpreview|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|whatsapp|telegrambot|bytespider|gptbot|claudebot|anthropic-ai|ccbot|semrush|ahrefs|mj12bot|dotbot|petalbot|yandex)\b|^(curl|wget|python-requests|python-urllib|go-http-client|node-fetch|undici|axios)\b/i;
 
 export async function OPTIONS() {
   return corsPreflightResponse("GET, POST, OPTIONS");
@@ -95,43 +93,77 @@ export async function GET(req: NextRequest) {
       countQueries.push(`(SELECT COUNT(*) FROM ${nameParam}) AS step_${i}`);
     }
 
-    const [engagementRes, sessionTotalsRes, retentionRes, funnelRes] = await Promise.all([
-      client.execute({
-        sql: `SELECT date(created_at) AS date, COUNT(DISTINCT session_id) AS sessions, COUNT(*) AS events
-          FROM pageviews WHERE project_id = ? AND date(created_at) >= ? AND session_id IS NOT NULL
-          GROUP BY date(created_at) ORDER BY date ASC`,
-        args: [projectId, cutoff],
-      }),
-      client.execute({
-        sql: `SELECT COUNT(DISTINCT session_id) AS total_sessions FROM pageviews
-          WHERE project_id = ? AND date(created_at) >= ? AND session_id IS NOT NULL`,
-        args: [projectId, cutoff],
-      }),
-      client.execute({
-        sql: `WITH cohort AS (
-            SELECT visitor_id, MIN(date(created_at)) AS cohort_day
-            FROM pageviews WHERE project_id = ? AND visitor_id IS NOT NULL
-              AND date(created_at) >= date('now', '-37 days')
-            GROUP BY visitor_id
-          ), mature AS (
-            SELECT visitor_id, cohort_day FROM cohort WHERE cohort_day <= date('now', '-7 days')
-          ), retained AS (
-            SELECT DISTINCT m.visitor_id FROM mature m JOIN pageviews p
-              ON p.project_id = ? AND p.visitor_id = m.visitor_id
-              AND date(p.created_at) > m.cohort_day
-              AND date(p.created_at) <= date(m.cohort_day, '+7 days')
-          )
-          SELECT (SELECT COUNT(*) FROM mature) AS cohort_users,
-            (SELECT COUNT(*) FROM retained) AS retained_users`,
-        args: [projectId, projectId],
-      }),
-      events.length > 0
-        ? client.execute({
-            sql: `WITH ${ctes.join(", ")} SELECT ${countQueries.join(", ")}`,
-            args: params,
+    const [engagementRes, sessionTotalsRes, retentionRes, funnelRes, botHourlyRes, botEventsRes] =
+      await Promise.all([
+        client.execute({
+          sql: `SELECT date(created_at) AS date, COUNT(DISTINCT session_id) AS sessions, COUNT(*) AS events
+            FROM pageviews WHERE project_id = ? AND date(created_at) >= ? AND session_id IS NOT NULL
+            GROUP BY date(created_at) ORDER BY date ASC`,
+          args: [projectId, cutoff],
+        }),
+        client.execute({
+          sql: `SELECT COUNT(DISTINCT session_id) AS total_sessions FROM pageviews
+            WHERE project_id = ? AND date(created_at) >= ? AND session_id IS NOT NULL`,
+          args: [projectId, cutoff],
+        }),
+        client.execute({
+          sql: `WITH cohort AS (
+              SELECT visitor_id, MIN(date(created_at)) AS cohort_day
+              FROM pageviews WHERE project_id = ? AND visitor_id IS NOT NULL
+                AND date(created_at) >= date('now', '-37 days')
+              GROUP BY visitor_id
+            ), mature AS (
+              SELECT visitor_id, cohort_day FROM cohort WHERE cohort_day <= date('now', '-7 days')
+            ), retained AS (
+              SELECT DISTINCT m.visitor_id FROM mature m JOIN pageviews p
+                ON p.project_id = ? AND p.visitor_id = m.visitor_id
+                AND date(p.created_at) > m.cohort_day
+                AND date(p.created_at) <= date(m.cohort_day, '+7 days')
+            )
+            SELECT (SELECT COUNT(*) FROM mature) AS cohort_users,
+              (SELECT COUNT(*) FROM retained) AS retained_users`,
+          args: [projectId, projectId],
+        }),
+        events.length > 0
+          ? client.execute({
+              sql: `WITH ${ctes.join(", ")} SELECT ${countQueries.join(", ")}`,
+              args: params,
+            })
+          : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
+        client
+          .execute({
+            sql: `SELECT source_type, SUM(hits) AS hits FROM metrics_hourly
+              WHERE project_id = ? AND source_type IN ('ai_crawler', 'search_crawler', 'automated_bot')
+                AND substr(hour_bucket, 1, 10) >= ?
+              GROUP BY source_type`,
+            args: [projectId, cutoff],
           })
-        : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
-    ]);
+          .catch(() => ({ rows: [] as Array<Record<string, unknown>> })),
+        client
+          .execute({
+            sql: `SELECT name, json_extract(properties_json, '$.botKind') AS bot_kind, COUNT(*) AS cnt
+              FROM unified_events
+              WHERE project_id = ? AND kind = 'custom' AND name LIKE 'bot_crawl:%'
+                AND substr(occurred_at, 1, 10) >= ?
+              GROUP BY name, bot_kind ORDER BY cnt DESC LIMIT 12`,
+            args: [projectId, cutoff],
+          })
+          .catch(() => ({ rows: [] as Array<Record<string, unknown>> })),
+      ]);
+
+    const totalSessions = Number(sessionTotalsRes.rows[0]?.total_sessions || 0);
+    const botTraffic = buildBotTrafficSummary({
+      humanSessions: totalSessions,
+      hourlyBotRows: botHourlyRes.rows.map((r) => ({
+        sourceType: String(r.source_type || ""),
+        hits: Number(r.hits || 0),
+      })),
+      botCrawlEventRows: botEventsRes.rows.map((r) => ({
+        name: String(r.name || ""),
+        botKind: typeof r.bot_kind === "string" ? r.bot_kind : null,
+        count: Number(r.cnt || 0),
+      })),
+    });
 
     const retention = (retentionRes.rows[0] || {}) as Record<string, unknown>;
     const cohortUsers = Number(retention.cohort_users || 0);
@@ -139,7 +171,8 @@ export async function GET(req: NextRequest) {
     const counts = events.map((_, index) => Number((funnelRes.rows[0] as Record<string, unknown> | undefined)?.[`step_${index}`] || 0));
     return NextResponse.json({
       days,
-      totalSessions: Number(sessionTotalsRes.rows[0]?.total_sessions || 0),
+      totalSessions,
+      botTraffic,
       sessionsByDay: engagementRes.rows.map((row) => ({
         date: String(row.date), sessions: Number(row.sessions || 0), events: Number(row.events || 0),
       })),
@@ -194,10 +227,7 @@ export async function POST(req: NextRequest) {
       ? String(body.sourceType || body.source_type)
       : "web";
 
-    // 2. Drop automated bots/crawlers on web beacons cleanly (still allow explicit CLI/app beacons)
-    if (sourceType === "web" && userAgent && BOT_UA_REGEX.test(userAgent)) {
-      return corsJsonResponse({ success: true, accepted: false, filtered: "bot" }, 202);
-    }
+    const uaClass = sourceType === "web" ? classifyUserAgent(userAgent) : { kind: "human" as const, botName: null };
 
     // Prefer dedicated frontend read-only `writeKey` (`dp_pub_*`), with slug/id/legacy apiKey compat
     const projectIdentifier =
@@ -222,6 +252,58 @@ export async function POST(req: NextRequest) {
 
     if (!project) {
       return corsJsonResponse({ error: "Project not found" }, 404);
+    }
+
+    // 2. Separate AI crawlers (GPTBot, ClaudeBot) & search bots cleanly without polluting human funnels
+    if (uaClass.kind !== "human") {
+      const botNowIso = new Date().toISOString();
+      const botHourBucket = botNowIso.slice(0, 13);
+      const botHourlyId = `mh_${project.id}_${botHourBucket}_${uaClass.kind}`;
+      const botPath = String(body.path || "/").slice(0, 255);
+      await ensurePhase4Schema().catch(() => {});
+      await db
+        .insert(metricsHourly)
+        .values({
+          id: botHourlyId,
+          projectId: project.id,
+          hourBucket: botHourBucket,
+          sourceType: uaClass.kind,
+          hits: 1,
+          updatedAt: botNowIso,
+        })
+        .onConflictDoUpdate({
+          target: metricsHourly.id,
+          set: {
+            hits: sql`${metricsHourly.hits} + 1`,
+            updatedAt: botNowIso,
+          },
+        })
+        .catch(() => {});
+
+      const botUnified = validateUnifiedEvent({
+        id: `bot_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        kind: "custom",
+        name: `bot_crawl:${uaClass.botName || uaClass.kind}`,
+        occurredAt: botNowIso,
+        path: botPath,
+        properties: {
+          botKind: uaClass.kind,
+          botName: uaClass.botName || uaClass.kind,
+        },
+      });
+      if (botUnified.ok) {
+        await insertUnifiedEvents(client, project.id, [botUnified.event]).catch(() => {});
+      }
+
+      return corsJsonResponse(
+        {
+          success: true,
+          accepted: false,
+          filtered: uaClass.kind,
+          botName: uaClass.botName,
+        },
+        202
+      );
     }
 
     const quota = await enforceMonthlyEventQuota({

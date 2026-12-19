@@ -7,6 +7,8 @@ import { resolveProjectAccess } from "@/lib/security/rbac";
 import { isPublicDemoProject } from "@/lib/security/demo-project";
 import { readProjectSnapshots } from "@/lib/dashboard/snapshots";
 import { buildFixSuggestionUrl, buildProjectSbomReport } from "@/lib/security/sbom";
+import { readProjectDependencyGraph } from "@/lib/security/dependency-graph";
+import { loadProjectRuntimeTaint } from "@/lib/security/runtime-taint";
 import { getUserGitHubAccessToken } from "@/lib/security/github-ownership";
 import { decryptSecret } from "@/lib/security/crypto";
 import { recordAuditEvent } from "@/lib/security/audit";
@@ -57,8 +59,27 @@ export async function GET(req: NextRequest) {
       extraPackages: snap.extraPackages,
     });
 
+    const dependencyGraph = await readProjectDependencyGraph(proj.id).catch(() => null);
+    const allCandidates = [
+      ...report.packages.map((p) => ({ ecosystem: p.ecosystem, packageName: p.packageName })),
+      ...(dependencyGraph?.nodes.map((n) => ({
+        ecosystem: n.ecosystem,
+        packageName: n.packageName,
+      })) || []),
+    ];
+    const taintMap = await loadProjectRuntimeTaint(proj.id, allCandidates).catch(() => new Map());
+
     const enrichedPackages = report.packages.map((pkg) => ({
       ...pkg,
+      runtimeTaint: taintMap.get(`${pkg.ecosystem}:${pkg.packageName}`) || {
+        status: "UNREACHABLE_OR_IDLE",
+        activeInProd: false,
+        crashCount: 0,
+        unresolvedCrashCount: 0,
+        lastSeenAt: null,
+        sampleErrorName: null,
+        matchedFrame: null,
+      },
       vulnerabilities: pkg.vulnerabilities.map((v) => ({
         ...v,
         fixIssueUrl: buildFixSuggestionUrl({
@@ -71,10 +92,32 @@ export async function GET(req: NextRequest) {
       })),
     }));
 
+    const taintedNodes = dependencyGraph
+      ? {
+          ...dependencyGraph,
+          nodes: dependencyGraph.nodes.map((n) => ({
+            ...n,
+            runtimeTaint: taintMap.get(`${n.ecosystem}:${n.packageName}`) || {
+              status: "UNREACHABLE_OR_IDLE",
+              activeInProd: false,
+              crashCount: 0,
+              unresolvedCrashCount: 0,
+              lastSeenAt: null,
+              sampleErrorName: null,
+              matchedFrame: null,
+            },
+          })),
+        }
+      : null;
+
+    const runtimeTaintedCount = Array.from(taintMap.values()).filter((t) => t.activeInProd).length;
+
     return NextResponse.json({
       ...report,
       packages: enrichedPackages,
+      runtimeTaintedCount,
       githubRepo: proj.githubRepo,
+      ...(taintedNodes ? { dependencyGraph: taintedNodes } : {}),
     });
   } catch (err) {
     console.error("GET /api/v1/security/sbom error:", err);

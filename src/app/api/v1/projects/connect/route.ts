@@ -22,6 +22,7 @@ import {
 import { serializeEnabledModulesJson } from "@/lib/dashboard/project-modules";
 import { isValidModuleId, type ModuleId } from "@/lib/modules/registry";
 import { apiError } from "@/lib/security/api-error";
+import { enrichAndPersistDependencyGraph } from "@/lib/security/dependency-graph";
 import { ensurePrimaryKeyHashRecorded } from "@/lib/security/api-keys";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { encryptSecret } from "@/lib/security/crypto";
@@ -263,11 +264,23 @@ export async function POST(request: Request) {
       .where(eq(projects.id, projectId))
       .limit(1);
 
-    // Hydrate Git + Registry snapshots immediately so zero-code repos show data on first render
+    // Hydrate Git + Registry snapshots and persist transitive lockfile dependency graph immediately
+    let dependencyGraphReport = null;
     if (created) {
-      await refreshProjectSnapshots(created, {
-        userIdForOAuth: user.id,
-      }).catch(() => null);
+      await Promise.all([
+        refreshProjectSnapshots(created, {
+          userIdForOAuth: user.id,
+        }).catch(() => null),
+        plan.dependencyGraph && plan.dependencyGraph.dependencies.length > 0
+          ? enrichAndPersistDependencyGraph({
+              projectId: created.id,
+              dependencies: plan.dependencyGraph.dependencies,
+              edges: plan.dependencyGraph.edges,
+            }).then((r) => {
+              dependencyGraphReport = r;
+            }).catch(() => null)
+          : Promise.resolve(),
+      ]);
     }
 
     await recordAuditEvent({
@@ -300,6 +313,7 @@ export async function POST(request: Request) {
       success: true,
       project: created ? sanitizeProjectRow(created, { includeTelemetryKey: true }) : null,
       ...plan,
+      ...(dependencyGraphReport ? { persistedDependencyGraph: dependencyGraphReport } : {}),
       suggestedModules: chosenModules,
       manifest: finalManifest,
     });

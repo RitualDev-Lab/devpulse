@@ -972,6 +972,18 @@ export function DashboardOnboardingView({
                       No root language manifest found — using preset defaults.
                     </p>
                   )}
+                  {detectedPlan.dependencyGraph && detectedPlan.dependencyGraph.totalDependencies > 0 && (
+                    <div className="p-2.5 rounded-lg bg-zinc-900 border border-indigo-500/30 text-[11px] space-y-1">
+                      <div className="font-semibold text-indigo-300">
+                        Lockfile Dependency Tree Detected ({detectedPlan.dependencyGraph.totalDependencies} packages)
+                      </div>
+                      <div className="text-zinc-400 font-mono">
+                        {detectedPlan.dependencyGraph.directCount} direct &bull;{" "}
+                        {detectedPlan.dependencyGraph.transitiveCount} transitive &bull;{" "}
+                        {detectedPlan.dependencyGraph.lockfilesFound.join(", ")}
+                      </div>
+                    </div>
+                  )}
                   {detectedPlan.summary.length > 0 && (
                     <ul className="space-y-1 text-[11px] text-emerald-300 pt-1">
                       {detectedPlan.summary.slice(0, 4).map((line) => (

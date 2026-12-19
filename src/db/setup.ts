@@ -1078,6 +1078,54 @@ export async function initDb(targetClient?: typeof DefaultClientType) {
       updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
     );
   `);
+  await dbClient.execute(`
+    CREATE TABLE IF NOT EXISTS project_dependency_nodes (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      ecosystem TEXT NOT NULL,
+      package_name TEXT NOT NULL,
+      version TEXT,
+      relation TEXT NOT NULL DEFAULT 'transitive',
+      edge_kind TEXT NOT NULL DEFAULT 'indirect',
+      parent_package TEXT,
+      source_file TEXT NOT NULL,
+      license TEXT NOT NULL DEFAULT 'UNKNOWN',
+      spdx_compliant INTEGER NOT NULL DEFAULT 0,
+      advisory_count INTEGER NOT NULL DEFAULT 0,
+      critical_count INTEGER NOT NULL DEFAULT 0,
+      high_count INTEGER NOT NULL DEFAULT 0,
+      medium_count INTEGER NOT NULL DEFAULT 0,
+      low_count INTEGER NOT NULL DEFAULT 0,
+      risk_score INTEGER NOT NULL DEFAULT 0,
+      scorecard_overall_tenths INTEGER,
+      source_repo TEXT,
+      vulnerabilities_json TEXT,
+      watchdog_json TEXT,
+      last_scanned_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+  `);
+  await dbClient.execute(`
+    CREATE INDEX IF NOT EXISTS idx_proj_dep_nodes_proj_risk
+    ON project_dependency_nodes(project_id, risk_score, ecosystem);
+  `).catch(() => {});
+  await dbClient.execute(`
+    CREATE TABLE IF NOT EXISTS project_dependency_edges (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      ecosystem TEXT NOT NULL,
+      from_package TEXT NOT NULL,
+      to_package TEXT NOT NULL,
+      to_version TEXT,
+      edge_kind TEXT NOT NULL DEFAULT 'transitive',
+      source_file TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+  `);
+  await dbClient.execute(`
+    CREATE INDEX IF NOT EXISTS idx_proj_dep_edges_proj_from
+    ON project_dependency_edges(project_id, from_package);
+  `).catch(() => {});
 
   console.log("DevPulse Database tables verified successfully.");
 }

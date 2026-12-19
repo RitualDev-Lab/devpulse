@@ -30,6 +30,7 @@ import { SeoAuditCard } from "../widgets/SeoAuditCard";
 import { SearchConsoleCard } from "../widgets/SearchConsoleCard";
 import { IntelligenceAnomaliesCard } from "../widgets/IntelligenceAnomaliesCard";
 import { ChartTableToggle } from "../widgets/ChartTableToggle";
+import { SearchRevenueAttributionPanel } from "../SearchRevenueAttributionPanel";
 import { formatMetricNumber } from "@/lib/charts/formatters";
 
 export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceReady }) {
@@ -295,6 +296,7 @@ export function AnalyticsFullView({ workspace }: { workspace: LoadedWorkspaceRea
 
         <WebAnalyticsCard summary={summary || null} projectSlug={project.slug} />
         <RumWebVitalsPanel summary={summary?.webVitals || null} />
+        <SearchRevenueAttributionPanel projectId={project.id} isDemo={isDemo} />
         <NlExplorerPanel projectId={project.id} isDemo={isDemo} />
 
         {(initialData.customMetrics || []).length > 0 && (

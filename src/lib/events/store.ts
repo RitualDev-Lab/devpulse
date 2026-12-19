@@ -1,9 +1,12 @@
 import type { Client, InStatement } from "@libsql/client";
+import { mirrorUnifiedEventsToClickHouse } from "@/db/enterprise-adapter";
+import { getActiveTenantOrgId } from "@/db/postgres-oltp";
 import { UNIFIED_EVENT_KINDS, type UnifiedEvent, type UnifiedEventKind } from "./contract";
 
 /**
- * Writes validated events in one libSQL batch (all-or-nothing for the batch).
+ * Writes validated events in one libSQL/Postgres batch (all-or-nothing for the batch).
  * `INSERT OR IGNORE` on the event id makes client retries idempotent.
+ * In `DEVPULSE_STORAGE_MODE=scale` with `CLICKHOUSE_URL`, also mirrors events to ClickHouse OLAP.
  */
 export async function insertUnifiedEvents(
   client: Pick<Client, "batch">,
@@ -33,6 +36,15 @@ export async function insertUnifiedEvents(
     ],
   }));
   await client.batch(statements, "write");
+  if ((process.env.DEVPULSE_STORAGE_MODE || "").toLowerCase() === "scale" && process.env.CLICKHOUSE_URL?.trim()) {
+    await mirrorUnifiedEventsToClickHouse({
+      organizationId: getActiveTenantOrgId() || "default",
+      projectId,
+      events,
+    }).catch((err) => {
+      console.warn("ClickHouse scale-mode dual-write skipped:", err instanceof Error ? err.message : String(err));
+    });
+  }
   return events.length;
 }
 

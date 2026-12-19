@@ -54,6 +54,12 @@ spec:
               value: {{ .Values.auth.openfga.endpoint | quote }}
             - name: OPENFGA_STORE_ID
               value: {{ .Values.auth.openfga.storeId | default "devpulse-prod" | quote }}
+            - name: POSTGRES_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.postgres.existingSecret | default "devpulse-db-credentials" }}
+                  key: POSTGRES_DATABASE_URL
+                  optional: true
             - name: TURSO_DATABASE_URL
               valueFrom:
                 secretKeyRef:

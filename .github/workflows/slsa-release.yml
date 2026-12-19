@@ -169,14 +169,52 @@ jobs:
         with:
           node-version: 22
 
-      - name: Package & Optionally Authenticode-Sign Windows Intune Installer
+      - name: Build Windows .msi & Optionally Authenticode-Sign Intune Installers
         shell: pwsh
         env:
           WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_CODESIGN_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
         run: |
-          node scripts/package-enterprise-installers.mjs --out-dir dist/windows
+          $ver = (node -e "console.log(require('./cli/package.json').version)").Trim()
+          node scripts/package-enterprise-installers.mjs --out-dir dist/windows --version $ver
           $ps1 = Join-Path (Get-Location) "dist/windows/devpulse-enterprise-windows-intune.ps1"
+
+          # Build real Windows .msi installer via WiX v4 CLI
+          $msiOut = Join-Path (Get-Location) "dist/windows/DevPulseCLI-$ver.msi"
+          $msiStage = Join-Path $env:RUNNER_TEMP "devpulse-msi-stage"
+          New-Item -ItemType Directory -Force -Path "$msiStage/cli/bin", "$msiStage/cli/lib" | Out-Null
+          Copy-Item -Recurse -Force "cli/bin/*" "$msiStage/cli/bin/"
+          Copy-Item -Recurse -Force "cli/lib/*" "$msiStage/cli/lib/"
+          Copy-Item -Force "cli/package.json" "$msiStage/cli/package.json"
+          "@echo off`r`nnode `"%~dp0cli\bin\devpulse.js`" %*`r`n" | Set-Content -Path "$msiStage/devpulse.cmd" -Encoding ASCII
+
+          $msiVer = (($ver -split '[^0-9.]')[0]) + ".0"
+          $wxsPath = Join-Path $env:RUNNER_TEMP "devpulse.wxs"
+          @"
+          <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+            <Package Name="DevPulse Enterprise CLI" Manufacturer="RitualDev Lab" Version="$msiVer" UpgradeCode="6F4E7C1E-9C6B-4C84-A4F8-3F7D2E5E1A90" Scope="perMachine">
+              <MajorUpgrade DowngradeErrorMessage="A newer version of DevPulse CLI is already installed." />
+              <MediaTemplate EmbedCab="yes" />
+              <StandardDirectory Id="ProgramFiles6432Folder">
+                <Directory Id="INSTALLFOLDER" Name="DevPulseCLI">
+                  <Component Id="DevPulseLauncher" Guid="9B7421D5-672E-464B-9C94-8C3A4E7B6D12">
+                    <File Source="$msiStage\devpulse.cmd" KeyPath="yes" />
+                    <Environment Id="PATH" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no" Part="last" Action="set" System="yes" />
+                  </Component>
+                  <Directory Id="CLIFOLDER" Name="cli" />
+                </Directory>
+              </StandardDirectory>
+              <Feature Id="Main" Title="DevPulse CLI" Level="1">
+                <ComponentRef Id="DevPulseLauncher" />
+                <Files Include="$msiStage\cli\**" Directory="CLIFOLDER" />
+              </Feature>
+            </Package>
+          </Wix>
+          "@ | Set-Content -Path $wxsPath -Encoding UTF8
+
+          dotnet tool install --global wix --version 4.0.5
+          wix build $wxsPath -o $msiOut
+
           if ($env:WINDOWS_CODESIGN_PFX_BASE64) {
             $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_CODESIGN_PFX_BASE64)
             $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
@@ -186,16 +224,18 @@ jobs:
             $signedPs1 = Join-Path (Get-Location) "dist/windows/devpulse-enterprise-windows-intune-signed.ps1"
             Copy-Item $ps1 $signedPs1
             Set-AuthenticodeSignature -FilePath $signedPs1 -Certificate $cert -TimestampServer "http://timestamp.digicert.com" | Out-Null
+            Set-AuthenticodeSignature -FilePath $msiOut -Certificate $cert -TimestampServer "http://timestamp.digicert.com" | Out-Null
             Remove-Item $pfxPath -Force
           }
 
-      - name: Upload Signed Windows Script to Release (when signed)
+      - name: Upload Windows .msi & Scripts to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
         run: |
+          gh release upload $env:TAG_NAME dist/windows/*.msi --clobber
           if (Test-Path "dist/windows/*-signed.ps1") {
             gh release upload $env:TAG_NAME dist/windows/*-signed.ps1 --clobber
           }

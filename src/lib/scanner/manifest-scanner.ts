@@ -18,6 +18,20 @@ import { fetchLuaRocksStats } from "@/lib/integrations/luarocks";
 import { fetchJuliaStats } from "@/lib/integrations/julia";
 import { getPresetModuleSet, type StackPresetId } from "@/lib/dashboard/presets";
 import type { ModuleId } from "@/lib/modules/types";
+import {
+  aggregateLockfileScans,
+  extractDirectNamesFromPackageJson,
+  extractDirectNamesFromPyproject,
+  parseGoSum,
+  parsePackageLockJson,
+  parsePnpmLockYaml,
+  parsePoetryOrUvLock,
+  parseRequirementsTxt,
+  parseYarnLock,
+  type LockfileEdge,
+  type LockfileScanSummary,
+  type ParsedLockfileDependency,
+} from "@/lib/scanner/lockfiles";
 
 /**
  * Universal Root Manifest Auto-Scanner
@@ -102,6 +116,7 @@ export interface ScannedRepoResult {
   };
   detectedConnectors?: DetectedConnectorPackage[];
   detectedStacks: DetectedStackManifest[];
+  dependencyGraph?: LockfileScanSummary;
   suggestedPreset: StackPresetId;
   suggestedModules: ModuleId[];
   summary: string[];
@@ -213,6 +228,17 @@ export async function scanRepositoryManifests(
       if (data.content && data.encoding === "base64") {
         return Buffer.from(data.content, "base64").toString("utf-8");
       }
+      if (typeof data.download_url === "string" && data.download_url.startsWith("https://")) {
+        const rawRes = await fetch(data.download_url, {
+          headers: { "User-Agent": "DevPulse-Scanner/1.0" },
+          signal: AbortSignal.timeout(4000),
+          cache: "no-store",
+        }).catch(() => null);
+        if (rawRes && rawRes.ok) {
+          const text = await rawRes.text();
+          return text.length <= 4_500_000 ? text : text.slice(0, 4_500_000);
+        }
+      }
       return null;
     } catch {
       return null;
@@ -293,9 +319,11 @@ export async function scanManifestFiles(ctx: {
   };
 
   // 1. package.json (npm + VS Code + JS/TS/Next.js/MCP frameworks)
+  let rawPackageJson: string | null = null;
   if (fileMap.has("package.json")) {
     const exactName = fileMap.get("package.json")!;
     const rawJson = await fetchFileText(exactName);
+    rawPackageJson = rawJson;
     if (rawJson) {
       try {
         const pkg = JSON.parse(rawJson);
@@ -365,8 +393,9 @@ export async function scanManifestFiles(ctx: {
   let pypiPrivate = false;
   let pythonFramework: string | undefined;
   const pythonManifestFile = fileMap.get("pyproject.toml") || fileMap.get("setup.py");
+  let rawPyproject: string | null = null;
   if (fileMap.has("pyproject.toml")) {
-    const rawPyproject = await fetchFileText(fileMap.get("pyproject.toml")!);
+    rawPyproject = await fetchFileText(fileMap.get("pyproject.toml")!);
     if (rawPyproject) {
       if (/Private\s*::\s*Do Not Upload/i.test(rawPyproject)) pypiPrivate = true;
       const nameMatch = rawPyproject.match(/^\s*name\s*=\s*["']([^"']+)["']/m);
@@ -440,9 +469,10 @@ export async function scanManifestFiles(ctx: {
   }
 
   // 4. go.mod (Go Modules)
+  let rawGoMod: string | null = null;
   if (fileMap.has("go.mod")) {
     const goFile = fileMap.get("go.mod")!;
-    const rawGoMod = await fetchFileText(goFile);
+    rawGoMod = await fetchFileText(goFile);
     let modName = `github.com/${owner}/${repo}`;
     let goFramework: string | undefined;
     if (rawGoMod) {
@@ -847,11 +877,99 @@ export async function scanManifestFiles(ctx: {
     }
   }
 
+  // Transitive lockfile inspection (npm, PyPI, Go)
+  const lockfilesFound: string[] = [];
+  const lockfileChunks: Array<{ dependencies: ParsedLockfileDependency[]; edges: LockfileEdge[] }> = [];
+  const npmHints = extractDirectNamesFromPackageJson(rawPackageJson);
+  const pypiHints = extractDirectNamesFromPyproject(rawPyproject);
+
+  const lockfileTasks: Array<Promise<void>> = [];
+  if (fileMap.has("package-lock.json")) {
+    const fname = fileMap.get("package-lock.json")!;
+    lockfileTasks.push(
+      fetchFileText(fname).then((raw) => {
+        if (!raw) return;
+        lockfilesFound.push(fname);
+        lockfileChunks.push(parsePackageLockJson(raw, npmHints));
+      })
+    );
+  }
+  if (fileMap.has("pnpm-lock.yaml")) {
+    const fname = fileMap.get("pnpm-lock.yaml")!;
+    lockfileTasks.push(
+      fetchFileText(fname).then((raw) => {
+        if (!raw) return;
+        lockfilesFound.push(fname);
+        lockfileChunks.push(parsePnpmLockYaml(raw, npmHints));
+      })
+    );
+  }
+  if (fileMap.has("yarn.lock")) {
+    const fname = fileMap.get("yarn.lock")!;
+    lockfileTasks.push(
+      fetchFileText(fname).then((raw) => {
+        if (!raw) return;
+        lockfilesFound.push(fname);
+        lockfileChunks.push(parseYarnLock(raw, npmHints));
+      })
+    );
+  }
+  if (fileMap.has("poetry.lock")) {
+    const fname = fileMap.get("poetry.lock")!;
+    lockfileTasks.push(
+      fetchFileText(fname).then((raw) => {
+        if (!raw) return;
+        lockfilesFound.push(fname);
+        lockfileChunks.push(parsePoetryOrUvLock(raw, "poetry.lock", pypiHints));
+      })
+    );
+  }
+  if (fileMap.has("uv.lock")) {
+    const fname = fileMap.get("uv.lock")!;
+    lockfileTasks.push(
+      fetchFileText(fname).then((raw) => {
+        if (!raw) return;
+        lockfilesFound.push(fname);
+        lockfileChunks.push(parsePoetryOrUvLock(raw, "uv.lock", pypiHints));
+      })
+    );
+  }
+  if (fileMap.has("requirements.txt")) {
+    const fname = fileMap.get("requirements.txt")!;
+    lockfileTasks.push(
+      fetchFileText(fname).then((raw) => {
+        if (!raw) return;
+        lockfilesFound.push(fname);
+        lockfileChunks.push(parseRequirementsTxt(raw));
+      })
+    );
+  }
+  if (fileMap.has("go.sum")) {
+    const fname = fileMap.get("go.sum")!;
+    lockfileTasks.push(
+      fetchFileText(fname).then((raw) => {
+        if (!raw) return;
+        lockfilesFound.push(fname);
+        lockfileChunks.push(parseGoSum(raw, rawGoMod));
+      })
+    );
+  }
+  await Promise.all(lockfileTasks);
+
+  const dependencyGraph =
+    lockfilesFound.length > 0 ? aggregateLockfileScans(lockfilesFound, lockfileChunks) : undefined;
+  if (dependencyGraph && dependencyGraph.totalDependencies > 0) {
+    summary.push(
+      `Parsed ${dependencyGraph.totalDependencies} dependency nodes (${dependencyGraph.directCount} direct, ${dependencyGraph.transitiveCount} transitive) from ${dependencyGraph.lockfilesFound.join(", ")}`
+    );
+  }
+
   const { suggestedPreset, suggestedModules } = suggestPresetAndModules({
     detectedStacks,
     detectedEcosystems: detected,
     detectedConnectors,
     hasGitRepo: Boolean(ctx.repoFullName),
+    hasLockfileDeps: Boolean(dependencyGraph && dependencyGraph.totalDependencies > 0),
   });
 
   if (summary.length === 0) {
@@ -875,6 +993,7 @@ export async function scanManifestFiles(ctx: {
     detectedEcosystems: detected,
     detectedConnectors,
     detectedStacks,
+    ...(dependencyGraph ? { dependencyGraph } : {}),
     suggestedPreset,
     suggestedModules,
     summary,
@@ -886,6 +1005,7 @@ export function suggestPresetAndModules(input: {
   detectedEcosystems: ScannedRepoResult["detectedEcosystems"];
   detectedConnectors: readonly DetectedConnectorPackage[];
   hasGitRepo: boolean;
+  hasLockfileDeps?: boolean;
 }): { suggestedPreset: StackPresetId; suggestedModules: ModuleId[] } {
   const hasMcp =
     Boolean(input.detectedEcosystems.mcpServerName) ||
@@ -942,7 +1062,7 @@ export function suggestPresetAndModules(input: {
     modules.add("git");
     modules.add("security");
   }
-  if (hasPublishedPackage) {
+  if (hasPublishedPackage || input.hasLockfileDeps) {
     modules.add("packages");
     modules.add("security");
   }

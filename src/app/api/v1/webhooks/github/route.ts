@@ -7,6 +7,20 @@ import { verifyGitHubSignature } from "@/lib/security/github-webhook";
 import { classifyGitHubWebhookEvent } from "@/lib/github/webhook-events";
 import { correlateDeployWithCrashesAndFlags } from "@/lib/deployments/correlation";
 import { handleGitHubOrgRepoWebhook } from "@/lib/fleet/org-auto-sync";
+import { decryptSecret } from "@/lib/security/crypto";
+import { getUserGitHubAccessToken } from "@/lib/security/github-ownership";
+import {
+  analyzePrDependencyDiff,
+  diffLockfileDependencies,
+  parseLockfileMap,
+  PR_WATCHED_DEPENDENCY_FILES,
+} from "@/lib/security/pr-diff";
+import {
+  buildPrIntelligenceComment,
+  postGitHubCheckRun,
+  upsertGitHubPrComment,
+} from "@/lib/integrations/pr-bot";
+import { encodeSafePathSegments } from "@/lib/security/outbound-url";
 
 export const dynamic = "force-dynamic";
 
@@ -210,6 +224,136 @@ export async function POST(req: NextRequest) {
               referencedIssues,
             },
           });
+        }
+      } else if (
+        ghEvent === "pull_request" &&
+        (payload.action === "opened" ||
+          payload.action === "synchronize" ||
+          payload.action === "reopened") &&
+        payload.pull_request
+      ) {
+        // Phase 2: PR Lockfile Diff Bot & Supply-Chain Capability Gate
+        const prNumber = Number(payload.pull_request.number || 0);
+        const baseSha = String(payload.pull_request.base?.sha || "");
+        const headSha = String(payload.pull_request.head?.sha || "");
+        const branch = String(payload.pull_request.head?.ref || "");
+        const ghToken =
+          (proj.githubTokenEncrypted
+            ? await decryptSecret(proj.githubTokenEncrypted).catch(() => null)
+            : null) ||
+          (await getUserGitHubAccessToken(proj.userId).catch(() => null)) ||
+          process.env.GITHUB_TOKEN?.trim() ||
+          null;
+
+        if (prNumber > 0 && baseSha && headSha && ghToken) {
+          const ghHeaders = {
+            Authorization: `Bearer ${ghToken}`,
+            Accept: "application/vnd.github+json",
+            "User-Agent": "DevPulse-PR-Bot",
+          };
+          const filesRes = await fetch(
+            `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}/files?per_page=100`,
+            { headers: ghHeaders }
+          ).catch(() => null);
+          const changedFiles = filesRes?.ok
+            ? ((await filesRes.json().catch(() => [])) as Array<{ filename?: string }>)
+            : [];
+          const watchedPaths = changedFiles
+            .map((f) => String(f.filename || ""))
+            .filter((p) =>
+              PR_WATCHED_DEPENDENCY_FILES.has(p.split("/").pop()?.toLowerCase() || "")
+            )
+            .slice(0, 6);
+
+          if (watchedPaths.length > 0) {
+            const fetchRepoRefFile = async (filePath: string, ref: string): Promise<string | null> => {
+              const safePath = encodeSafePathSegments(filePath);
+              if (!safePath) return null;
+              const r = await fetch(
+                `https://api.github.com/repos/${repoFullName}/contents/${safePath}?ref=${encodeURIComponent(ref)}`,
+                { headers: ghHeaders }
+              ).catch(() => null);
+              if (!r || !r.ok) return null;
+              const j = (await r.json().catch(() => ({}))) as {
+                content?: string;
+                encoding?: string;
+                download_url?: string;
+              };
+              if (j.content && j.encoding === "base64") {
+                return Buffer.from(j.content, "base64").toString("utf-8");
+              }
+              if (j.download_url && j.download_url.startsWith("https://")) {
+                const rawR = await fetch(j.download_url).catch(() => null);
+                if (rawR && rawR.ok) return (await rawR.text()).slice(0, 4_000_000);
+              }
+              return null;
+            };
+
+            const baseMap: Record<string, string | null> = {};
+            const headMap: Record<string, string | null> = {};
+            await Promise.all(
+              watchedPaths.flatMap((p) => [
+                fetchRepoRefFile(p, baseSha).then((txt) => {
+                  baseMap[p] = txt;
+                }),
+                fetchRepoRefFile(p, headSha).then((txt) => {
+                  headMap[p] = txt;
+                }),
+              ])
+            );
+
+            const beforeDeps = parseLockfileMap(baseMap);
+            const afterDeps = parseLockfileMap(headMap);
+            const diffChanges = diffLockfileDependencies(beforeDeps, afterDeps);
+            const supplyChainDiff = await analyzePrDependencyDiff({ changes: diffChanges });
+
+            const commentMarkdown = buildPrIntelligenceComment({
+              projectName: proj.name,
+              projectSlug: proj.slug,
+              prNumber,
+              branch,
+              supplyChainDiff,
+            });
+
+            await Promise.all([
+              upsertGitHubPrComment({
+                repo: repoFullName,
+                prNumber,
+                token: ghToken,
+                body: commentMarkdown,
+              }).catch(() => null),
+              postGitHubCheckRun({
+                repo: repoFullName,
+                headSha,
+                token: ghToken,
+                name: "devpulse/supply-chain-gate",
+                conclusion: supplyChainDiff.conclusion,
+                title: supplyChainDiff.checkRunTitle,
+                summary: supplyChainDiff.summaryText,
+                text: commentMarkdown,
+              }).catch(() => null),
+            ]);
+
+            await recordAuditEvent({
+              userId: proj.userId,
+              actorUsername: payload.sender?.login || "github-pr-webhook",
+              organizationId: proj.organizationId,
+              workspaceId: proj.workspaceId,
+              projectId: proj.id,
+              action: "pr_bot.supply_chain_gate",
+              resourceType: "pull_request",
+              resourceId: `#${prNumber}`,
+              headers: req.headers,
+              metadata: {
+                prNumber,
+                headSha,
+                watchedPaths,
+                added: supplyChainDiff.addedCount,
+                upgraded: supplyChainDiff.upgradedCount,
+                blocked: supplyChainDiff.blocked,
+              },
+            });
+          }
         }
       }
     }

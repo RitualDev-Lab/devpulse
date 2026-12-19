@@ -2,11 +2,44 @@
  * Business Impact Scoring, Geographic Extraction & Semantic Crash Grouping Helpers
  */
 
+export type FunnelStepId =
+  | "checkout_payment"
+  | "signup_onboarding"
+  | "auth_login"
+  | "api_core"
+  | "landing_browse";
+
 export interface BusinessImpactResult {
   impactScore: number; // 0..1000 priority rank
   estimatedLostRevenueCents: number;
   category: "revenue_critical" | "auth_critical" | "api_core" | "standard";
+  funnelStep: FunnelStepId;
+  funnelStepLabel: string;
   summaryLabel: string;
+}
+
+export function classifyFunnelStep(
+  routePath?: string | null,
+  message?: string | null
+): { funnelStep: FunnelStepId; funnelStepLabel: string } {
+  const route = String(routePath || "").toLowerCase();
+  const msg = String(message || "").toLowerCase();
+  if (
+    /checkout|payment|billing|subscribe|stripe|dodo|cart|order|invoice|pricing/.test(route) ||
+    /paymentintent|checkout|stripe|billing/.test(msg)
+  ) {
+    return { funnelStep: "checkout_payment", funnelStepLabel: "Checkout & Payment" };
+  }
+  if (/onboarding|signup|register|connect/.test(route)) {
+    return { funnelStep: "signup_onboarding", funnelStepLabel: "Signup & Onboarding" };
+  }
+  if (/auth|login|oauth|saml|sso|token|callback/.test(route)) {
+    return { funnelStep: "auth_login", funnelStepLabel: "Auth & Login" };
+  }
+  if (/^\/api\//.test(route)) {
+    return { funnelStep: "api_core", funnelStepLabel: "Core API Endpoint" };
+  }
+  return { funnelStep: "landing_browse", funnelStepLabel: "Product / Landing Page" };
 }
 
 /**
@@ -159,13 +192,16 @@ export function computeBusinessImpact(params: {
   const rawScore = Math.round((routeMultiplier * 70 + userScore + revScore) * envWeight);
   const impactScore = Math.max(10, Math.min(1000, rawScore));
 
+  const funnel = classifyFunnelStep(params.routePath, params.message);
   const dollars = Math.round(estimatedLostRevenueCents / 100);
-  const summaryLabel = `${users.toLocaleString()} user${users === 1 ? "" : "s"} • est. $${dollars.toLocaleString()} revenue at risk (assumes $${(arpuCents / 100).toLocaleString()}/mo ARPU)`;
+  const summaryLabel = `${users.toLocaleString()} user${users === 1 ? "" : "s"} • est. $${dollars.toLocaleString()} revenue at risk (${funnel.funnelStepLabel}, assumes $${(arpuCents / 100).toLocaleString()}/mo ARPU)`;
 
   return {
     impactScore,
     estimatedLostRevenueCents,
     category,
+    funnelStep: funnel.funnelStep,
+    funnelStepLabel: funnel.funnelStepLabel,
     summaryLabel,
   };
 }

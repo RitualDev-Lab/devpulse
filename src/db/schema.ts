@@ -1101,3 +1101,47 @@ export const orgPolicies = sqliteTable("org_policies", {
   updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
 });
 
+/**
+ * Lockfile Dependency Graph Nodes (direct + transitive packages across npm, PyPI, Go)
+ */
+export const projectDependencyNodes = sqliteTable("project_dependency_nodes", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  ecosystem: text("ecosystem").notNull(), // 'npm' | 'pypi' | 'go' | 'crates'
+  packageName: text("package_name").notNull(),
+  version: text("version"),
+  relation: text("relation").default("transitive").notNull(), // 'direct' | 'transitive'
+  edgeKind: text("edge_kind").default("indirect").notNull(), // 'prod' | 'dev' | 'indirect'
+  parentPackage: text("parent_package"),
+  sourceFile: text("source_file").notNull(),
+  license: text("license").default("UNKNOWN").notNull(),
+  spdxCompliant: integer("spdx_compliant", { mode: "boolean" }).default(false).notNull(),
+  advisoryCount: integer("advisory_count").default(0).notNull(),
+  criticalCount: integer("critical_count").default(0).notNull(),
+  highCount: integer("high_count").default(0).notNull(),
+  mediumCount: integer("medium_count").default(0).notNull(),
+  lowCount: integer("low_count").default(0).notNull(),
+  riskScore: integer("risk_score").default(0).notNull(), // 0..100
+  scorecardOverall: integer("scorecard_overall_tenths"), // 0..100 (e.g. 84 => 8.4/10)
+  sourceRepo: text("source_repo"),
+  vulnerabilitiesJson: text("vulnerabilities_json"),
+  watchdogJson: text("watchdog_json"),
+  lastScannedAt: text("last_scanned_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+
+/**
+ * Lockfile Dependency Graph Edges (parent -> child)
+ */
+export const projectDependencyEdges = sqliteTable("project_dependency_edges", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
+  ecosystem: text("ecosystem").notNull(),
+  fromPackage: text("from_package").notNull(), // '__root__' or parent package name
+  toPackage: text("to_package").notNull(),
+  toVersion: text("to_version"),
+  edgeKind: text("edge_kind").default("transitive").notNull(), // 'direct' | 'transitive' | 'dev'
+  sourceFile: text("source_file").notNull(),
+  createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+});
+

@@ -1,4 +1,5 @@
 import { PUBLIC_APP_URL } from "@/lib/config/app-url";
+import type { PrSupplyChainDiffReport } from "@/lib/security/pr-diff";
 
 export const PR_BOT_MARKER = "<!-- devpulse-pr-bot -->";
 
@@ -24,6 +25,7 @@ export interface PrBotCommentInput {
     count: number;
     topFrame?: string | null;
   }>;
+  supplyChainDiff?: PrSupplyChainDiffReport | null;
 }
 
 export function buildPrIntelligenceComment(input: PrBotCommentInput): string {
@@ -76,6 +78,42 @@ export function buildPrIntelligenceComment(input: PrBotCommentInput): string {
     }
   }
 
+  if (input.supplyChainDiff) {
+    const diff = input.supplyChainDiff;
+    lines.push("");
+    lines.push(
+      `#### 4. Supply-Chain Lockfile Diff & Capability Gate (${diff.blocked ? "BLOCKED" : "PASSED"})`
+    );
+    lines.push(`- ${diff.summaryText}`);
+    const notable = diff.packages
+      .filter((p) => p.blocked || p.riskScore > 0 || p.capabilities.length > 0 || p.watchdogFindings.length > 0)
+      .slice(0, 12);
+    if (notable.length > 0) {
+      lines.push("");
+      lines.push("| Package | Change | Capabilities | CVEs / Watchdog | Risk |");
+      lines.push("|---|---|---|---|---|");
+      for (const item of notable) {
+        const ver =
+          item.change.changeType === "upgraded"
+            ? `${item.change.previousVersion || "?"} -> ${item.change.nextVersion || "?"}`
+            : `added ${item.change.nextVersion || "latest"}`;
+        const caps =
+          item.capabilities.length > 0
+            ? item.capabilities.map((c) => `\`${c}\``).join(", ")
+            : "none";
+        const alerts = [
+          ...item.vulnerabilities.map((v) => `${v.severity}:${v.id}`),
+          ...item.watchdogFindings.map((w) => `${w.severity}:${w.category}`),
+        ]
+          .slice(0, 3)
+          .join(", ") || "clean";
+        lines.push(
+          `| \`${item.change.ecosystem}:${item.change.packageName}\` | ${ver} | ${caps} | ${alerts} | **${item.riskScore}/100 (${item.grade})** |`
+        );
+      }
+    }
+  }
+
   lines.push("");
   lines.push(
     `[Open DevPulse Security & Crashes](${PUBLIC_APP_URL}/dashboard/security?project=${encodeURIComponent(
@@ -106,6 +144,90 @@ export async function postGitHubPrComment(params: {
   );
   const data = (await res.json().catch(() => ({}))) as { html_url?: string };
   return { ok: res.ok, status: res.status, commentUrl: data.html_url };
+}
+
+export async function upsertGitHubPrComment(params: {
+  repo: string;
+  prNumber: number;
+  token: string;
+  body: string;
+}): Promise<{ ok: boolean; status: number; commentUrl?: string; updated?: boolean }> {
+  const headers = {
+    Authorization: `Bearer ${params.token}`,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "DevPulse-PR-Bot",
+  };
+  const existingRes = await fetch(
+    `https://api.github.com/repos/${params.repo}/issues/${params.prNumber}/comments?per_page=30`,
+    { headers }
+  ).catch(() => null);
+
+  if (existingRes && existingRes.ok) {
+    const comments = (await existingRes.json().catch(() => [])) as Array<{
+      id?: number;
+      body?: string;
+      html_url?: string;
+    }>;
+    const match = comments.find((c) => typeof c.body === "string" && c.body.includes(PR_BOT_MARKER));
+    if (match?.id) {
+      const patchRes = await fetch(
+        `https://api.github.com/repos/${params.repo}/issues/comments/${match.id}`,
+        {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ body: params.body }),
+        }
+      );
+      const patched = (await patchRes.json().catch(() => ({}))) as { html_url?: string };
+      return {
+        ok: patchRes.ok,
+        status: patchRes.status,
+        commentUrl: patched.html_url || match.html_url,
+        updated: true,
+      };
+    }
+  }
+
+  return await postGitHubPrComment(params);
+}
+
+export async function postGitHubCheckRun(params: {
+  repo: string;
+  headSha: string;
+  token: string;
+  name?: string;
+  conclusion: "success" | "failure" | "neutral";
+  title: string;
+  summary: string;
+  text?: string;
+}): Promise<{ ok: boolean; status: number; htmlUrl?: string; checkRunId?: number }> {
+  const res = await fetch(`https://api.github.com/repos/${params.repo}/check-runs`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${params.token}`,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "DevPulse-PR-Bot",
+    },
+    body: JSON.stringify({
+      name: params.name || "devpulse/supply-chain-gate",
+      head_sha: params.headSha,
+      status: "completed",
+      conclusion: params.conclusion,
+      completed_at: new Date().toISOString(),
+      output: {
+        title: params.title.slice(0, 120),
+        summary: params.summary.slice(0, 4000),
+        ...(params.text ? { text: params.text.slice(0, 16000) } : {}),
+      },
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { id?: number; html_url?: string };
+  return {
+    ok: res.ok,
+    status: res.status,
+    htmlUrl: data.html_url,
+    checkRunId: data.id,
+  };
 }
 
 export async function postGitLabMrNote(params: {

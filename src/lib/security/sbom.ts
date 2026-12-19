@@ -110,7 +110,7 @@ export function normalizeOsvSeverity(vuln: {
   return "LOW";
 }
 
-async function queryOsvVulnerabilities(
+export async function queryOsvVulnerabilities(
   items: Array<{ ecosystem: string; packageName: string; version: string | null }>
 ): Promise<Map<string, SbomVulnerability[]>> {
   const result = new Map<string, SbomVulnerability[]>();

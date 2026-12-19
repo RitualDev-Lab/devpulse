@@ -13,9 +13,16 @@ import { aggregateWebVitals, type RawWebVitalSample } from "@/lib/analytics/rum-
 import { resolveProjectGitConfig } from "@/lib/integrations/git-provider";
 import {
   buildPrIntelligenceComment,
-  postGitHubPrComment,
+  postGitHubCheckRun,
   postGitLabMrNote,
+  upsertGitHubPrComment,
 } from "@/lib/integrations/pr-bot";
+import {
+  analyzePrDependencyDiff,
+  diffLockfileDependencies,
+  parseLockfileMap,
+  type PrSupplyChainDiffReport,
+} from "@/lib/security/pr-diff";
 import { recordAuditEvent } from "@/lib/security/audit";
 
 export const dynamic = "force-dynamic";
@@ -57,8 +64,18 @@ export async function POST(req: NextRequest) {
     }
 
     const branch = body.branch ? String(body.branch).slice(0, 120) : null;
+    const headSha = typeof body.headSha === "string" && body.headSha.trim() ? body.headSha.trim().slice(0, 64) : null;
     const previewUrl = body.previewUrl ? String(body.previewUrl).slice(0, 300) : null;
     const postComment = body.postComment !== false;
+    const postCheckRun = body.postCheckRun !== false;
+    const baseLockfiles =
+      body.baseLockfiles && typeof body.baseLockfiles === "object"
+        ? (body.baseLockfiles as Record<string, string>)
+        : null;
+    const headLockfiles =
+      body.headLockfiles && typeof body.headLockfiles === "object"
+        ? (body.headLockfiles as Record<string, string>)
+        : null;
     const cutoffDate = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
 
     const [snap, recentMetrics, openCrashes, gitConnectors] = await Promise.all([
@@ -142,6 +159,14 @@ export async function POST(req: NextRequest) {
       crashMap.set(c.errorName, existing);
     }
 
+    let supplyChainDiff: PrSupplyChainDiffReport | null = null;
+    if (headLockfiles) {
+      const beforeDeps = baseLockfiles ? parseLockfileMap(baseLockfiles) : [];
+      const afterDeps = parseLockfileMap(headLockfiles);
+      const changes = diffLockfileDependencies(beforeDeps, afterDeps);
+      supplyChainDiff = await analyzePrDependencyDiff({ changes });
+    }
+
     const commentMarkdown = buildPrIntelligenceComment({
       projectName: proj.name,
       projectSlug: proj.slug,
@@ -155,18 +180,20 @@ export async function POST(req: NextRequest) {
       },
       vulnerabilities: vulnList,
       touchedCrashes: Array.from(crashMap.values()).sort((a, b) => b.count - a.count),
+      supplyChainDiff,
     });
 
     let posted = false;
     let commentUrl: string | undefined;
+    let checkRun: { ok: boolean; status: number; htmlUrl?: string } | null = null;
 
     const gitCfg = resolveProjectGitConfig({
       githubRepo: proj.githubRepo,
       connectors: gitConnectors,
     });
 
-    if (postComment && gitCfg) {
-      if (gitCfg.provider === "gitlab") {
+    if (gitCfg) {
+      if (postComment && gitCfg.provider === "gitlab") {
         const glConnector = gitConnectors.find((c) => c.provider === "gitlab");
         const glToken = glConnector?.credentialsEncrypted
           ? await decryptSecret(glConnector.credentialsEncrypted).catch(() => null)
@@ -187,14 +214,28 @@ export async function POST(req: NextRequest) {
             ? await decryptSecret(proj.githubTokenEncrypted).catch(() => null)
             : null) || (await getUserGitHubAccessToken(proj.userId));
         if (ghToken) {
-          const ghRes = await postGitHubPrComment({
-            repo: gitCfg.repoSlug,
-            prNumber,
-            token: ghToken,
-            body: commentMarkdown,
-          });
-          posted = ghRes.ok;
-          commentUrl = ghRes.commentUrl;
+          if (postComment) {
+            const ghRes = await upsertGitHubPrComment({
+              repo: gitCfg.repoSlug,
+              prNumber,
+              token: ghToken,
+              body: commentMarkdown,
+            });
+            posted = ghRes.ok;
+            commentUrl = ghRes.commentUrl;
+          }
+          if (postCheckRun && headSha && supplyChainDiff) {
+            checkRun = await postGitHubCheckRun({
+              repo: gitCfg.repoSlug,
+              headSha,
+              token: ghToken,
+              name: "devpulse/supply-chain-gate",
+              conclusion: supplyChainDiff.conclusion,
+              title: supplyChainDiff.checkRunTitle,
+              summary: supplyChainDiff.summaryText,
+              text: commentMarkdown,
+            }).catch(() => null);
+          }
         }
       }
     }
@@ -209,13 +250,20 @@ export async function POST(req: NextRequest) {
       resourceType: "pull_request",
       resourceId: `#${prNumber}`,
       headers: req.headers,
-      metadata: { prNumber, posted, commentUrl: commentUrl || null },
+      metadata: {
+        prNumber,
+        posted,
+        commentUrl: commentUrl || null,
+        supplyChainBlocked: supplyChainDiff?.blocked ?? false,
+      },
     });
 
     return NextResponse.json({
       success: true,
       posted,
       commentUrl: commentUrl || null,
+      checkRun,
+      supplyChainDiff,
       commentMarkdown,
     });
   } catch (err) {

@@ -41,6 +41,8 @@ import { maskApiKey } from "@/lib/security/mask-key";
 import { useDevPulseLiveStream } from "@/hooks/useDevPulseLiveStream";
 import { ActionableEmptyState } from "../ui/DashboardStates";
 import { resolveTriageKeyboardCommand } from "@/lib/crashes/triage-shortcuts";
+import { classifyFunnelStep } from "@/lib/crashes/impact";
+import type { CrashTriageDetail } from "@/lib/crashes/triage-correlator";
 
 export interface ErrorEventItem {
   id: string;
@@ -255,6 +257,8 @@ export function ErrorStreamCard({
   const [playingReplay, setPlayingReplay] = useState(false);
   const [showFrameworkFrames, setShowFrameworkFrames] = useState(false);
   const [copiedStack, setCopiedStack] = useState(false);
+  const [triageDetail, setTriageDetail] = useState<CrashTriageDetail | null>(null);
+  const [loadingTriage, setLoadingTriage] = useState(false);
   const [symbolicatedResult, setSymbolicatedResult] = useState<{
     symbolicatedCount: number;
     totalFrames: number;
@@ -862,6 +866,33 @@ export function ErrorStreamCard({
   const testBeaconCommand = `curl -X POST ${PUBLIC_APP_URL}/api/v1/event -H "Content-Type: application/json" -d '{"apiKey":"${maskApiKey(telemetryApiKey, "YOUR_KEY")}","errorName":"UnhandledError","runtime":"node","message":"Crash report test"}'`;
 
   const inspectedEvent = selectedEvent || selectedGroup?.latest || null;
+  const inspectedEventId = inspectedEvent?.id || null;
+
+  useEffect(() => {
+    if (!inspectedEventId || !projectId) {
+      setTriageDetail(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingTriage(true);
+    const demoParam = projectId === "prj_ritual_core" ? "&demo=1" : "";
+    fetch(
+      `/api/v1/crashes/triage?projectId=${encodeURIComponent(projectId)}&errorId=${encodeURIComponent(inspectedEventId)}${demoParam}`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && d.errorId) {
+          setTriageDetail(d as CrashTriageDetail);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingTriage(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inspectedEventId, projectId]);
 
   return (
     <div className="flex flex-col h-full justify-between p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 shadow-lg shadow-black/40 hover:border-zinc-700/80 transition">
@@ -1222,10 +1253,13 @@ export function ErrorStreamCard({
                         <TrendingDown className="w-2.5 h-2.5 text-red-400" />
                         <span>
                           {group.totalAffectedUsers.toLocaleString()} users &bull; est. $
-                          est. {Math.round(group.totalLostRevenueCents / 100).toLocaleString()} at risk
+                          {Math.round(group.totalLostRevenueCents / 100).toLocaleString()} at risk
                         </span>
                       </span>
                     )}
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-200 border border-amber-500/25">
+                      {classifyFunnelStep(group.latest.routePath, group.latestMessage).funnelStepLabel}
+                    </span>
                     {group.assignedTo && (
                       <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-mono">
                         <UserCheck className="w-2.5 h-2.5" />@{group.assignedTo}
@@ -1549,6 +1583,96 @@ export function ErrorStreamCard({
               <p className="text-xs sm:text-sm text-red-300 font-mono bg-red-950/30 p-3 rounded-xl border border-red-900/40">
                 {inspectedEvent.message}
               </p>
+
+              {/* Phase 4: Root-Cause Triage — Suspect Commit, Dependency & Preceding User Trail */}
+              {(loadingTriage || triageDetail) && (
+                <div className="p-3.5 rounded-xl bg-zinc-950 border border-indigo-500/30 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-indigo-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Root-Cause Triage &amp; Funnel Attribution</span>
+                    </span>
+                    {triageDetail && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-200 font-mono text-[10px] font-semibold">
+                        Funnel: {triageDetail.funnelStepLabel} &bull; est. $
+                        {Math.round(triageDetail.businessImpact.estimatedLostRevenueCents / 100).toLocaleString()} at risk
+                      </span>
+                    )}
+                  </div>
+
+                  {loadingTriage && !triageDetail ? (
+                    <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                      <span>Correlating suspect Git commit, package updates &amp; user pageview trail...</span>
+                    </div>
+                  ) : triageDetail && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1">
+                          <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                            Suspect Commit / Release
+                          </div>
+                          {triageDetail.suspectCommit ? (
+                            <>
+                              <div className="font-mono text-emerald-300 text-[11px]">
+                                {triageDetail.suspectCommit.version}
+                                {triageDetail.suspectCommit.commitSha
+                                  ? ` (${triageDetail.suspectCommit.commitSha.slice(0, 7)})`
+                                  : ""}{" "}
+                                <span className="text-zinc-500">[{triageDetail.suspectCommit.matchConfidence}]</span>
+                              </div>
+                              {triageDetail.suspectCommit.message && (
+                                <div className="text-[11px] text-zinc-300 truncate">
+                                  {triageDetail.suspectCommit.message}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <div className="text-[11px] text-zinc-500">No tagged commit matched yet.</div>
+                          )}
+                        </div>
+
+                        <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1">
+                          <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                            Suspect Stack Packages ({triageDetail.suspectDependencies.length})
+                          </div>
+                          {triageDetail.suspectDependencies.length > 0 ? (
+                            <div className="space-y-1">
+                              {triageDetail.suspectDependencies.slice(0, 2).map((dep) => (
+                                <div key={`${dep.ecosystem}:${dep.packageName}`} className="text-[11px] font-mono text-rose-300 truncate">
+                                  {dep.ecosystem}:{dep.packageName}@{dep.version || "latest"} (risk {dep.riskScore}/100)
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-zinc-500">Originates in first-party app code.</div>
+                          )}
+                        </div>
+                      </div>
+
+                      {triageDetail.sessionTrail.length > 0 && (
+                        <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1">
+                          <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                            Preceding Pageviews &amp; User Trail ({triageDetail.sessionTrail.length} steps)
+                          </div>
+                          <div className="space-y-1 max-h-24 overflow-y-auto">
+                            {triageDetail.sessionTrail.map((step, i) => (
+                              <div key={i} className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                                <span className="truncate text-zinc-200">
+                                  <span className="text-cyan-300">[{step.category}]</span> {step.label}
+                                </span>
+                                <span className="text-zinc-500 shrink-0 text-[10px]">
+                                  {formatTime(step.timestamp)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Business Impact + Linked Trace Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs">

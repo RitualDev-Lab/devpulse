@@ -13,13 +13,16 @@ services:
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-dev-local-auth-secret}
       ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:-dev-local-encryption-secret}
       DEVPULSE_PUBLIC_DEMO_PROJECT: "true"
-      DEVPULSE_STORAGE_MODE: edge
+      DEVPULSE_STORAGE_MODE: ${DEVPULSE_STORAGE_MODE:-edge}
       TURSO_DATABASE_URL: ${TURSO_DATABASE_URL:-http://libsql:8080}
       TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN:-dev-local-token}
-      POSTGRES_DATABASE_URL: postgres://devpulse:devpulse@postgres:5432/devpulse
-      REDIS_URL: redis://valkey:6379
+      POSTGRES_DATABASE_URL: ${POSTGRES_DATABASE_URL:-postgres://devpulse:devpulse@postgres:5432/devpulse}
+      CLICKHOUSE_URL: ${CLICKHOUSE_URL:-http://clickhouse:8123}
+      REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
     depends_on:
       libsql:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
       valkey:
         condition: service_healthy
@@ -64,6 +67,21 @@ services:
       timeout: 5s
       retries: 5
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    profiles: ["scale"]
+    ports:
+      - "8123:8123"
+    volumes:
+      - devpulse_clickhouse:/var/lib/clickhouse
+      - ./deploy/clickhouse/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   devpulse_libsql:
   devpulse_pgdata:
+  devpulse_clickhouse:
