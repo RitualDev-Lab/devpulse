@@ -34,7 +34,16 @@ const COLUMN_MIGRATIONS: ReadonlyArray<readonly [table: ColumnTable, column: str
   ["mcp_tool_calls", "attributed_revenue_usd", "INTEGER NOT NULL DEFAULT 0"],
   ["telemetry_keys", "scope", "TEXT NOT NULL DEFAULT 'ingest_only'"],
   ["users", "extra_events_millions", "INTEGER NOT NULL DEFAULT 0"],
+  ["error_events", "assigned_to", "TEXT"],
+  ["error_events", "attachment_url", "TEXT"],
+  ["error_events", "r2_object_key", "TEXT"],
+  ["error_events", "payload_size_bytes", "INTEGER NOT NULL DEFAULT 0"],
+  ["error_events", "storage_provider", "TEXT NOT NULL DEFAULT 'turso'"],
+  ["error_events", "reporter_email", "TEXT"],
+  ["error_events", "breadcrumbs_json", "TEXT"],
+  ["error_events", "commit_sha", "TEXT"],
   ["error_events", "trace_id", "TEXT"],
+  ["error_events", "fingerprint", "TEXT"],
   ["error_events", "ai_group_key", "TEXT"],
   ["error_events", "ai_group_title", "TEXT"],
   ["error_events", "ai_root_cause", "TEXT"],
@@ -59,7 +68,12 @@ const COLUMN_MIGRATIONS: ReadonlyArray<readonly [table: ColumnTable, column: str
   ["error_events", "github_pr_url", "TEXT"],
   ["error_events", "pending_symbolication", "INTEGER NOT NULL DEFAULT 0"],
   ["error_events", "symbolicated_trace", "TEXT"],
+  ["audit_logs", "organization_id", "TEXT"],
   ["audit_logs", "workspace_id", "TEXT"],
+  ["audit_logs", "project_id", "TEXT"],
+  ["audit_logs", "ip_address", "TEXT"],
+  ["audit_logs", "user_agent", "TEXT"],
+  ["audit_logs", "metadata_json", "TEXT"],
   ["audit_logs", "seq", "INTEGER NOT NULL DEFAULT 0"],
   ["audit_logs", "prev_hash", "TEXT"],
   ["audit_logs", "entry_hash", "TEXT"],
@@ -287,9 +301,10 @@ export async function ensurePhase4Schema(targetClient?: typeof DefaultClientType
     try {
       const resolvedClient = targetClient ?? (await import("@/db")).client;
 
-      // Inspect existing tables & columns in a single HTTP roundtrip via pragma_table_info()
+      // Inspect existing tables, columns, and audit_logs indexes in a single HTTP roundtrip
       const inspectSql = [
         "SELECT 'table' AS kind, name AS tbl, '' AS col FROM sqlite_master WHERE type = 'table'",
+        "SELECT 'idx' AS kind, name AS tbl, COALESCE(sql, '') AS col FROM sqlite_master WHERE type = 'index' AND tbl_name = 'audit_logs'",
         ...COLUMN_TABLES.map(
           (tbl) => `SELECT 'col' AS kind, '${tbl}' AS tbl, name AS col FROM pragma_table_info('${tbl}')`
         ),
@@ -298,6 +313,7 @@ export async function ensurePhase4Schema(targetClient?: typeof DefaultClientType
       const inspected = await resolvedClient.execute(inspectSql);
 
       const existingTables = new Set<string>();
+      const existingAuditIndexes = new Map<string, string>();
       const existingColumns = new Map<string, Set<string>>();
       for (const tbl of COLUMN_TABLES) {
         existingColumns.set(tbl, new Set<string>());
@@ -309,6 +325,8 @@ export async function ensurePhase4Schema(targetClient?: typeof DefaultClientType
         const col = String(row.col);
         if (kind === "table") {
           existingTables.add(tbl);
+        } else if (kind === "idx") {
+          existingAuditIndexes.set(tbl, col);
         } else if (kind === "col" && col) {
           existingColumns.get(tbl)?.add(col);
         }
@@ -335,6 +353,25 @@ export async function ensurePhase4Schema(targetClient?: typeof DefaultClientType
           `CREATE INDEX IF NOT EXISTS idx_billing_events_project_kind ON billing_events(project_id, event_kind, created_at)`,
           `CREATE INDEX IF NOT EXISTS idx_billing_events_app_user_hash ON billing_events(project_id, app_user_hash)`
         );
+      }
+
+      // Upgrade legacy audit_logs_user_seq_chain_idx (which lacked `AND organization_id IS NULL`)
+      // so org-scoped audit chains starting at seq=1 never collide with a user's personal chain.
+      if (existingTables.has("audit_logs")) {
+        const userSeqIdxSql = existingAuditIndexes.get("audit_logs_user_seq_chain_idx");
+        if (!userSeqIdxSql || !/organization_id\s+is\s+null/i.test(userSeqIdxSql)) {
+          if (userSeqIdxSql !== undefined) {
+            missingStatements.push(`DROP INDEX IF EXISTS audit_logs_user_seq_chain_idx`);
+          }
+          missingStatements.push(
+            `CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_user_seq_chain_idx ON audit_logs (user_id, seq) WHERE chain_version > 0 AND organization_id IS NULL`
+          );
+        }
+        if (!existingAuditIndexes.has("audit_logs_org_seq_chain_idx")) {
+          missingStatements.push(
+            `CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_org_seq_chain_idx ON audit_logs (organization_id, seq) WHERE chain_version > 0 AND organization_id IS NOT NULL`
+          );
+        }
       }
 
       if (missingStatements.length > 0) {

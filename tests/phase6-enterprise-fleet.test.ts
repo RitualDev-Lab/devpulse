@@ -396,3 +396,103 @@ test("enterprise installer packager emits verified scripts, SHA256SUMS, and CI w
     fs.rmSync(tempOut, { recursive: true, force: true });
   }
 });
+
+test("ensurePhase4Schema heals missing error_events.assigned_to and legacy audit_logs_user_seq_chain_idx", async () => {
+  const client = createClient({ url: ":memory:" });
+  await client.execute(`
+    CREATE TABLE error_events (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      error_name TEXT NOT NULL,
+      message TEXT NOT NULL,
+      stack_trace TEXT,
+      runtime TEXT DEFAULT 'node' NOT NULL,
+      version TEXT,
+      os TEXT,
+      environment TEXT DEFAULT 'production',
+      status TEXT DEFAULT 'unresolved' NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE audit_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      actor_username TEXT NOT NULL,
+      organization_id TEXT,
+      project_id TEXT,
+      action TEXT NOT NULL,
+      resource_type TEXT NOT NULL,
+      resource_id TEXT,
+      status TEXT DEFAULT 'success' NOT NULL,
+      ip_address TEXT,
+      user_agent TEXT,
+      metadata_json TEXT,
+      seq INTEGER DEFAULT 0 NOT NULL,
+      prev_hash TEXT,
+      entry_hash TEXT,
+      chain_version INTEGER DEFAULT 0 NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE crash_issues (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      title TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'unresolved',
+      event_count INTEGER NOT NULL DEFAULT 1,
+      first_seen TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+      last_seen TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE alert_rules (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      metric TEXT NOT NULL,
+      threshold REAL NOT NULL,
+      enabled INTEGER DEFAULT 1 NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE projects (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      telemetry_api_key TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )
+  `);
+  // Legacy user seq index missing `AND organization_id IS NULL`
+  await client.execute(
+    `CREATE UNIQUE INDEX audit_logs_user_seq_chain_idx ON audit_logs (user_id, seq) WHERE chain_version > 0`
+  );
+  await client.execute(
+    `INSERT INTO audit_logs (id, user_id, actor_username, organization_id, action, resource_type, seq, chain_version) VALUES ('aud_personal_1', 'usr_1', 'alice', NULL, 'project.created', 'project', 1, 2)`
+  );
+
+  await ensurePhase4Schema(client as never);
+
+  const errCols = await client.execute("PRAGMA table_info(error_events)");
+  const errColNames = new Set(errCols.rows.map((r) => String(r.name)));
+  assert.ok(errColNames.has("assigned_to"));
+  assert.ok(errColNames.has("fingerprint"));
+  assert.ok(errColNames.has("pending_symbolication"));
+
+  // Org-scoped seq=1 must succeed alongside personal seq=1 for the same user_id
+  await client.execute(
+    `INSERT INTO audit_logs (id, user_id, actor_username, organization_id, action, resource_type, seq, chain_version) VALUES ('aud_org_1', 'usr_1', 'alice', 'org_1', 'org.policy_updated', 'org_policy', 1, 2)`
+  );
+
+  const idxRows = await client.execute(
+    `SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'audit_logs'`
+  );
+  const byName = new Map(idxRows.rows.map((r) => [String(r.name), String(r.sql || "")]));
+  assert.match(byName.get("audit_logs_user_seq_chain_idx") || "", /organization_id\s+is\s+null/i);
+  assert.match(byName.get("audit_logs_org_seq_chain_idx") || "", /organization_id\s+is\s+not\s+null/i);
+});

@@ -490,7 +490,7 @@ export function FleetConsolePanel({
       setBanner({
         kind: "ok",
         text: applyToOrgProjects
-          ? `Org policy saved and enforced across ${data.propagatedProjectCount ?? 0} org project(s).`
+          ? `Org policy saved and enforced across ${data.appliedProjects ?? data.propagatedProjectCount ?? 0} org project(s).`
           : "Org policy saved.",
       });
     } finally {
