@@ -244,7 +244,7 @@ async function main() {
   assert.ok(daily && daily.some((d) => d.date === todayStr && d.events >= 1), "readScaleDailyEngagement should count pageview");
 
   const compiled = compileSandboxedCustomSql(
-    "SELECT event_id, kind, name FROM unified_events WHERE kind = 'log' LIMIT 5",
+    "SELECT event_id, kind, name FROM unified_events WHERE project_id = 'prj_alpha_smoke' AND kind = 'log' LIMIT 5",
     "prj_alpha_smoke"
   );
   if (!compiled.ok) {
