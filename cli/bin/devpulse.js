@@ -12,6 +12,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { compileSymCacheFromFile } = require("../lib/symcache");
 const {
+  buildSentryMigrationPayload,
+  buildPostHogMigrationPayload,
+  pushMigrationPayloadToDevPulse,
+} = require("../lib/importers");
+const {
   readCredentials,
   writeCredentials,
   deleteCredentials,
@@ -237,13 +242,17 @@ function collectUploadableArtifacts(dir, baseDir, acc = []) {
       entry.name.endsWith(".map") ||
       entry.name.endsWith(".dwarf.json") ||
       entry.name.endsWith(".sym.json") ||
-      entry.name.endsWith(".symcache.json")
+      entry.name.endsWith(".symcache.json") ||
+      entry.name === "mapping.txt" ||
+      /^proguard.*\.txt$/i.test(entry.name)
     ) {
       acc.push({ kind: "json", fullPath: full, relPath: rel });
     } else if (
       entry.name.endsWith(".dwarf") ||
       entry.name.endsWith(".debug") ||
-      entry.name.endsWith(".elf")
+      entry.name.endsWith(".elf") ||
+      entry.name.endsWith(".so") ||
+      entry.name.endsWith(".sym")
     ) {
       acc.push({ kind: "native", fullPath: full, relPath: `${rel}.symcache.json` });
     }
@@ -726,6 +735,63 @@ async function handleFleetEnroll(rawArgs) {
   console.log("");
 }
 
+async function handleImportCommand(rawArgs) {
+  const provider = String(rawArgs[0] || "").toLowerCase();
+  const flags = parseFlags(rawArgs.slice(1));
+  const jsonMode = flags.json === "true" || flags.json === true;
+  const dryRun = flags["dry-run"] === "true" || flags["dry-run"] === true;
+  const apiKey = resolveApiKey(flags.key);
+  const endpoint = (flags.endpoint || DEFAULT_HOST).replace(/\/$/, "");
+  const sourceToken =
+    flags.token ||
+    (provider === "sentry" ? process.env.SENTRY_AUTH_TOKEN : process.env.POSTHOG_PERSONAL_API_KEY) ||
+    "";
+
+  if (!["sentry", "posthog"].includes(provider)) {
+    console.error("Usage: devpulse import <sentry|posthog> --token <apiToken> --project <id-or-slug> [--org <sentry-org>] [--dry-run] [--json]");
+    process.exit(1);
+  }
+
+  try {
+    const payload =
+      provider === "sentry"
+        ? await buildSentryMigrationPayload({
+            token: sourceToken,
+            org: flags.org || process.env.SENTRY_ORG || "",
+            project: flags.project || process.env.SENTRY_PROJECT || "",
+            sentryHost: flags.host || "https://sentry.io",
+          })
+        : await buildPostHogMigrationPayload({
+            token: sourceToken,
+            projectId: flags.project || process.env.POSTHOG_PROJECT_ID || "",
+            posthogHost: flags.host || "https://us.posthog.com",
+          });
+
+    const result = await pushMigrationPayloadToDevPulse({
+      endpoint,
+      apiKey,
+      payload,
+      dryRun,
+    });
+
+    if (jsonMode) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+
+    printHeader();
+    const imp = result.imported || {};
+    console.log(`${dryRun ? "🧪 Dry-run" : "✅ Imported"} ${provider} baseline into DevPulse:`);
+    console.log(`   • Releases        : ${imp.releases ?? 0}`);
+    console.log(`   • Alert Rules     : ${imp.alertRules ?? 0}`);
+    console.log(`   • Feature Flags   : ${imp.featureFlags ?? 0}`);
+    console.log(`   • Daily Baselines : ${imp.dailyBaselines ?? 0}\n`);
+  } catch (err) {
+    console.error(`❌ Import failed: ${err.message}`);
+    process.exit(1);
+  }
+}
+
 function handleInit() {
   printHeader();
   console.log("🚀 Quickstart Configuration (Zero-Leak Sovereign Telemetry):\n");
@@ -750,9 +816,10 @@ function handleHelp() {
   console.log("  \x1b[36mdoctor\x1b[0m            [flags] Verify CLI keys, runtime & edge reachability (--markdown)");
   console.log("  \x1b[36mstatus\x1b[0m            [slug]  Print package downloads, release status & badges");
   console.log("  \x1b[36mcrashes\x1b[0m           [slug]  Stream live crashes (--key, --project, --tail, --json)");
-  console.log("  \x1b[36mupload-sourcemaps\x1b[0m [flags] Upload .map & pre-compiled SymCache (.dSYM/.dwarf) files");
-  console.log("  \x1b[36msymcache\x1b[0m          <path>  Pre-compile native DWARF/Mach-O/.dSYM binary into devpulse-symcache-v1");
+  console.log("  \x1b[36mupload-sourcemaps\x1b[0m [flags] Upload .map, ProGuard mapping.txt & SymCache (.dSYM/.so/.dwarf/.sym)");
+  console.log("  \x1b[36msymcache\x1b[0m          <path>  Pre-compile native DWARF/Mach-O/.dSYM/Android NDK .so into devpulse-symcache-v1");
   console.log("  \x1b[36mrelease gate\x1b[0m      [flags] Enforce --min-crash-free <pct> & --max-burn-rate <x> in CI");
+  console.log("  \x1b[36mimport\x1b[0m <sentry|posthog> Migrate releases, alert rules, feature flags & historical baselines");
   console.log("      --key <apiKey>          Project telemetry API key (or DEVPULSE_API_KEY)");
   console.log("      --release <version>     Release version tag (e.g. v1.4.2)");
   console.log("      --dir <distDir>         Build output directory (default: ./dist)");
@@ -802,6 +869,9 @@ switch (command) {
     break;
   case "release":
     handleReleaseGate(args.slice(1));
+    break;
+  case "import":
+    handleImportCommand(args.slice(1));
     break;
   case "sourcemaps":
     handleUploadSourcemaps(args[1] === "upload" ? args.slice(2) : args.slice(1));

@@ -16,6 +16,8 @@ import { extractTraceIdFromHeadersOrBody } from "@/lib/traces/traceparent";
 import { validateUnifiedEvent } from "@/lib/events/contract";
 import { insertUnifiedEvents } from "@/lib/events/store";
 import { normalizeAttribution } from "@/lib/revenue/attribution";
+import { isClickHouseScaleReadEnabled } from "@/db/enterprise-adapter";
+import { readScaleDailyEngagement } from "@/lib/analytics/clickhouse-reads";
 import { buildBotTrafficSummary, classifyUserAgent } from "@/lib/analytics/bot-classify";
 
 export const dynamic = "force-dynamic";
@@ -50,18 +52,21 @@ export async function GET(req: NextRequest) {
   try {
     const apiKey = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
     let projectId = req.nextUrl.searchParams.get("projectId")?.trim() || "";
+    let organizationId = "default";
     if (apiKey) {
       const scoped = await verifyScopedTelemetryApiKey(apiKey, "read");
       if (!scoped.ok) {
         return NextResponse.json({ error: scoped.reason, code: scoped.code }, { status: scoped.status });
       }
       projectId = scoped.project.id;
+      organizationId = scoped.project.organizationId || "default";
     } else {
       if (!projectId) return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
       const user = await getCurrentUser();
       if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       const access = await resolveProjectAccess(projectId, user);
       if (!access) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      organizationId = access.project.organizationId || "default";
     }
 
     const daysInput = Number(req.nextUrl.searchParams.get("days") || 30);
@@ -93,8 +98,11 @@ export async function GET(req: NextRequest) {
       countQueries.push(`(SELECT COUNT(*) FROM ${nameParam}) AS step_${i}`);
     }
 
-    const [engagementRes, sessionTotalsRes, retentionRes, funnelRes, botHourlyRes, botEventsRes] =
+    const [chEngagement, engagementRes, sessionTotalsRes, retentionRes, funnelRes, botHourlyRes, botEventsRes] =
       await Promise.all([
+        isClickHouseScaleReadEnabled()
+          ? readScaleDailyEngagement({ organizationId, projectId, cutoffDate: cutoff }).catch(() => null)
+          : Promise.resolve(null),
         client.execute({
           sql: `SELECT date(created_at) AS date, COUNT(DISTINCT session_id) AS sessions, COUNT(*) AS events
             FROM pageviews WHERE project_id = ? AND date(created_at) >= ? AND session_id IS NOT NULL
@@ -169,13 +177,21 @@ export async function GET(req: NextRequest) {
     const cohortUsers = Number(retention.cohort_users || 0);
     const retainedUsers = Number(retention.retained_users || 0);
     const counts = events.map((_, index) => Number((funnelRes.rows[0] as Record<string, unknown> | undefined)?.[`step_${index}`] || 0));
+    const sessionsByDay =
+      chEngagement && chEngagement.length > 0
+        ? chEngagement
+        : engagementRes.rows.map((row) => ({
+            date: String(row.date),
+            sessions: Number(row.sessions || 0),
+            events: Number(row.events || 0),
+          }));
+
     return NextResponse.json({
       days,
       totalSessions,
       botTraffic,
-      sessionsByDay: engagementRes.rows.map((row) => ({
-        date: String(row.date), sessions: Number(row.sessions || 0), events: Number(row.events || 0),
-      })),
+      storageEngine: chEngagement && chEngagement.length > 0 ? "clickhouse" : "oltp",
+      sessionsByDay,
       retention7d: {
         cohortUsers,
         retainedUsers,

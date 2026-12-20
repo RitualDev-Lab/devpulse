@@ -6,6 +6,8 @@
  * and unpinned native binaries.
  */
 
+import { inspectSourceAstCapabilities } from "./ast-taint";
+
 export type CapabilityKind =
   | "network_access"
   | "filesystem_access"
@@ -149,6 +151,19 @@ export function inspectSourceCapabilities(
           detail: rule.label,
         });
       }
+    }
+
+    // AST constant folding & sink taint detection (catches obfuscated concat/base64/bracket sinks)
+    const astHits = inspectSourceAstCapabilities(cleanPath, text);
+    for (const astHit of astHits) {
+      const astKey = `${astHit.capability}:${astHit.severity}:${astHit.detail}`;
+      if (matchedCapsInFile.has(astKey)) continue;
+      matchedCapsInFile.add(astKey);
+      capSet.add(astHit.capability);
+      if (astHit.capability === "obfuscated_code") {
+        hasObfuscatedCode = true;
+      }
+      hits.push(astHit);
     }
 
     // Detect obfuscated/high-density hex/base64 blobs in non-minified sources

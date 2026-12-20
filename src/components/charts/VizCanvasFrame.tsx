@@ -250,21 +250,25 @@ export function VizCanvasFrame({
             <Cpu className="w-5 h-5 text-cyan-400" />
             <div className="text-xs font-semibold text-zinc-200">
               {isLiteMode
-                ? "Lite 2D Mode Active"
+                ? "2D Fast Triage Mode Active"
                 : !capabilities.hasWebGl2
                   ? "WebGL2 is disabled in this browser"
                   : "2D Safe Mode Active"}
             </div>
             <p className="text-[11px] text-zinc-400 max-w-sm">
               {isLiteMode
-                ? "3D WebGL charts are paused to keep resource usage minimal. Switch back to 3D in the top bar anytime."
+                ? "3D WebGL canvases are paused by default for fast incident triage. Switch to 3D Command Center in the top bar anytime."
                 : "Hardware 3D acceleration was paused or unavailable for this panel; telemetry data remains intact."}
             </p>
           </div>
         );
 
   const renderedChildren =
-    typeof children === "function" ? children(ctx) : children;
+    shouldMountHeavyChild && canRenderWebGl
+      ? typeof children === "function"
+        ? children(ctx)
+        : children
+      : null;
 
   const hasHeader = Boolean(title || subtitle || badge || actions);
 
@@ -299,7 +303,7 @@ export function VizCanvasFrame({
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-950 border border-zinc-800 text-[10px] font-mono text-zinc-300">
               <Layers className="w-3 h-3 text-cyan-400" />
               <span>
-                {badge || (canRenderWebGl ? ENGINE_LABELS[engine] : isLiteMode ? "Lite 2D" : "2D Safe")}
+                {badge || (canRenderWebGl ? ENGINE_LABELS[engine] : isLiteMode ? "2D Triage" : "2D Safe")}
               </span>
             </span>
           </div>

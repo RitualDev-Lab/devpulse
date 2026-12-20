@@ -152,10 +152,10 @@ export async function POST(req: NextRequest) {
     if (action === "create_rule") {
       const name = String(body.name || "").trim().slice(0, 100) || "Crash Rate Spike";
       const ruleType = (
-        ["crash_rate", "affected_users", "error_spike_anomaly", "uptime_down", "latency_p95"].includes(body.ruleType)
+        ["crash_rate", "session_impact", "affected_users", "error_spike_anomaly", "uptime_down", "latency_p95"].includes(body.ruleType)
           ? body.ruleType
           : "crash_rate"
-      ) as "crash_rate" | "affected_users" | "error_spike_anomaly" | "uptime_down" | "latency_p95";
+      ) as "crash_rate" | "session_impact" | "affected_users" | "error_spike_anomaly" | "uptime_down" | "latency_p95";
 
       const scopeResult = parseAlertScope({ scopeType: body.scopeType, scopeValue: body.scopeValue });
       if (!scopeResult.ok) {
@@ -164,15 +164,24 @@ export async function POST(req: NextRequest) {
       const scope = scopeResult.scope;
       if (scope.scopeType && !SCOPABLE_RULE_TYPES.has(ruleType)) {
         return NextResponse.json(
-          { error: "Scope applies to crash_rate and affected_users rules only" },
+          { error: "Scope applies to crash_rate, session_impact, and affected_users rules only" },
           { status: 400 }
         );
       }
 
-      // For affected_users, thresholdPercent holds the minimum number of new affected users.
-      const thresholdPercent = Math.max(1, Math.min(100000, Number(body.thresholdPercent || 5)));
+      // For session_impact, store fractional % (e.g. 1.5%) in basis points inside anomalyZScoreBp (150)
+      // while keeping integer thresholdPercent >= 1 for DB compatibility across SQLite & Postgres BIGINT.
+      const rawPct = Number(body.thresholdPercent ?? 5);
+      const safeRawPct = Number.isFinite(rawPct) ? rawPct : 5;
+      const thresholdPercent =
+        ruleType === "session_impact"
+          ? Math.max(1, Math.min(100, Math.ceil(safeRawPct)))
+          : Math.max(1, Math.min(100000, Math.round(safeRawPct)));
       const windowMinutes = Math.max(1, Math.min(1440, Number(body.windowMinutes || 5)));
-      const anomalyZScoreBp = Math.max(150, Math.min(600, Number(body.anomalyZScoreBp || 250)));
+      const anomalyZScoreBp =
+        ruleType === "session_impact"
+          ? Math.max(5, Math.min(10000, Math.round(safeRawPct * 100)))
+          : Math.max(150, Math.min(600, Number(body.anomalyZScoreBp || 250)));
       const channels = Array.isArray(body.channels)
         ? body.channels.map(String)
         : ["slack", "pagerduty"];

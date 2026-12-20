@@ -24,6 +24,7 @@ import { maskApiKey } from "@/lib/security/mask-key";
 import { ActionableEmptyState, WidgetSkeleton } from "../ui/DashboardStates";
 import { ForceGraph3DCard } from "@/components/charts/ForceGraph3DCard";
 import { buildTrace3DGraph } from "@/lib/charts/three-graph";
+import { InfrastructurePanel } from "../InfrastructurePanel";
 
 interface TraceRow {
   id: string;
@@ -242,6 +243,7 @@ export function TracesFullView({ workspace }: { workspace: LoadedWorkspaceReady 
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [sendingSample, setSendingSample] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [activeTab, setActiveTab] = useState<"traces" | "infra">("traces");
 
   const loadTraces = useCallback(async () => {
     if (isDemo) {
@@ -435,18 +437,47 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${maskApiKey(project.tel
               Jaeger / Tempo-style flame graph waterfall linked directly to crash events via <code className="text-zinc-200">traceId</code>.
             </p>
           </div>
-          {!isDemo && (
-            <button
-              type="button"
-              disabled={sendingSample}
-              onClick={handleSendSampleTrace}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition"
-            >
-              {sendingSample ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              <span>Emit Sample Multi-Service Trace</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center rounded-xl bg-zinc-950 border border-zinc-800 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setActiveTab("traces")}
+                className={`px-3 py-1.5 rounded-lg font-medium transition ${
+                  activeTab === "traces" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Distributed Traces
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("infra")}
+                className={`px-3 py-1.5 rounded-lg font-medium transition ${
+                  activeTab === "infra" ? "bg-cyan-600 text-white" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Infrastructure (hostmetrics)
+              </button>
+            </div>
+            {!isDemo && activeTab === "traces" && (
+              <button
+                type="button"
+                disabled={sendingSample}
+                onClick={handleSendSampleTrace}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition"
+              >
+                {sendingSample ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                <span>Emit Sample Multi-Service Trace</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {activeTab === "infra" && (
+          <InfrastructurePanel projectId={project.id} isDemo={isDemo} />
+        )}
+
+        {activeTab === "traces" && (
+          <div className="space-y-6">
 
         {/* OTLP Endpoint Quick Config */}
         <div className="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex flex-wrap items-center justify-between gap-3">
@@ -784,6 +815,8 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${maskApiKey(project.tel
             )}
           </div>
         </div>
+          </div>
+        )}
       </div>
     </WorkspaceShell>
   );

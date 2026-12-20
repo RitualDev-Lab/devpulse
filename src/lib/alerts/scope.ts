@@ -12,7 +12,7 @@ export interface AlertScope {
 export const ALERT_SCOPE_VALUE_MAX = 200;
 
 /** Only these rule types can be scoped. Other rule types reject a scope at create time. */
-export const SCOPABLE_RULE_TYPES: ReadonlySet<string> = new Set(["crash_rate", "affected_users"]);
+export const SCOPABLE_RULE_TYPES: ReadonlySet<string> = new Set(["crash_rate", "session_impact", "affected_users"]);
 
 export function parseAlertScope(input: {
   scopeType?: unknown;

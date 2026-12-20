@@ -79,6 +79,27 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "triage_crash",
+    description: "Return full root-cause triage context for Cursor/Claude Code: symbolicated stack trace, user breadcrumbs, suspect commit SHA & Git diff, dependencies, and active feature flags.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        crashId: { type: "string", description: "Optional crash/error ID; defaults to the top unresolved regression" },
+        includeDiff: { type: "boolean", description: "Include suspect GitHub commit file diffs (default true)" },
+      },
+    },
+  },
+  {
+    name: "get_incident_timeline",
+    description: "Fetch unified incident timeline correlating Git commits, package releases, feature flag changes, uptime outages, and crash spikes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        hours: { type: "number", description: "Rolling lookback window in hours (1-720, default 72)" },
+      },
+    },
+  },
 ];
 
 async function runTool(name, args = {}) {
@@ -120,6 +141,25 @@ async function runTool(name, args = {}) {
     const qs = new URLSearchParams({ baselineDays: String(baselineDays) });
     if (args.projectId) qs.set("projectId", String(args.projectId));
     const res = await fetch(`${HOST}/api/v1/projects/intelligence/anomalies?${qs}`, { headers: { Authorization: `Bearer ${API_KEY}` } });
+    return await res.json();
+  }
+  if (name === "triage_crash") {
+    if (!API_KEY) return { error: "DEVPULSE_API_KEY env var is required for triage_crash." };
+    const qs = new URLSearchParams({
+      includeDiff: args.includeDiff === false ? "0" : "1",
+    });
+    if (args.crashId) qs.set("errorId", String(args.crashId));
+    const res = await fetch(`${HOST}/api/v1/crashes/triage?${qs}`, {
+      headers: { Authorization: `Bearer ${API_KEY}` },
+    });
+    return await res.json();
+  }
+  if (name === "get_incident_timeline") {
+    if (!API_KEY) return { error: "DEVPULSE_API_KEY env var is required for get_incident_timeline." };
+    const hours = Math.min(720, Math.max(1, Math.floor(Number(args.hours || 72))));
+    const res = await fetch(`${HOST}/api/v1/incidents/timeline?hours=${hours}`, {
+      headers: { Authorization: `Bearer ${API_KEY}` },
+    });
     return await res.json();
   }
   throw new Error(`Unknown tool: ${name}`);

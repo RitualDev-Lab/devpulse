@@ -1,11 +1,16 @@
 import { z, type ZodType } from "zod";
 
-export const ExploreRequestSchema = z.object({
-  projectId: z.string().min(1).max(120).optional().default("demo"),
-  prompt: z.string().min(1, "Missing analytical 'prompt'").max(500),
-  sql: z.string().optional(),
-  isDemo: z.boolean().optional(),
-});
+export const ExploreRequestSchema = z
+  .object({
+    projectId: z.string().min(1).max(120).optional().default("demo"),
+    prompt: z.string().max(500).optional(),
+    sql: z.string().max(2000).optional(),
+    template: z.enum(["retention_matrix", "behavioral_cohorts"]).optional(),
+    isDemo: z.boolean().optional(),
+  })
+  .refine((d) => Boolean(d.prompt?.trim() || d.sql?.trim() || d.template), {
+    message: "Provide a 'prompt', read-only 'sql', or 'template'",
+  });
 
 export const EventIngestRequestSchema = z.object({
   apiKey: z.string().min(8).max(200).optional(),

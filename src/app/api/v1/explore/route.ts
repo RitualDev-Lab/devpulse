@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { and, desc, eq, gte } from "drizzle-orm";
+import { db } from "@/db";
+import { errorEvents, pageviews } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { resolveProjectAccess } from "@/lib/security/rbac";
@@ -8,12 +11,20 @@ import {
 } from "@/lib/security/key-scopes";
 import {
   compileNlToSafeSql,
+  compileSandboxedCustomSql,
   DEFAULT_EXPLORE_MAX_LIMIT,
   DEFAULT_EXPLORE_TIMEOUT_MS,
   validateReadOnlySelectSql,
   isAnomalyNlPrompt,
   extractAnomalyBaselineDays,
 } from "@/lib/analytics/nl-explorer";
+import {
+  buildBehavioralCohortSummary,
+  buildDemoRetentionCohortReport,
+  buildExplorerSqlTemplates,
+  computeRetentionMatrix,
+  RETENTION_DAY_OFFSETS,
+} from "@/lib/analytics/retention-cohorts";
 import { executeReadOnlyTenantSql, getDbForOrganization } from "@/lib/db/tenant-router";
 import { loadProjectAnomalies } from "@/lib/intelligence/anomalies";
 import { ExploreRequestSchema } from "@/lib/openapi/schemas";
@@ -21,7 +32,7 @@ import { ExploreRequestSchema } from "@/lib/openapi/schemas";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  // Strictly forbid write-only telemetry/CLI Bearer keys from querying NL-to-SQL
+  // Strictly forbid write-only telemetry/CLI Bearer keys from querying Explorer
   if (extractRequestApiKey(req)) {
     return buildWriteOnlyKeyForbiddenResponse("explore");
   }
@@ -31,29 +42,164 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return NextResponse.json(
-      {
-        error:
-          issue?.path[0] === "sql"
-            ? "Raw custom SQL execution is disabled. Provide a natural-language 'prompt' instead."
-            : issue?.message || "Invalid NL explorer request payload",
-      },
+      { error: issue?.message || "Invalid explorer request payload" },
       { status: 400 }
     );
   }
 
   const projectId = (parsed.data.projectId || "demo").trim();
-  const prompt = parsed.data.prompt.trim();
+  const prompt = (parsed.data.prompt || "").trim();
+  const customSql = (parsed.data.sql || "").trim();
+  const template = parsed.data.template;
 
-  if (parsed.data.sql) {
-    return NextResponse.json(
-      {
-        error:
-          "Raw custom SQL execution is disabled. Provide a natural-language 'prompt' instead.",
+  // 1) Retention Matrix & Behavioral Cohorts template request
+  if (template) {
+    if (parsed.data.isDemo || projectId === "demo") {
+      return NextResponse.json({
+        source: "demo_snapshot",
+        template,
+        sqlTemplates: buildExplorerSqlTemplates(projectId),
+        retentionReport: buildDemoRetentionCohortReport(projectId),
+      });
+    }
+
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const access = await resolveProjectAccess(projectId, user);
+    if (!access?.canRead) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+    const sinceIso = new Date(Date.now() - 35 * 86_400_000).toISOString();
+    const [pvRows, errRows] = await Promise.all([
+      db
+        .select({
+          visitorId: pageviews.visitorId,
+          path: pageviews.path,
+          createdAt: pageviews.createdAt,
+        })
+        .from(pageviews)
+        .where(and(eq(pageviews.projectId, projectId), gte(pageviews.createdAt, sinceIso)))
+        .orderBy(desc(pageviews.createdAt))
+        .limit(4000)
+        .catch(() => []),
+      db
+        .select({ affectedUsersCount: errorEvents.affectedUsersCount })
+        .from(errorEvents)
+        .where(and(eq(errorEvents.projectId, projectId), gte(errorEvents.createdAt, sinceIso)))
+        .limit(500)
+        .catch(() => []),
+    ]);
+
+    const normalizedPv = pvRows
+      .filter((r) => Boolean(r.visitorId))
+      .map((r) => ({
+        visitorId: r.visitorId || "",
+        path: r.path,
+        date: r.createdAt.slice(0, 10),
+      }));
+    const crashAffectedUsers = errRows.reduce((acc, r) => acc + (r.affectedUsersCount || 1), 0);
+
+    return NextResponse.json({
+      source: "live_db",
+      template,
+      sqlTemplates: buildExplorerSqlTemplates(projectId),
+      retentionReport: {
+        dayOffsets: [...RETENTION_DAY_OFFSETS],
+        retentionMatrix: computeRetentionMatrix(
+          normalizedPv.map((p) => ({ visitorId: p.visitorId, date: p.date }))
+        ),
+        behavioralCohorts: buildBehavioralCohortSummary({
+          projectId,
+          pageviews: normalizedPv,
+          crashAffectedUsers,
+        }),
       },
-      { status: 400 }
-    );
+    });
   }
 
+  // 2) Sandboxed Read-Only Custom SQL execution (AST validated + tenant-scoped + READ ONLY DB role)
+  if (customSql) {
+    const customCheck = compileSandboxedCustomSql(customSql, projectId, 100);
+    if (!customCheck.ok) {
+      return NextResponse.json(
+        { error: customCheck.error, sql: customSql },
+        { status: 400 }
+      );
+    }
+
+    if (parsed.data.isDemo || projectId === "demo") {
+      const demoReport = buildDemoRetentionCohortReport(projectId);
+      const demoRows =
+        customCheck.table === "error_events"
+          ? [{ error_name: "TypeError", route_path: "/checkout", impacted: 18 }]
+          : customCheck.table === "otel_spans"
+          ? [{ service_name: "checkout-api", span_name: "POST /payments", avg_ms: 142.3, max_ms: 480, spans: 84 }]
+          : demoReport.behavioralCohorts.map((c) => ({
+              cohort: c.name,
+              users: c.userCount,
+              share_pct: c.sharePct,
+            }));
+
+      return NextResponse.json({
+        source: "demo_snapshot",
+        executionEngine: "sandboxed_readonly_demo",
+        intentLabel: `Sandboxed SQL (${customCheck.table})`,
+        description: "Validated by AST read-only guard (`SELECT` only, conjunctive `project_id` scope).",
+        sql: customCheck.sql,
+        columns: Object.keys(demoRows[0] || {}),
+        rows: demoRows,
+      });
+    }
+
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const access = await resolveProjectAccess(projectId, user);
+    if (!access?.canRead) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+    try {
+      const res = await executeReadOnlyTenantSql({
+        organizationId: access.project.organizationId,
+        projectId,
+        parameterizedSql: customCheck.parameterizedSql,
+        args: customCheck.args,
+        maxLimit: 100,
+        timeoutMs: DEFAULT_EXPLORE_TIMEOUT_MS,
+      });
+
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId: access.project.organizationId,
+        workspaceId: access.project.workspaceId,
+        projectId,
+        action: "sql_explorer.custom_query",
+        resourceType: "analytics_query",
+        resourceId: customCheck.table,
+        headers: req.headers,
+        metadata: {
+          table: customCheck.table,
+          rowCount: res.rows.length,
+          executionEngine: res.executionEngine,
+        },
+      });
+
+      return NextResponse.json({
+        source: "live_db",
+        executionEngine: res.executionEngine,
+        intentLabel: `Sandboxed SQL (${customCheck.table})`,
+        description: "Executed under AST guard + read-only transaction isolation.",
+        sql: customCheck.sql,
+        columns: res.columns,
+        rows: res.rows.slice(0, 100),
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: `Sandboxed SQL execution failed: ${(err as Error).message}` },
+        { status: 400 }
+      );
+    }
+  }
+
+  // 3) Natural-Language Prompt flow
   const anomalyPrompt = isAnomalyNlPrompt(prompt);
   const anomalyBaselineDays = extractAnomalyBaselineDays(prompt);
   const compiled = compileNlToSafeSql(prompt, projectId);
@@ -181,6 +327,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({
       source: "live_db",
+      executionEngine: res.executionEngine,
       intentLabel: compiled.intentLabel,
       description: compiled.description,
       sql: targetSql,

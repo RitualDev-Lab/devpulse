@@ -1,0 +1,72 @@
+name: Scale Storage Smoke Test (Postgres 16 RLS + ClickHouse 24)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "docker-compose.yml"
+      - "deploy/clickhouse/**"
+      - "drizzle/pg-rls-migration.sql"
+      - "src/db/postgres-oltp.ts"
+      - "src/db/postgres-rls.ts"
+      - "src/db/enterprise-adapter.ts"
+      - "src/lib/analytics/clickhouse-reads.ts"
+      - "src/lib/analytics/nl-explorer.ts"
+      - "scripts/verify-scale-postgres-clickhouse.ts"
+      - ".github/workflows/scale-smoke-test.yml"
+  pull_request:
+    paths:
+      - "docker-compose.yml"
+      - "deploy/clickhouse/**"
+      - "drizzle/pg-rls-migration.sql"
+      - "src/db/postgres-oltp.ts"
+      - "src/db/postgres-rls.ts"
+      - "src/db/enterprise-adapter.ts"
+      - "src/lib/analytics/clickhouse-reads.ts"
+      - "src/lib/analytics/nl-explorer.ts"
+      - "scripts/verify-scale-postgres-clickhouse.ts"
+      - ".github/workflows/scale-smoke-test.yml"
+
+permissions: read-all
+
+jobs:
+  scale-postgres-clickhouse:
+    name: Live Postgres 16 FORCE RLS + ClickHouse 24 Container Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Start Postgres 16 + ClickHouse 24 (docker compose --profile scale)
+        run: |
+          cat <<'EOF' > /tmp/docker-compose.scale-ports.yml
+          services:
+            postgres:
+              ports:
+                - "127.0.0.1:5432:5432"
+          EOF
+          DEVPULSE_STORAGE_MODE=scale docker compose -f docker-compose.yml -f /tmp/docker-compose.scale-ports.yml --profile scale up -d --wait postgres clickhouse
+
+      - name: Install dependencies + pg driver
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund pg
+
+      - name: Run Live Postgres 16 FORCE RLS + ClickHouse 24 Smoke Test
+        env:
+          DEVPULSE_STORAGE_MODE: scale
+          POSTGRES_DATABASE_URL: postgres://devpulse:devpulse@127.0.0.1:5432/devpulse
+          CLICKHOUSE_URL: http://127.0.0.1:8123
+        run: npx tsx scripts/verify-scale-postgres-clickhouse.ts
+
+      - name: Stop scale containers
+        if: always()
+        run: docker compose -f docker-compose.yml --profile scale down -v

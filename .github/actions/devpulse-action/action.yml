@@ -1,0 +1,87 @@
+name: "DevPulse Supply-Chain & Bundle Gate"
+description: "PR lockfile diffing, AST behavioral capability scanning, OSV CVE gate (devpulse/supply-chain-gate), and gzipped bundle-size diffing."
+author: "RitualDev Lab"
+
+inputs:
+  api-key:
+    description: "Optional DevPulse project telemetry/PR-check API key for full server-side AST + OSV check run"
+    required: false
+    default: ""
+  project-id:
+    description: "DevPulse project ID (used with api-key)"
+    required: false
+    default: ""
+  endpoint:
+    description: "DevPulse API base URL"
+    required: false
+    default: "https://devpulse.ritualdev.in"
+  github-token:
+    description: "GitHub token used to post sticky PR comments and Check Runs"
+    required: false
+    default: ${{ github.token }}
+  base-ref:
+    description: "Base commit/branch ref for lockfile & bundle comparison"
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  head-ref:
+    description: "Head commit ref"
+    required: false
+    default: ${{ github.sha }}
+  bundle-dir:
+    description: "Directory containing built JS/CSS assets (e.g. dist, build, .next/static) for gzipped size diffing"
+    required: false
+    default: ""
+  bundle-command:
+    description: "Optional build command to measure base vs head bundle size (e.g. npm run build)"
+    required: false
+    default: ""
+  max-bundle-delta-kb:
+    description: "Fail the PR check if gzipped bundle growth exceeds this many kB (empty = advisory only)"
+    required: false
+    default: ""
+  fail-on-critical:
+    description: "Fail the workflow step when critical CVEs or supply-chain hazards are detected"
+    required: false
+    default: "true"
+
+outputs:
+  blocked:
+    description: "'true' if supply-chain or bundle-size gate failed"
+    value: ${{ steps.scan.outputs.blocked }}
+  bundle-delta-kb:
+    description: "Signed gzipped bundle size delta in kB (e.g. +14.2)"
+    value: ${{ steps.scan.outputs.bundle_delta_kb }}
+  added-count:
+    description: "Number of added lockfile dependencies"
+    value: ${{ steps.scan.outputs.added_count }}
+  upgraded-count:
+    description: "Number of upgraded lockfile dependencies"
+    value: ${{ steps.scan.outputs.upgraded_count }}
+  summary:
+    description: "Human-readable PR summary"
+    value: ${{ steps.scan.outputs.summary }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: "20"
+
+    - name: Run DevPulse Supply-Chain & Bundle Gate
+      id: scan
+      shell: bash
+      env:
+        DEVPULSE_API_KEY: ${{ inputs.api-key }}
+        DEVPULSE_PROJECT_ID: ${{ inputs.project-id }}
+        DEVPULSE_ENDPOINT: ${{ inputs.endpoint }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BASE_REF: ${{ inputs.base-ref }}
+        HEAD_REF: ${{ inputs.head-ref }}
+        BUNDLE_DIR: ${{ inputs.bundle-dir }}
+        BUNDLE_COMMAND: ${{ inputs.bundle-command }}
+        MAX_BUNDLE_DELTA_KB: ${{ inputs.max-bundle-delta-kb }}
+        FAIL_ON_CRITICAL: ${{ inputs.fail-on-critical }}
+      run: node "$GITHUB_ACTION_PATH/index.mjs"

@@ -30,8 +30,12 @@ jobs:
           npm --prefix packages/devpulse-js ci --ignore-scripts --no-audit --no-fund
           npm --prefix packages/devpulse-js test
           npm --prefix packages/devpulse-next test
+          npm --prefix packages/devpulse-react-native test
           node -c cli/bin/devpulse.js
           node -c cli/lib/symcache.js
+          node -c cli/lib/importers.js
+          node -c .github/actions/devpulse-action/index.mjs
+          node -c .github/actions/devpulse-action/bundle-diff.mjs
           node -e "const zlib=require('node:zlib'),fs=require('node:fs'),a=require('node:assert/strict'); a.ok(zlib.brotliCompressSync(fs.readFileSync('public/tracker.js')).length < 2048)"
 
   lint:
@@ -206,3 +210,26 @@ jobs:
           curl -sSfL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           /tmp/gitleaks detect --source . --redact --no-banner
+
+  supply-chain-pr-gate:
+    name: DevPulse Action Dogfood (PR Supply-Chain & Bundle Gate)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run DevPulse Supply-Chain PR Gate
+        uses: ./.github/actions/devpulse-action
+        with:
+          api-key: ${{ secrets.DEVPULSE_API_KEY }}
+          project-id: ${{ vars.DEVPULSE_PROJECT_ID }}
+          github-token: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.token || '' }}
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          head-ref: ${{ github.sha }}
+          fail-on-critical: "true"

@@ -18,6 +18,7 @@ import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import { computeIncidentSlaDeadlines, evaluateIncidentSlaStatus } from "@/lib/incidents/engine";
 import { computeProjectSloReport } from "@/lib/slo/burn-rate";
 import { describeAlertScope, errorMatchesScope, type AlertScope } from "@/lib/alerts/scope";
+import { evaluateSessionImpactThreshold } from "@/lib/alerts/session-impact";
 import { countNewAffectedUsers } from "@/lib/crashes/affected-users";
 
 export interface AnomalyDetectionResult {
@@ -198,12 +199,18 @@ export async function evaluateProjectAlertRules(projectId: string) {
         createdAt: errorEvents.createdAt,
         version: errorEvents.version,
         fingerprint: errorEvents.fingerprint,
+        flagUserHash: errorEvents.flagUserHash,
       })
       .from(errorEvents)
       .where(and(eq(errorEvents.projectId, projectId), gte(errorEvents.createdAt, cutoff24h)))
       .limit(1000),
     db
-      .select({ id: pageviews.id, createdAt: pageviews.createdAt })
+      .select({
+        id: pageviews.id,
+        sessionId: pageviews.sessionId,
+        visitorId: pageviews.visitorId,
+        createdAt: pageviews.createdAt,
+      })
       .from(pageviews)
       .where(and(eq(pageviews.projectId, projectId), gte(pageviews.createdAt, cutoff24h)))
       .limit(2000),
@@ -252,6 +259,33 @@ export async function evaluateProjectAlertRules(projectId: string) {
         fired = true;
         triggerValue = `${crashRatePct.toFixed(1)}% (${winErrs}/${winTraffic} in ${rule.windowMinutes}m)`;
         details = `Crash rate ${triggerValue} exceeded ${rule.thresholdPercent}% threshold (${scopeLabel}).`;
+      }
+    } else if (rule.ruleType === "session_impact") {
+      const threshPct = rule.anomalyZScoreBp > 0 ? rule.anomalyZScoreBp / 100 : rule.thresholdPercent;
+      const scopedErrs = recentErrors
+        .filter((e) => errorMatchesScope(e, scope))
+        .map((e) => ({
+          id: e.id,
+          sessionKey: e.flagUserHash || e.id,
+          version: e.version,
+          fingerprint: e.fingerprint,
+          createdAt: e.createdAt,
+        }));
+      const sessionRows = recentViews.map((v) => ({
+        sessionKey: v.sessionId || v.visitorId || v.id,
+        createdAt: v.createdAt,
+      }));
+      const impactRes = evaluateSessionImpactThreshold({
+        errors: scopedErrs,
+        sessions: sessionRows,
+        windowMinutes: rule.windowMinutes,
+        thresholdPercent: threshPct,
+        nowMs,
+      });
+      if (impactRes.fired) {
+        fired = true;
+        triggerValue = `${impactRes.impactPercent}% sessions (${impactRes.crashSessions}/${impactRes.activeSessions} in ${impactRes.windowMinutes}m)`;
+        details = `${impactRes.reason} (${scopeLabel})`;
       }
     } else if (rule.ruleType === "affected_users") {
       // thresholdPercent holds the user count for this rule type.

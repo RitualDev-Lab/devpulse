@@ -14,7 +14,10 @@ import {
   AlertTriangle,
   Search,
   X,
+  Copy,
+  Check,
 } from "lucide-react";
+import { PUBLIC_APP_URL } from "@/lib/config/app-url";
 import type { LoadedWorkspaceReady } from "@/lib/dashboard/load-workspace";
 import type { CveSeverity, SbomInventoryReport, SbomVulnerability } from "@/lib/security/sbom";
 import type { RuntimeTaintSummary } from "@/lib/security/runtime-taint";
@@ -129,6 +132,13 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
   const [spdxFilter, setSpdxFilter] = useState<"all" | "compliant" | "non_compliant">("all");
   const [inspectedVuln, setInspectedVuln] = useState<EnrichedVulnerability | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [copiedBadgeKey, setCopiedBadgeKey] = useState<string | null>(null);
+
+  const copyBehaviorBadge = (key: string, md: string) => {
+    navigator.clipboard.writeText(md).catch(() => {});
+    setCopiedBadgeKey(key);
+    setTimeout(() => setCopiedBadgeKey(null), 1500);
+  };
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [topology, setTopology] = useState<ServiceTopologySnapshot | null>(null);
 
@@ -585,6 +595,52 @@ export function SecurityCenterFullView({ workspace }: { workspace: LoadedWorkspa
                       <p className="text-[11px] text-zinc-400">{finding.detail}</p>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {/* Copyable Behavioral Risk SVG Badges */}
+              {(report?.packages?.length ?? 0) > 0 && (
+                <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+                  <div className="text-[11px] font-semibold text-zinc-300">
+                    Embeddable Behavioral Risk SVG Badges (<code className="text-cyan-300">/badge/behavior/:ecosystem/:pkg.svg</code>)
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {(report?.packages || []).slice(0, 4).map((pkg) => {
+                      const encodedPkg = pkg.packageName
+                        .split("/")
+                        .map((seg) => encodeURIComponent(seg))
+                        .join("/");
+                      const badgeUrl = `${PUBLIC_APP_URL}/badge/behavior/${encodeURIComponent(pkg.ecosystem)}/${encodedPkg}.svg`;
+                      const pageUrl = `${PUBLIC_APP_URL}/pkg/${encodeURIComponent(pkg.ecosystem)}/${encodedPkg}`;
+                      const md = `[![DevPulse Behavior](${badgeUrl})](${pageUrl})`;
+                      const key = `${pkg.ecosystem}:${pkg.packageName}`;
+                      return (
+                        <div
+                          key={key}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px]"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-mono text-zinc-200 truncate">
+                              {pkg.ecosystem}:{pkg.packageName}
+                            </div>
+                            <div className="font-mono text-[10px] text-zinc-500 truncate">{md}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyBehaviorBadge(key, md)}
+                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px]"
+                          >
+                            {copiedBadgeKey === key ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedBadgeKey === key ? "Copied" : "Copy MD"}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </section>

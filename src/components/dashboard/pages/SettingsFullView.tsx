@@ -282,6 +282,56 @@ export function SettingsFullView({ workspace }: { workspace: LoadedWorkspaceRead
                 router.refresh();
               }}
             />
+            <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-white">
+                    Migration &amp; Importers (<code className="text-cyan-300">devpulse import</code>) + React Native SDK
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    Import historical projects, alerts, releases &amp; event baselines from Sentry or PostHog in one command, or add Expo/Hermes mobile telemetry.
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-2 text-[11px] font-mono">
+                {[
+                  {
+                    id: "import_sentry",
+                    label: "Sentry Import",
+                    cmd: `npx @ritualdev-lab/devpulse-cli import sentry --token "$SENTRY_AUTH_TOKEN" --org my-org --project ${project.slug} --devpulse-project ${project.id} --endpoint ${PUBLIC_APP_URL}`,
+                  },
+                  {
+                    id: "import_posthog",
+                    label: "PostHog Import",
+                    cmd: `npx @ritualdev-lab/devpulse-cli import posthog --token "$POSTHOG_PERSONAL_API_KEY" --project-id 12345 --devpulse-project ${project.id} --endpoint ${PUBLIC_APP_URL}`,
+                  },
+                  {
+                    id: "rn_install",
+                    label: "React Native / Expo",
+                    cmd: `npx expo install @ritualdev-lab/devpulse-react-native`,
+                  },
+                ].map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-zinc-950 border border-zinc-800"
+                  >
+                    <span className="truncate text-zinc-300">{row.cmd}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(row.id, row.cmd)}
+                      className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-white shrink-0 flex items-center gap-1"
+                    >
+                      {copiedEmbed === row.id ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{row.label}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 

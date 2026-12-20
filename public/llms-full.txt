@@ -21,12 +21,16 @@ DevPulse is an open-source, edge-native developer headquarters and observability
 - `POST /api/v1/event` — Ingest runtime crashes and custom telemetry events (`Authorization: Bearer <key>`). Automatically scrubs PII (`ingest-scrub`), offloads payloads `>4KB` to R2/S3, updates crash issues, evaluates smart alert rules, and checks feature-flag crash regressions.
 - `POST /api/v1/sentry/{projectId}/envelope` — Sentry SDK v11 envelope drop-in endpoint.
 - `POST /api/v1/ingest/otlp/traces` — OpenTelemetry OTLP/HTTP JSON trace ingestion.
+- `POST /api/v1/ingest/otlp/metrics` — OpenTelemetry `hostmetrics` (`system.cpu.*`, `system.memory.*`, `container.*`) ingestion for the Infrastructure tab.
+- `GET /api/v1/incidents/timeline` — Unified 5-stream incident correlation timeline (commits, releases, flags, uptime, crash anomalies).
+- `GET /api/v1/crashes/triage?includeDiff=1` — Symbolicated crash triage payload with suspect commit diff & AI fix prompt (also exposed as `triage_crash` in `@ritualdev-lab/devpulse-mcp`).
 - `POST /api/v1/loki/api/v1/push` — Grafana Loki Push API compatible log ingestion.
 - `POST /api/v1/analytics` & `GET /tracker.js` — Cookie-free `<2KB` web analytics and Core Web Vitals RUM beacon.
 - `POST /api/v1/mcp` & `GET /api/v1/mcp` — MCP server tool-call analytics, token cost estimation, and allowlist enforcement.
 - `POST /api/v1/defense` & `POST /api/v1/ingest/unified` — Security posture ingestion for AgentShield, DBShield, SkillPrism, PromptShield, and web-sec-auditor.
 - `GET /api/v1/flags/evaluate` & `POST /api/v1/flags` — Deterministic feature-flag evaluation & crash-triggered auto-rollback.
-- `GET /api/badge/{downloads|stars|health|security}/{slug}.svg` — Live SVG badges for GitHub READMEs.
+- `GET /api/badge/{downloads|stars|health|security}/{slug}.svg` & `GET /badge/behavior/{ecosystem}/{pkg}.svg` — Live SVG badges for GitHub READMEs (including AST supply-chain behavior badges).
+- Mobile & CLI: `@ritualdev-lab/devpulse-react-native` (Expo Config Plugin, Hermes bytecode + ProGuard/R8 & NDK `.so` symbolication) and `@ritualdev-lab/devpulse-cli` (`devpulse import sentry` / `devpulse import posthog`).
 - `GET /api/v1/privacy/export` & `DELETE /api/v1/privacy/export` — DPDP Act 2023 & GDPR data portability and erasure.
 - `GET /api/healthz`, `GET /api/readyz`, `GET /api/metrics` — Health, readiness, and Prometheus exposition.
 

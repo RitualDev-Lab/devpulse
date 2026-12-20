@@ -54,6 +54,7 @@ packages/devpulse-py/build/
 packages/devpulse-py/dist/
 packages/devpulse-py/*.egg-info/
 packages/devpulse-js/dist/
+packages/devpulse-react-native/dist/
 *.tgz
 
 # Compiled Python bytecode

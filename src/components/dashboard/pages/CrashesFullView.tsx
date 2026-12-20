@@ -13,6 +13,7 @@ import { SmartAlertsPanel } from "../widgets/SmartAlertsPanel";
 import { GeoErrorHeatmap } from "../widgets/GeoErrorHeatmap";
 import { DeploymentsPanel } from "../widgets/DeploymentsPanel";
 import { CommitImpactPanel } from "../CommitImpactPanel";
+import { UnifiedIncidentTimeline } from "../UnifiedIncidentTimeline";
 
 export function CrashesFullView({ workspace }: { workspace: LoadedWorkspaceReady }) {
   const { initialData, projects, customDomain, storageTier, isDemo } = workspace;
@@ -39,6 +40,8 @@ export function CrashesFullView({ workspace }: { workspace: LoadedWorkspaceReady
             </p>
           </div>
         </div>
+
+        <UnifiedIncidentTimeline projectId={project.id} isDemo={isDemo} />
 
         <ErrorStreamCard
           initialErrors={initialData.errors}

@@ -184,6 +184,7 @@ test("published npm packages enforce public publishConfig, node >=20 engines, an
     "packages/devpulse-js/package.json",
     "packages/devpulse-mcp/package.json",
     "packages/devpulse-next/package.json",
+    "packages/devpulse-react-native/package.json",
     "cli/package.json",
   ]) {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8"));

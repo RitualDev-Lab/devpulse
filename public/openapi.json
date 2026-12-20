@@ -78,19 +78,25 @@
           },
           "prompt": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 500
           },
           "sql": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "retention_matrix",
+              "behavioral_cohorts"
+            ]
           },
           "isDemo": {
             "type": "boolean"
           }
         },
         "required": [
-          "projectId",
-          "prompt"
+          "projectId"
         ],
         "additionalProperties": false
       },
@@ -5089,19 +5095,25 @@
                   },
                   "prompt": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 500
                   },
                   "sql": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "template": {
+                    "type": "string",
+                    "enum": [
+                      "retention_matrix",
+                      "behavioral_cohorts"
+                    ]
                   },
                   "isDemo": {
                     "type": "boolean"
                   }
                 },
                 "required": [
-                  "projectId",
-                  "prompt"
+                  "projectId"
                 ],
                 "additionalProperties": false
               }
@@ -6554,6 +6566,188 @@
         "security": [
           {
             "SessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string"
+                  },
+                  "organizationId": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/timeline": {
+      "get": {
+        "operationId": "get_v1_incidents_timeline",
+        "summary": "GET /api/v1/incidents/timeline",
+        "tags": [
+          "Uptime, Synthetics & Incidents"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "description": "Target project ID (required for tenant-scoped workspace reads)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      }
+    },
+    "/api/v1/infra": {
+      "get": {
+        "operationId": "get_v1_infra",
+        "summary": "GET /api/v1/infra",
+        "tags": [
+          "General"
+        ],
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "description": "Target project ID (required for tenant-scoped workspace reads)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound404"
+          }
+        }
+      }
+    },
+    "/api/v1/ingest/otlp/metrics": {
+      "post": {
+        "operationId": "post_v1_ingest_otlp_metrics",
+        "summary": "POST /api/v1/ingest/otlp/metrics",
+        "tags": [
+          "Telemetry Ingestion & Crashes"
+        ],
+        "security": [
+          {
+            "BearerWriteOnlyKey": []
           }
         ],
         "requestBody": {

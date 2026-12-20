@@ -1,0 +1,64 @@
+{
+  "name": "@ritualdev-lab/devpulse-react-native",
+  "version": "1.0.0",
+  "description": "Official DevPulse React Native & Expo SDK with Hermes bytecode stack capture, offline MMKV/AsyncStorage retry queue, and EAS/Metro auto source-map plugin.",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    },
+    "./app.plugin": {
+      "default": "./app.plugin.js"
+    }
+  },
+  "files": [
+    "dist",
+    "app.plugin.js",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node test.mjs",
+    "verify:pack": "npm test && npm pack --dry-run"
+  },
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-native": ">=0.72.0"
+  },
+  "peerDependenciesMeta": {
+    "react": { "optional": true },
+    "react-native": { "optional": true }
+  },
+  "keywords": [
+    "devpulse",
+    "react-native",
+    "expo",
+    "hermes",
+    "crash-reporting",
+    "sourcemaps",
+    "android",
+    "ios",
+    "proguard",
+    "sentry-alternative"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RitualDev-Lab/devpulse.git",
+    "directory": "packages/devpulse-react-native"
+  },
+  "homepage": "https://devpulse.ritualdev.in",
+  "bugs": {
+    "url": "https://github.com/RitualDev-Lab/devpulse/issues"
+  }
+}

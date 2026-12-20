@@ -7,7 +7,12 @@ import { tenantDatabases } from "@/db/schema";
 import { initDb } from "@/db/setup";
 import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
-import { queryWithTenantRls, type PgPoolLike } from "@/db/postgres-rls";
+import {
+  isClickHouseScaleReadEnabled,
+  queryClickHouseReadOnly,
+  resolveClickHouseEndpointUrl,
+} from "@/db/enterprise-adapter";
+import { getPostgresPool, type PgPoolLike, withTenantTx } from "@/db/postgres-rls";
 import {
   DEFAULT_EXPLORE_MAX_LIMIT,
   DEFAULT_EXPLORE_TIMEOUT_MS,
@@ -158,10 +163,24 @@ export function translateQMarksToPgParams(sqlText: string): string {
   return out;
 }
 
+function translateQMarksToClickHouseParams(
+  sqlText: string,
+  args: string[],
+): { sql: string; params: Record<string, string> } {
+  let idx = 0;
+  const params: Record<string, string> = {};
+  const translated = sqlText.replace(/\?/g, () => {
+    const key = `p${idx}`;
+    params[key] = args[idx] ?? "";
+    idx++;
+    return `{${key}:String}`;
+  });
+  return { sql: `${translated.replace(/;+$/, "")} FORMAT JSON`, params };
+}
+
 /**
- * Executes an AST-validated, project-scoped read-only SQL query against the tenant's isolated DB client
- * with strict LIMIT clamping and query timeout enforcement.
- * Routes `postgres_rls` tenants directly through `queryWithTenantRls` (`SET LOCAL app.current_org_id`).
+ * Executes an AST-validated, project-scoped read-only SQL query against ClickHouse (`readonly=1`),
+ * PostgreSQL (`SET LOCAL TRANSACTION READ ONLY` + RLS), or tenant libSQL.
  */
 export async function executeReadOnlyTenantSql(params: {
   organizationId?: string | null;
@@ -171,10 +190,12 @@ export async function executeReadOnlyTenantSql(params: {
   maxLimit?: number;
   timeoutMs?: number;
   pgPoolOverride?: PgPoolLike;
+  fetchFn?: typeof fetch;
 }): Promise<{
   columns: string[];
   rows: Array<Record<string, unknown>>;
   isolationMode: TenantIsolationMode;
+  executionEngine?: "clickhouse_readonly" | "postgres_readonly" | "libsql_readonly";
 }> {
   const maxLimit = params.maxLimit ?? DEFAULT_EXPLORE_MAX_LIMIT;
   const timeoutMs = params.timeoutMs ?? DEFAULT_EXPLORE_TIMEOUT_MS;
@@ -187,6 +208,31 @@ export async function executeReadOnlyTenantSql(params: {
     throw new Error("Tenant query argument must bind the authenticated projectId");
   }
 
+  if (
+    isClickHouseScaleReadEnabled() &&
+    (check.table === "unified_events" || check.table === "otel_spans" || check.table === "error_events")
+  ) {
+    const chUrl = resolveClickHouseEndpointUrl();
+    if (chUrl) {
+      const chQuery = translateQMarksToClickHouseParams(params.parameterizedSql, params.args);
+      const chRes = await queryClickHouseReadOnly(
+        chUrl,
+        chQuery.sql,
+        chQuery.params,
+        params.fetchFn ?? fetch,
+      ).catch(() => null);
+      if (chRes) {
+        const rows = (chRes.data || []).slice(0, maxLimit);
+        return {
+          columns: rows[0] ? Object.keys(rows[0]) : [],
+          rows,
+          isolationMode: "postgres_rls",
+          executionEngine: "clickhouse_readonly",
+        };
+      }
+    }
+  }
+
   const resolved = await getDbForOrganization(params.organizationId);
   if (
     resolved.isolationMode === "postgres_rls" &&
@@ -194,18 +240,25 @@ export async function executeReadOnlyTenantSql(params: {
     (process.env.POSTGRES_DATABASE_URL?.trim() || params.pgPoolOverride)
   ) {
     const pgSql = translateQMarksToPgParams(params.parameterizedSql);
-    const pgRes = await queryWithTenantRls(
-      params.organizationId,
-      pgSql,
-      params.args,
-      process.env.POSTGRES_DATABASE_URL?.trim(),
-      params.pgPoolOverride
-    );
+    const pool =
+      params.pgPoolOverride ??
+      (await getPostgresPool(process.env.POSTGRES_DATABASE_URL!.trim()));
+    const conn = await pool.connect();
+    let pgRes: { rows: Array<Record<string, unknown>> };
+    try {
+      pgRes = await withTenantTx(conn, params.organizationId, async (tx) => {
+        await tx.query("SET LOCAL TRANSACTION READ ONLY");
+        return tx.query(pgSql, params.args);
+      });
+    } finally {
+      conn.release();
+    }
     const firstRow = pgRes.rows[0];
     return {
       columns: firstRow ? Object.keys(firstRow) : [],
       rows: pgRes.rows.slice(0, maxLimit),
       isolationMode: "postgres_rls",
+      executionEngine: "postgres_readonly",
     };
   }
 
@@ -230,6 +283,7 @@ export async function executeReadOnlyTenantSql(params: {
       columns: [...(result.columns || [])],
       rows: (result.rows || []).slice(0, maxLimit) as unknown as Array<Record<string, unknown>>,
       isolationMode: resolved.isolationMode,
+      executionEngine: "libsql_readonly",
     };
   } finally {
     if (timer) clearTimeout(timer);

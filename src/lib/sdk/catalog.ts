@@ -33,6 +33,15 @@ export const SDK_PACKAGE_CATALOG: readonly SdkPackageCatalogEntry[] = [
     standardOtelSdk: "@vercel/otel / @opentelemetry/sdk-node",
   },
   {
+    directory: "devpulse-react-native",
+    packageName: "@ritualdev-lab/devpulse-react-native",
+    ecosystem: "npm (React Native / Expo)",
+    status: "active",
+    extraFeatures: "Hermes bytecode frames, Expo Config Plugin (app.plugin.js), offline MMKV/AsyncStorage queue",
+    standardSentrySdk: "@sentry/react-native",
+    standardOtelSdk: "@opentelemetry/sdk-trace-web + exporter-trace-otlp-http",
+  },
+  {
     directory: "devpulse-mcp",
     packageName: "@ritualdev-lab/devpulse-mcp",
     ecosystem: "npm (Model Context Protocol)",

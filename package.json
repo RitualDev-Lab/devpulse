@@ -43,7 +43,7 @@
     "lint": "eslint",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "openapi:check": "tsx scripts/generate-openapi.ts --check",
-    "verify:pack": "npm --prefix packages/devpulse-js run verify:pack && npm --prefix packages/devpulse-next run verify:pack && npm --prefix packages/devpulse-mcp run verify:pack && npm --prefix cli run verify:pack"
+    "verify:pack": "npm --prefix packages/devpulse-js run verify:pack && npm --prefix packages/devpulse-next run verify:pack && npm --prefix packages/devpulse-react-native run verify:pack && npm --prefix packages/devpulse-mcp run verify:pack && npm --prefix cli run verify:pack"
   },
   "dependencies": {
     "@deck.gl/aggregation-layers": "^9.4.2",
@@ -64,6 +64,7 @@
     "@types/plotly.js": "^3.0.16",
     "@types/three": "^0.187.0",
     "@xmldom/xmldom": "^0.9.12",
+    "acorn": "^8.19.0",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "echarts": "^6.1.0",

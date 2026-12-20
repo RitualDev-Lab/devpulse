@@ -9,6 +9,8 @@ import { parseLokiOrStructuredLogs } from "@/lib/logs/loki-parser";
 import { scrubTelemetryText, scrubTelemetryValue } from "@/lib/security/ingest-scrub";
 import { isOrgPiiLocked } from "@/lib/security/org-policy";
 import { detectLogErrorSpike } from "@/lib/logs/spike-detector";
+import { isClickHouseScaleReadEnabled } from "@/db/enterprise-adapter";
+import { readScaleLogs } from "@/lib/analytics/clickhouse-reads";
 import {
   resolveTenantContext,
   tenantErrorResponse,
@@ -82,6 +84,33 @@ export async function GET(req: NextRequest) {
           piiMasked: !canUnmaskPii,
           logs: annotated,
         });
+      }
+
+      if (!aroundErrorId && isClickHouseScaleReadEnabled()) {
+        const chLogs = await readScaleLogs({
+          organizationId: tenant.organizationId || "default",
+          projectId: tenant.projectId,
+          service: service && service !== "all" ? service : undefined,
+          level: level && level !== "all" ? level : undefined,
+          limit: 250,
+        }).catch(() => null);
+        if (chLogs && chLogs.length > 0) {
+          const chFiltered = chLogs.filter((l) => {
+            if (Number.isFinite(sinceMsRaw) && sinceMsRaw > 0 && l.timestampMs <= sinceMsRaw) return false;
+            if (q && !`${l.message} ${l.serviceName}`.toLowerCase().includes(q)) return false;
+            return true;
+          });
+          return NextResponse.json({
+            source: "clickhouse",
+            logs: chFiltered.slice(0, 120).map((l) =>
+              canUnmaskPii ? l : { ...l, message: scrubTelemetryText(l.message) }
+            ),
+            services: Array.from(new Set(chLogs.map((l) => l.serviceName))),
+            savedQueries: [],
+            spikeAnalysis: detectLogErrorSpike(chLogs),
+            piiMasked: !canUnmaskPii,
+          });
+        }
       }
 
       const [rawLogs, savedQueryRows] = await Promise.all([

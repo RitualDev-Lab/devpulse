@@ -115,16 +115,17 @@ function parseMachOBinary(buf, imageName) {
 }
 
 /**
- * Pure-JS ELF64 parser: extracts GNU Build-ID note and .symtab/.dynsym function symbols.
+ * Pure-JS ELF32 & ELF64 parser (Android NDK .so / Linux DWARF): extracts GNU Build-ID note and .symtab/.dynsym function symbols.
  */
 function parseElfBinary(buf, imageName) {
-  if (buf.length < 64) return null;
+  if (buf.length < 52) return null;
   if (buf[0] !== 0x7f || buf[1] !== 0x45 || buf[2] !== 0x4c || buf[3] !== 0x46) {
     return null;
   }
-  const eiClass = buf[4]; // 2 = ELF64
+  const eiClass = buf[4]; // 1 = ELF32, 2 = ELF64
   const isLE = buf[5] === 1;
-  if (eiClass !== 2) return null;
+  if (eiClass !== 1 && eiClass !== 2) return null;
+  if (eiClass === 2 && buf.length < 64) return null;
 
   const u16 = (off) => (isLE ? buf.readUInt16LE(off) : buf.readUInt16BE(off));
   const u32 = (off) => (isLE ? buf.readUInt32LE(off) : buf.readUInt32BE(off));
@@ -135,29 +136,58 @@ function parseElfBinary(buf, imageName) {
   };
 
   const eMachine = u16(18);
-  const arch = eMachine === 183 ? "arm64" : eMachine === 62 ? "x86_64" : `elf-${eMachine}`;
-  const eShoff = u64(40);
-  const eShentsize = u16(58);
-  const eShnum = u16(60);
+  const arch =
+    eMachine === 183
+      ? "arm64"
+      : eMachine === 40
+      ? "arm"
+      : eMachine === 62
+      ? "x86_64"
+      : eMachine === 3
+      ? "x86"
+      : `elf-${eMachine}`;
 
   let debugId = null;
   const sections = [];
 
-  if (eShoff > 0 && eShentsize >= 64) {
-    for (let i = 0; i < Math.min(eShnum, 256); i++) {
-      const shOff = eShoff + i * eShentsize;
-      if (shOff + 64 > buf.length) break;
-      sections.push({
-        type: u32(shOff + 4),
-        offset: u64(shOff + 24),
-        size: u64(shOff + 32),
-        link: u32(shOff + 40),
-        entsize: u64(shOff + 56),
-      });
+  if (eiClass === 2) {
+    const eShoff = u64(40);
+    const eShentsize = u16(58);
+    const eShnum = u16(60);
+    if (eShoff > 0 && eShentsize >= 64) {
+      for (let i = 0; i < Math.min(eShnum, 256); i++) {
+        const shOff = eShoff + i * eShentsize;
+        if (shOff + 64 > buf.length) break;
+        sections.push({
+          type: u32(shOff + 4),
+          offset: u64(shOff + 24),
+          size: u64(shOff + 32),
+          link: u32(shOff + 40),
+          entsize: u64(shOff + 56),
+        });
+      }
+    }
+  } else {
+    const eShoff = u32(32);
+    const eShentsize = u16(46);
+    const eShnum = u16(48);
+    if (eShoff > 0 && eShentsize >= 40) {
+      for (let i = 0; i < Math.min(eShnum, 256); i++) {
+        const shOff = eShoff + i * eShentsize;
+        if (shOff + 40 > buf.length) break;
+        sections.push({
+          type: u32(shOff + 4),
+          offset: u32(shOff + 16),
+          size: u32(shOff + 20),
+          link: u32(shOff + 24),
+          entsize: u32(shOff + 36),
+        });
+      }
     }
   }
 
   const symbols = [];
+  const symEntryMin = eiClass === 2 ? 24 : 16;
   for (const sec of sections) {
     // SHT_NOTE = 7 (GNU Build-ID)
     if (sec.type === 7 && !debugId && sec.size >= 16 && sec.offset + sec.size <= buf.length) {
@@ -179,18 +209,29 @@ function parseElfBinary(buf, imageName) {
     }
 
     // SHT_SYMTAB = 2 or SHT_DYNSYM = 11
-    if ((sec.type === 2 || sec.type === 11) && sec.entsize >= 24 && sec.link < sections.length) {
+    if ((sec.type === 2 || sec.type === 11) && sec.entsize >= symEntryMin && sec.link < sections.length) {
       const strSec = sections[sec.link];
       if (!strSec || strSec.offset + strSec.size > buf.length) continue;
       const count = Math.min(Math.floor(sec.size / sec.entsize), 100000);
       for (let idx = 0; idx < count; idx++) {
         const symOff = sec.offset + idx * sec.entsize;
-        if (symOff + 24 > buf.length) break;
-        const stName = u32(symOff);
-        const stInfo = buf[symOff + 4];
+        if (symOff + symEntryMin > buf.length) break;
+        let stName;
+        let stInfo;
+        let stValue;
+        let stSize;
+        if (eiClass === 2) {
+          stName = u32(symOff);
+          stInfo = buf[symOff + 4];
+          stValue = u64(symOff + 8);
+          stSize = u64(symOff + 16);
+        } else {
+          stName = u32(symOff);
+          stValue = u32(symOff + 4);
+          stSize = u32(symOff + 8);
+          stInfo = buf[symOff + 12];
+        }
         const stType = stInfo & 0xf;
-        const stValue = u64(symOff + 8);
-        const stSize = u64(symOff + 16);
         // STT_FUNC = 2
         if ((stType === 2 || stValue > 0) && stName > 0 && stValue > 0) {
           const fn = readCString(buf, strSec.offset + stName, 256);
@@ -213,6 +254,34 @@ function parseElfBinary(buf, imageName) {
     arch,
     symbols,
   };
+}
+
+function parseBreakpadSym(buf, imageName) {
+  const text = buf.toString("utf8");
+  if (!text.startsWith("MODULE ")) return null;
+  const lines = text.split(/\r?\n/);
+  const modMatch = /^MODULE\s+\S+\s+(\S+)\s+([0-9a-fA-F]+)\s+(.+)$/.exec(lines[0] || "");
+  const arch = modMatch ? modMatch[1] : "unknown";
+  const debugId = modMatch ? modMatch[2].toLowerCase() : crypto.createHash("sha256").update(buf).digest("hex").slice(0, 32);
+  const resolvedName = modMatch ? modMatch[3].trim() : imageName;
+  const symbols = [];
+  for (const line of lines) {
+    const funcMatch = /^FUNC\s+(?:m\s+)?([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+[0-9a-fA-F]+\s+(.+)$/.exec(line.trim());
+    if (funcMatch) {
+      const addr = Number.parseInt(funcMatch[1], 16);
+      const size = Number.parseInt(funcMatch[2], 16);
+      if (Number.isFinite(addr)) {
+        symbols.push({
+          addr,
+          ...(Number.isFinite(size) && size > 0 ? { endAddr: addr + size } : {}),
+          fn: funcMatch[3].trim(),
+          file: resolvedName,
+          line: 1,
+        });
+      }
+    }
+  }
+  return { debugId, arch, symbols };
 }
 
 /**
@@ -322,10 +391,13 @@ function compileSymCacheFromFile(inputPath) {
 
   // Fail loudly: a hash-based debugId never matches a crash report's debug image UUID.
   const parsed =
-    parseMachOBinary(buf, imageName) || parseFatMachO(buf, imageName) || parseElfBinary(buf, imageName);
+    parseMachOBinary(buf, imageName) ||
+    parseFatMachO(buf, imageName) ||
+    parseElfBinary(buf, imageName) ||
+    parseBreakpadSym(buf, imageName);
   if (!parsed) {
     throw new Error(
-      `Unsupported debug file "${imageName}": expected a 64-bit Mach-O, universal Mach-O, ELF64, or a .dwarf.json/.sym.json symbol file.`
+      `Unsupported debug file "${imageName}": expected Mach-O/.dSYM, ELF32/ELF64/.so, Breakpad .sym, or .dwarf.json/.sym.json.`
     );
   }
 
@@ -363,5 +435,6 @@ module.exports = {
   compileSymCacheFromFile,
   parseMachOBinary,
   parseElfBinary,
+  parseBreakpadSym,
   resolveNativeDebugInputPath,
 };

@@ -3,6 +3,8 @@ import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { errorEvents, otelSpans, otelTraces } from "@/db/schema";
 import { parseOtlpTracePayload } from "@/lib/traces/otlp-parser";
+import { isClickHouseScaleReadEnabled } from "@/db/enterprise-adapter";
+import { readScaleTraces, readScaleTraceSpans } from "@/lib/analytics/clickhouse-reads";
 import {
   resolveTenantContext,
   tenantErrorResponse,
@@ -18,7 +20,32 @@ export async function GET(req: NextRequest) {
     if (!resolved.ok) return resolved.response;
 
     return await withTenant(resolved.tenant, async ({ tenant, db: tenantDb, projectWhere, assertOwned }) => {
+      const chOrgId = tenant.organizationId || "default";
       if (traceId) {
+        if (isClickHouseScaleReadEnabled()) {
+          const chSpans = await readScaleTraceSpans({
+            organizationId: chOrgId,
+            projectId: tenant.projectId,
+            traceId,
+          }).catch(() => null);
+          if (chSpans && chSpans.length > 0) {
+            return NextResponse.json({
+              source: "clickhouse",
+              trace: {
+                id: `ch_${traceId}`,
+                traceId,
+                serviceName: chSpans[0].serviceName,
+                rootSpanName: chSpans[0].spanName,
+                status: chSpans.some((s) => s.statusCode === "ERROR") ? "error" : "ok",
+                spanCount: chSpans.length,
+                durationMs: Math.max(...chSpans.map((s) => s.durationMs)),
+                startedAt: new Date(chSpans[0].startTimeMs).toISOString(),
+              },
+              spans: chSpans,
+              linkedErrors: [],
+            });
+          }
+        }
         const [[trace], spans, linkedErrors] = await Promise.all([
           tenantDb
             .select()
@@ -56,6 +83,17 @@ export async function GET(req: NextRequest) {
           spans,
           linkedErrors,
         });
+      }
+
+      if (isClickHouseScaleReadEnabled()) {
+        const chTraces = await readScaleTraces({
+          organizationId: chOrgId,
+          projectId: tenant.projectId,
+          limit: 40,
+        }).catch(() => null);
+        if (chTraces && chTraces.length > 0) {
+          return NextResponse.json({ source: "clickhouse", traces: chTraces });
+        }
       }
 
       const traces = await tenantDb

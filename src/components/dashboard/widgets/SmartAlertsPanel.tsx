@@ -20,7 +20,7 @@ import {
 interface AlertRuleRow {
   id: string;
   name: string;
-  ruleType: "crash_rate" | "error_spike_anomaly" | "uptime_down" | "latency_p95";
+  ruleType: "crash_rate" | "session_impact" | "error_spike_anomaly" | "uptime_down" | "latency_p95";
   thresholdPercent: number;
   windowMinutes: number;
   anomalyZScoreBp: number;
@@ -419,6 +419,7 @@ export function SmartAlertsPanel({
               className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white"
             >
               <option value="crash_rate">Crash Rate &gt; Threshold %</option>
+              <option value="session_impact">Session Impact &gt; % (Noise Guard)</option>
               <option value="error_spike_anomaly">ML Spike Anomaly (Z-Score + EWMA)</option>
               <option value="uptime_down">Uptime Endpoint Down</option>
               <option value="latency_p95">P95 Latency &gt; Threshold (ms)</option>
@@ -442,11 +443,12 @@ export function SmartAlertsPanel({
             ) : (
               <div>
                 <label className="block text-[10px] text-zinc-500 mb-0.5">
-                  {ruleType === "latency_p95" ? "Max P95 (ms)" : "Threshold (%)"}
+                  {ruleType === "latency_p95" ? "Max P95 (ms)" : ruleType === "session_impact" ? "Sessions (%)" : "Threshold (%)"}
                 </label>
                 <input
                   type="number"
-                  min="1"
+                  step={ruleType === "session_impact" ? "0.1" : "1"}
+                  min={ruleType === "session_impact" ? "0.1" : "1"}
                   value={thresholdPercent}
                   onChange={(e) => setThresholdPercent(Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white font-mono"

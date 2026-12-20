@@ -334,6 +334,121 @@ export async function mirrorUnifiedEventsToClickHouse(
   return insertClickHouseJsonEachRow(chUrlObj.toString(), "unified_events", rows, fetchFn);
 }
 
+export function resolveClickHouseEndpointUrl(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const cfg = resolveEnterpriseStorageConfig(env);
+  if (!cfg.clickhouseUrl) return null;
+  const chUrlObj = new URL(cfg.clickhouseUrl);
+  if (!chUrlObj.username && env.CLICKHOUSE_USER?.trim()) {
+    chUrlObj.username = env.CLICKHOUSE_USER.trim();
+  }
+  if (!chUrlObj.password && env.CLICKHOUSE_PASSWORD?.trim()) {
+    chUrlObj.password = env.CLICKHOUSE_PASSWORD.trim();
+  }
+  return chUrlObj.toString();
+}
+
+export function isClickHouseScaleReadEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const cfg = resolveEnterpriseStorageConfig(env);
+  return cfg.mode === "scale" && Boolean(cfg.clickhouseUrl);
+}
+
+/**
+ * Executes a parameterized SELECT query against ClickHouse HTTP with server-enforced `readonly=1`.
+ */
+export async function queryClickHouseReadOnly(
+  clickhouseUrl: string,
+  sqlText: string,
+  params: Record<string, string | number> = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<{ data: Array<Record<string, unknown>> }> {
+  const url = new URL(clickhouseUrl);
+  url.searchParams.set("readonly", "1");
+  url.searchParams.set("default_format", "JSON");
+  return queryClickHouse(url.toString(), sqlText, params, fetchFn);
+}
+
+export async function mirrorErrorEventsToClickHouse(
+  params: {
+    organizationId: string;
+    projectId: string;
+    events: Array<{
+      id: string;
+      errorName: string;
+      message: string;
+      runtime: string;
+      environment?: string | null;
+      version?: string | null;
+      countryCode?: string | null;
+      impactScore?: number | null;
+      createdAt: string;
+    }>;
+  },
+  env: Record<string, string | undefined> = process.env,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ inserted: number }> {
+  if (!isClickHouseScaleReadEnabled(env) || params.events.length === 0) {
+    return { inserted: 0 };
+  }
+  const chUrl = resolveClickHouseEndpointUrl(env);
+  if (!chUrl) return { inserted: 0 };
+  const rows = params.events.map((ev) => ({
+    organization_id: params.organizationId,
+    project_id: params.projectId,
+    id: ev.id,
+    error_name: ev.errorName,
+    message: ev.message,
+    runtime: ev.runtime,
+    environment: ev.environment ?? "production",
+    version: ev.version ?? "1.0.0",
+    country_code: ev.countryCode ?? "",
+    impact_score: typeof ev.impactScore === "number" ? ev.impactScore : 0,
+    created_at: ev.createdAt.replace("T", " ").replace(/Z$/, ""),
+  }));
+  return insertClickHouseJsonEachRow(chUrl, "error_events", rows, fetchFn);
+}
+
+export async function mirrorOtelSpansToClickHouse(
+  params: {
+    organizationId: string;
+    projectId: string;
+    spans: Array<{
+      traceId: string;
+      spanId: string;
+      parentSpanId?: string | null;
+      serviceName: string;
+      spanName: string;
+      statusCode: string;
+      durationMs: number;
+      startTimeMs: number;
+    }>;
+  },
+  env: Record<string, string | undefined> = process.env,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ inserted: number }> {
+  if (!isClickHouseScaleReadEnabled(env) || params.spans.length === 0) {
+    return { inserted: 0 };
+  }
+  const chUrl = resolveClickHouseEndpointUrl(env);
+  if (!chUrl) return { inserted: 0 };
+  const rows = params.spans.map((sp) => ({
+    organization_id: params.organizationId,
+    project_id: params.projectId,
+    trace_id: sp.traceId,
+    span_id: sp.spanId,
+    parent_span_id: sp.parentSpanId ?? "",
+    service_name: sp.serviceName,
+    operation_name: sp.spanName,
+    status_code: sp.statusCode,
+    duration_ms: sp.durationMs,
+    start_time: new Date(sp.startTimeMs).toISOString().replace("T", " ").replace(/Z$/, ""),
+  }));
+  return insertClickHouseJsonEachRow(chUrl, "otel_spans", rows, fetchFn);
+}
+
 export async function checkEnterpriseStorageHealth(
   env: Record<string, string | undefined> = process.env,
   fetchFn: typeof fetch = fetch,

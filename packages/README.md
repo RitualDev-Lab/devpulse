@@ -9,12 +9,13 @@ DevPulse standardizes runtime observability onto two industry-standard protocols
 
 ---
 
-## Package Status Matrix (13 Packages)
+## Package Status Matrix (14 Packages)
 
 | Directory | Package Name | Ecosystem | Status | Scope / Standard Migration Target | Support Window |
 | --- | --- | --- | --- | --- | --- |
 | [`devpulse-js`](./devpulse-js) | `@ritualdev-lab/devpulse-js` | npm (Browser / Node / Edge) | **active** | Feature Flags, Feedback, `<2 KB` RUM & Web Vitals | Ongoing |
 | [`devpulse-next`](./devpulse-next) | `@ritualdev-lab/devpulse-next` | npm (Next.js App Router) | **active** | `withDevPulseConfig` source-map wrapper & instrumentation hooks | Ongoing |
+| [`devpulse-react-native`](./devpulse-react-native) | `@ritualdev-lab/devpulse-react-native` | npm (React Native / Expo) | **active** | Hermes bytecode stacks, Expo Config Plugin (`app.plugin.js`), offline MMKV/AsyncStorage queue | Ongoing |
 | [`devpulse-mcp`](./devpulse-mcp) | `@ritualdev-lab/devpulse-mcp` | npm (MCP Server) | **active** | AI agent MCP tool bridge for projects, crashes, logs & sync | Ongoing |
 | [`devpulse-py`](./devpulse-py) | `devpulse-sdk` | PyPI (Python) | **kept** | Feature Flags, Feedback, `devpulse-upload` CLI, PEP 561 `py.typed` *(use `sentry-sdk` + `opentelemetry-sdk` for new crash/trace pipelines)* | Ongoing |
 | [`devpulse-rs`](./devpulse-rs) | `devpulse-sdk` | Crates.io (Rust) | **kept** | Release health, custom metrics & DWARF correlation *(use `sentry` + `opentelemetry-otlp` for standard crashes/traces)* | Ongoing |

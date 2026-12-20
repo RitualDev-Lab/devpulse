@@ -395,6 +395,34 @@ gh attestation verify devpulse-sbom.cdx.json --repo RitualDev-Lab/devpulse
               </Link>
             </div>
           </section>
+
+          <section
+            id="troubleshooting-runbooks"
+            className="rounded-2xl bg-zinc-900/90 border border-indigo-500/30 p-6 space-y-3"
+          >
+            <div className="flex items-center gap-2 text-sm font-bold text-indigo-300">
+              <BookOpen className="w-4 h-4" aria-hidden="true" />
+              <h2>Mobile Symbolication, Bundler Edge Cases &amp; Sentry/PostHog Migration</h2>
+            </div>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Migrate alert rules, releases, feature flags, and historical daily baselines in one CLI command,
+              and configure hidden source maps across Expo/Hermes, Android ProGuard/R8, NDK <code>.so</code>, Vite, Webpack, and ClickHouse.
+            </p>
+            <pre className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-200 overflow-x-auto">
+{`# Import baselines & rules from Sentry or PostHog
+npx @ritualdev-lab/devpulse-cli import sentry --token "$SENTRY_AUTH_TOKEN" --org my-org --project app --key "$DEVPULSE_API_KEY"
+npx @ritualdev-lab/devpulse-cli import posthog --token "$POSTHOG_KEY" --project 12345 --key "$DEVPULSE_API_KEY"
+
+# Upload React Native Hermes maps, Android ProGuard mapping.txt, and NDK .so debug symbols
+npx @ritualdev-lab/devpulse-cli upload-sourcemaps --key "$DEVPULSE_API_KEY" --release "$GIT_SHA" --dir android/app/build/outputs/mapping/release`}
+            </pre>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-400 pt-1">
+              <li><code>docs/MOBILE_SYMBOLICATION.md</code> — Expo EAS Hermes, R8 <code>mapping.txt</code> &amp; NDK <code>.so</code></li>
+              <li><code>docs/BUNDLERS_AND_SOURCEMAPS.md</code> — Vite, Webpack 5, Next.js &amp; bundle-size PR gate</li>
+              <li><code>docs/CLICKHOUSE_AND_HOSTMETRICS.md</code> — ClickHouse <code>scale</code> mode &amp; OTel Collector</li>
+              <li><code>docs/MIGRATION_SENTRY_POSTHOG.md</code> — CLI importers &amp; <code>triage_crash</code> MCP loop</li>
+            </ul>
+          </section>
         </main>
       </div>
     </div>

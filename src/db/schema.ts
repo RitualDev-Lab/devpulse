@@ -654,7 +654,7 @@ export const alertRules = sqliteTable("alert_rules", {
   id: text("id").primaryKey(),
   projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }).notNull(),
   name: text("name").notNull(),
-  ruleType: text("rule_type", { enum: ["crash_rate", "affected_users", "error_spike_anomaly", "uptime_down", "latency_p95"] }).notNull(),
+  ruleType: text("rule_type", { enum: ["crash_rate", "session_impact", "affected_users", "error_spike_anomaly", "uptime_down", "latency_p95"] }).notNull(),
   thresholdPercent: integer("threshold_percent").default(5).notNull(),
   // Optional scope: null = whole project. "release" scopes to scope_value = version;
   // "issue" scopes to scope_value = crash fingerprint.

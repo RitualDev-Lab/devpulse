@@ -10,6 +10,7 @@ import { clearGridCookieClient } from "@/lib/layout/grid-cookie";
 import { useWorkspaceData } from "./WorkspaceCacheContext";
 import { DragDropGrid, type DashboardData } from "./DragDropGrid";
 import { SnapshotSyncBar } from "./SnapshotSyncBar";
+import { UnifiedIncidentTimeline } from "./UnifiedIncidentTimeline";
 import { AlertSettingsModal } from "./AlertSettingsModal";
 import { IntegrationsModal } from "./IntegrationsModal";
 import { StorageSettingsModal } from "./StorageSettingsModal";
@@ -211,6 +212,8 @@ export function DashboardClientView({
               </button>
             </div>
           )}
+
+          <UnifiedIncidentTimeline projectId={data.project.id} isDemo={isDemo} compact />
 
           <DragDropGrid data={data} isCustomizing={isCustomizing} isDemo={isDemo} />
         </div>

@@ -1,3 +1,9 @@
+import {
+  isClickHouseScaleReadEnabled,
+  mirrorErrorEventsToClickHouse,
+  mirrorOtelSpansToClickHouse,
+  mirrorUnifiedEventsToClickHouse,
+} from "@/db/enterprise-adapter";
 import { client, db } from "@/db";
 import {
   deployments,
@@ -452,6 +458,26 @@ export async function processCrashEvent(
       .catch(() => {});
   }
 
+  if (isClickHouseScaleReadEnabled()) {
+    mirrorErrorEventsToClickHouse({
+      organizationId: project.organizationId || "default",
+      projectId: project.id,
+      events: [
+        {
+          id: eventId,
+          errorName,
+          message,
+          runtime,
+          environment,
+          version,
+          countryCode,
+          impactScore: impact.impactScore,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }).catch(() => {});
+  }
+
   // Broadcast live crash event to WebSocket subscribers via Durable Object
   await broadcastToLiveRoom(
     project.id,
@@ -677,6 +703,28 @@ export async function processOtlpTraces(
     if (spanBatch.length > 0) {
       await db.insert(otelSpans).values(spanBatch);
       totalSpansStored += spanBatch.length;
+      if (isClickHouseScaleReadEnabled()) {
+        const [projOrg] = await db
+          .select({ organizationId: projects.organizationId })
+          .from(projects)
+          .where(eq(projects.id, msg.projectId))
+          .limit(1)
+          .catch(() => []);
+        mirrorOtelSpansToClickHouse({
+          organizationId: projOrg?.organizationId || "default",
+          projectId: msg.projectId,
+          spans: spanBatch.map((s) => ({
+            traceId: s.traceId,
+            spanId: s.spanId,
+            parentSpanId: s.parentSpanId,
+            serviceName: s.serviceName,
+            spanName: s.spanName,
+            statusCode: s.statusCode,
+            durationMs: s.durationMs,
+            startTimeMs: s.startTimeMs,
+          })),
+        }).catch(() => {});
+      }
     }
   }
 
@@ -723,6 +771,28 @@ export async function processLokiLogsBatch(
 
   for (let i = 0; i < allRows.length; i += SQLITE_BATCH_CHUNK_SIZE) {
     await db.insert(structuredLogs).values(allRows.slice(i, i + SQLITE_BATCH_CHUNK_SIZE));
+  }
+
+  if (isClickHouseScaleReadEnabled()) {
+    for (const msg of messages) {
+      const chLogEvents = allRows
+        .filter((r) => r.projectId === msg.projectId)
+        .map((r) => ({
+          id: r.id,
+          kind: "log",
+          name: r.message.slice(0, 500),
+          path: r.serviceName,
+          currency: r.level,
+          occurredAt: r.timestampIso,
+        }));
+      if (chLogEvents.length > 0) {
+        mirrorUnifiedEventsToClickHouse({
+          organizationId: "default",
+          projectId: msg.projectId,
+          events: chLogEvents,
+        }).catch(() => {});
+      }
+    }
   }
 
   for (const [projectId, rows] of liveByProject.entries()) {

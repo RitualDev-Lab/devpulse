@@ -1,3 +1,10 @@
+import {
+  isProguardMappingArtifact,
+  parseProguardMapping,
+  resolveProguardStackFrame,
+  type ParsedProguardMapping,
+} from "./proguard";
+
 /**
  * Zero-dependency Edge-Compatible Source Map v3 (VLQ) & Rust DWARF Symbolicator
  * Decodes minified JS/Next.js/Vite/Electron stack traces and Rust symbol maps
@@ -110,7 +117,7 @@ export interface SourceContextLine {
 export interface SymbolicatedFrame {
   raw: string;
   symbolicated: boolean;
-  kind: "sourcemap" | "rust-dwarf" | "symcache" | "raw";
+  kind: "sourcemap" | "rust-dwarf" | "symcache" | "proguard" | "raw";
   generatedFile?: string;
   generatedLine?: number;
   generatedColumn?: number;
@@ -498,8 +505,13 @@ export function symbolicateStackTrace(
   const jsMaps: Array<{ filePath: string; parsed: SourceMapV3 }> = [];
   const dwarfMaps: Array<{ filePath: string; parsed: RustDwarfMap }> = [];
   const symCaches: Array<{ filePath: string; parsed: SymCacheV1Artifact }> = [];
+  const proguardMaps: Array<{ filePath: string; parsed: ParsedProguardMapping }> = [];
 
   for (const art of artifacts) {
+    if (isProguardMappingArtifact(art.filePath, art.content)) {
+      proguardMaps.push({ filePath: art.filePath, parsed: parseProguardMapping(art.content) });
+      continue;
+    }
     try {
       const json = JSON.parse(art.content);
       if (json && json.version === 3 && typeof json.mappings === "string") {
@@ -547,11 +559,13 @@ export function symbolicateStackTrace(
     let genLine: number | undefined;
     let genCol: number | undefined;
 
+    const stripHermesPrefix = (loc: string) => loc.replace(/^address\s+at\s+/i, "").trim();
+
     if (trimmed.startsWith("at ") || trimmed.startsWith("at\t")) {
       const rest = trimmed.slice(3).trim();
       const openIdx = rest.endsWith(")") ? rest.lastIndexOf(" (") : -1;
       if (openIdx > 0) {
-        const inner = parseTrailingLineCol(rest.slice(openIdx + 2, -1));
+        const inner = parseTrailingLineCol(stripHermesPrefix(rest.slice(openIdx + 2, -1)));
         if (inner) {
           fnName = rest.slice(0, openIdx).trim() || undefined;
           genFile = inner.file;
@@ -560,7 +574,7 @@ export function symbolicateStackTrace(
         }
       }
       if (!genFile) {
-        const bare = parseTrailingLineCol(rest);
+        const bare = parseTrailingLineCol(stripHermesPrefix(rest));
         if (bare) {
           genFile = bare.file;
           genLine = bare.line;
@@ -570,7 +584,7 @@ export function symbolicateStackTrace(
     } else {
       const atIdx = trimmed.indexOf("@");
       if (atIdx >= 0) {
-        const parsed = parseTrailingLineCol(trimmed.slice(atIdx + 1));
+        const parsed = parseTrailingLineCol(stripHermesPrefix(trimmed.slice(atIdx + 1)));
         if (parsed) {
           fnName = trimmed.slice(0, atIdx).trim() || undefined;
           genFile = parsed.file;
@@ -606,7 +620,18 @@ export function symbolicateStackTrace(
       }
     }
 
-    // Try client-compiled SymCache v1 (Mach-O dSYM / ELF DWARF) resolution
+    // Try Android ProGuard / R8 mapping.txt retracing
+    if (proguardMaps.length > 0) {
+      const pgFrame = resolveProguardStackFrame(trimmed, proguardMaps);
+      if (pgFrame) {
+        if (pgFrame.mapFileUsed) matchedSet.add(pgFrame.mapFileUsed);
+        symbolicatedCount++;
+        frames.push(pgFrame);
+        continue;
+      }
+    }
+
+    // Try client-compiled SymCache v1 (Mach-O dSYM / ELF DWARF / Android NDK .so) resolution
     if (symCaches.length > 0) {
       const symFrame = resolveSymCacheFrame(trimmed, symCaches);
       if (symFrame) {

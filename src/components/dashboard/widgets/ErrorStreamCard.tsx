@@ -257,6 +257,8 @@ export function ErrorStreamCard({
   const [playingReplay, setPlayingReplay] = useState(false);
   const [showFrameworkFrames, setShowFrameworkFrames] = useState(false);
   const [copiedStack, setCopiedStack] = useState(false);
+  const [copyingAiFix, setCopyingAiFix] = useState(false);
+  const [copiedAiFix, setCopiedAiFix] = useState(false);
   const [triageDetail, setTriageDetail] = useState<CrashTriageDetail | null>(null);
   const [loadingTriage, setLoadingTriage] = useState(false);
   const [symbolicatedResult, setSymbolicatedResult] = useState<{
@@ -867,6 +869,77 @@ export function ErrorStreamCard({
 
   const inspectedEvent = selectedEvent || selectedGroup?.latest || null;
   const inspectedEventId = inspectedEvent?.id || null;
+
+  const handleCopyAiFixContext = async (ev: ErrorEventItem) => {
+    setCopyingAiFix(true);
+    try {
+      const demoParam = projectId === "prj_ritual_core" ? "&demo=1" : "";
+      const res = await fetch(
+        `/api/v1/crashes/triage?projectId=${encodeURIComponent(projectId)}&errorId=${encodeURIComponent(ev.id)}&includeDiff=1${demoParam}`
+      );
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      const lines: string[] = [
+        `# Fix Production Crash: ${data?.errorName || ev.errorName}`,
+        `- Message: ${data?.message || ev.message}`,
+        `- Runtime / Release: ${data?.runtime || ev.runtime || "unknown"} / ${data?.version || ev.version || "unreleased"}`,
+        `- Route: ${data?.routePath || ev.routePath || "/"}`,
+      ];
+      if (data?.funnelStepLabel) {
+        const lostUsd = Math.round((data.businessImpact?.estimatedLostRevenueCents || 0) / 100);
+        lines.push(`- Business Impact: ${data.funnelStepLabel} (~$${lostUsd} at risk)`);
+      }
+      if (data?.suspectCommit) {
+        lines.push(
+          `- Suspect Commit: ${data.suspectCommit.commitSha || data.suspectCommit.version} (${data.suspectCommit.message || ""})`
+        );
+      }
+      if (Array.isArray(data?.activeFeatureFlags) && data.activeFeatureFlags.length > 0) {
+        lines.push(
+          `- Active Feature Flags: ${data.activeFeatureFlags
+            .map((f: { key: string; isEnabled: boolean; rolloutPercent: number }) => `${f.key}=${f.isEnabled ? "on" : "off"}@${f.rolloutPercent}%`)
+            .join(", ")}`
+        );
+      }
+      const stack = data?.symbolicatedStack || ev.stackTrace || "";
+      if (stack) {
+        lines.push("", "## Stack Trace", "```", stack, "```");
+      }
+      if (Array.isArray(data?.commitDiff?.files) && data.commitDiff.files.length > 0) {
+        lines.push("", `## Suspect Commit Diff (${data.commitDiff.commitSha})`);
+        for (const f of data.commitDiff.files.slice(0, 5)) {
+          lines.push(`### ${f.filename} (${f.status}, +${f.additions}/-${f.deletions})`);
+          if (f.patch) {
+            lines.push("```diff", String(f.patch).slice(0, 1200), "```");
+          }
+        }
+      }
+      if (Array.isArray(data?.sessionTrail) && data.sessionTrail.length > 0) {
+        lines.push(
+          "",
+          "## Preceding Session Trail",
+          ...data.sessionTrail
+            .slice(-6)
+            .map((s: { category: string; label: string }) => `- [${s.category}] ${s.label}`)
+        );
+      }
+      if (data?.aiPromptHint) {
+        lines.push("", "## Task", String(data.aiPromptHint));
+      } else {
+        lines.push(
+          "",
+          "## Task",
+          "Diagnose the root cause from the stack trace and commit diff, propose a minimal safe fix, and write a regression test."
+        );
+      }
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedAiFix(true);
+      setTimeout(() => setCopiedAiFix(false), 2000);
+    } catch {
+      setGhStatusMsg("Could not copy AI Fix Context to clipboard.");
+    } finally {
+      setCopyingAiFix(false);
+    }
+  };
 
   useEffect(() => {
     if (!inspectedEventId || !projectId) {
@@ -1834,6 +1907,21 @@ export function ErrorStreamCard({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={copyingAiFix}
+                      onClick={() => handleCopyAiFixContext(inspectedEvent)}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold disabled:opacity-50"
+                    >
+                      {copyingAiFix ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : copiedAiFix ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedAiFix ? "Copied AI Fix Context" : "Copy AI Fix Context"}</span>
+                    </button>
                     {!inspectedEvent.githubIssueNumber && (
                       <button
                         type="button"

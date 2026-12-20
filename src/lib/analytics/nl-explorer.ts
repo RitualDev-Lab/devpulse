@@ -48,6 +48,8 @@ const ALLOWED_TELEMETRY_TABLES = new Set([
   "deployments",
   "daily_metrics",
   "pageviews",
+  "unified_events",
+  "otel_spans",
 ]);
 
 const FORBIDDEN_FUNCTIONS = new Set([
@@ -428,5 +430,54 @@ export function compileNlToSafeSql(prompt: string, projectId: string): CompiledN
     args: [cleanProjectId],
     columns: ["day", "country", "events", "unique_users"],
     description: "Privacy-safe DAU, country distribution, and pageview breakdown.",
+  };
+}
+
+/**
+ * Validates and parameterizes user-authored read-only SQL through the SQLite AST guard
+ * (enforces single SELECT, allowlisted telemetry table, conjunctive `project_id = '<id>'`, and LIMIT <= maxLimit).
+ */
+export function compileSandboxedCustomSql(
+  rawSql: string,
+  projectId: string,
+  maxLimit = 100,
+): {
+  ok: true;
+  sql: string;
+  parameterizedSql: string;
+  args: string[];
+  table: string;
+} | {
+  ok: false;
+  error: string;
+} {
+  const cleanProjectId = projectId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const trimmed = rawSql.trim().replace(/;+$/, "");
+  const check = validateReadOnlySelectSql(trimmed, {
+    expectedProjectId: cleanProjectId,
+    maxLimit,
+  });
+  if (!check.valid || !check.table) {
+    return { ok: false, error: check.reason || "Custom SQL rejected by AST read-only guard" };
+  }
+
+  // Bind the verified project_id literal into a positional placeholder so execution uses bound parameters
+  const escapedId = cleanProjectId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const scopedRegex = new RegExp(`project_id\\s*=\\s*(['"])${escapedId}\\1`, "i");
+  if (!scopedRegex.test(trimmed)) {
+    return { ok: false, error: `Query must filter with project_id = '${cleanProjectId}'` };
+  }
+  const parameterizedSql = trimmed.replace(scopedRegex, "project_id = ?");
+  const paramCheck = validateReadOnlySelectSql(parameterizedSql, { maxLimit });
+  if (!paramCheck.valid) {
+    return { ok: false, error: paramCheck.reason || "Parameterized SQL failed AST verification" };
+  }
+
+  return {
+    ok: true,
+    sql: trimmed,
+    parameterizedSql,
+    args: [cleanProjectId],
+    table: check.table,
   };
 }

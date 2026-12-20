@@ -58,6 +58,7 @@ export default async function PublicPackageIntelligencePage(props: {
     .join("/");
   const pageUrl = `${PUBLIC_APP_URL}/pkg/${encodeURIComponent(intel.ecosystem)}/${encodedPath}`;
   const secBadgeUrl = `${PUBLIC_APP_URL}/api/badge/pkg/${encodeURIComponent(intel.ecosystem)}/${encodedPath}?metric=security`;
+  const behaviorBadgeUrl = `${PUBLIC_APP_URL}/badge/behavior/${encodeURIComponent(intel.ecosystem)}/${encodedPath}.svg`;
   const riskBadgeUrl = `${PUBLIC_APP_URL}/api/badge/pkg/${encodeURIComponent(intel.ecosystem)}/${encodedPath}?metric=risk`;
   const dlBadgeUrl = `${PUBLIC_APP_URL}/api/badge/pkg/${encodeURIComponent(intel.ecosystem)}/${encodedPath}?metric=downloads`;
 
@@ -322,8 +323,9 @@ export default async function PublicPackageIntelligencePage(props: {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
+              { title: "Behavior & AST Risk", url: behaviorBadgeUrl },
               { title: "Security & Grade", url: secBadgeUrl },
               { title: "Risk Score", url: riskBadgeUrl },
               { title: "Monthly Downloads", url: dlBadgeUrl },

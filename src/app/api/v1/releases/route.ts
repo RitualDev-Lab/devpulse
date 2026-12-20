@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
         quota.context.credentials,
         objectKey,
         content,
-        "application/json"
+        filePath.endsWith(".txt") ? "text/plain; charset=utf-8" : "application/json"
       );
 
       if (!putRes.ok) {

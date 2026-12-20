@@ -87,6 +87,10 @@ interface WorkspaceShellProps {
 
 export type VizPerformanceMode = "rich" | "minimal";
 
+export function resolveInitialVizMode(saved?: string | null): VizPerformanceMode {
+  return saved === "rich" ? "rich" : "minimal";
+}
+
 interface WorkspaceShellContextValue {
   isInsideShell: boolean;
   setHeaderActions: (node: React.ReactNode) => void;
@@ -107,7 +111,7 @@ const WorkspaceShellContext = createContext<WorkspaceShellContextValue>({
   theme: "obsidian",
   customCss: "",
   appearancePrefs: DEFAULT_APPEARANCE_PREFS,
-  vizMode: "rich",
+  vizMode: "minimal",
   setTheme: () => {},
   setCustomCss: () => {},
   setAppearancePrefs: () => {},
@@ -156,7 +160,7 @@ export function WorkspaceShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [showAllNavTabs, setShowAllNavTabs] = useState(false);
-  const [vizMode, setVizModeState] = useState<VizPerformanceMode>("rich");
+  const [vizMode, setVizModeState] = useState<VizPerformanceMode>("minimal");
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isQuickConnectOpen, setIsQuickConnectOpen] = useState(false);
   const [isPackageAdderOpen, setIsPackageAdderOpen] = useState(false);
@@ -191,8 +195,9 @@ export function WorkspaceShell({
     try {
       setCollapsed(localStorage.getItem("devpulse_sidebar_collapsed") === "1");
       setShowAllNavTabs(localStorage.getItem("devpulse_nav_show_all") === "1");
-      if (localStorage.getItem("devpulse_viz_mode") === "minimal") {
-        setVizModeState("minimal");
+      const savedVizMode = localStorage.getItem("devpulse_viz_mode");
+      if (savedVizMode === "rich" || savedVizMode === "minimal") {
+        setVizModeState(savedVizMode);
       }
     } catch {
       // ignore
@@ -678,12 +683,12 @@ export function WorkspaceShell({
               }`}
               title={
                 vizMode === "rich"
-                  ? "3D WebGL visualizations enabled — click to switch to lightweight 2D mode"
-                  : "Lite 2D mode active — click to enable interactive 3D WebGL charts"
+                  ? "3D WebGL Command Center active — click to switch back to 2D Fast Triage mode"
+                  : "2D Fast Triage mode active — click to enable 3D WebGL Command Center"
               }
             >
               <Box className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{vizMode === "rich" ? "3D" : "Lite 2D"}</span>
+              <span>{vizMode === "rich" ? "3D Command Center" : "2D Triage"}</span>
             </button>
             <button
               type="button"

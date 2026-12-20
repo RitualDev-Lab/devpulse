@@ -1,255 +1,262 @@
-import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
-import { scanGitHubRepository } from "@/lib/scanner/github-scanner";
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/db";
-import { projects, dashboardWidgets, projectConnectors } from "@/db/schema";
-import { eq, and, sql } from "drizzle-orm";
-import crypto from "crypto";
-import { buildDefaultLayout } from "@/lib/layout/grid-engine";
-import { normalizeStackPreset } from "@/lib/dashboard/presets";
-import { buildEcosystemWidgets } from "@/lib/dashboard/ecosystem-widgets";
-import { getEffectiveEntitlements } from "@/lib/billing/plans";
-import { ensurePrimaryKeyHashRecorded } from "@/lib/security/api-keys";
+import { alertRules, dailyMetrics, featureFlags, projectReleases } from "@/db/schema";
+import { getCurrentUser } from "@/lib/auth";
+import { verifyScopedTelemetryApiKey } from "@/lib/security/api-keys";
 import { recordAuditEvent } from "@/lib/security/audit";
-import { verifyGitHubRepoOwnership } from "@/lib/security/github-ownership";
-import { encryptSecret } from "@/lib/security/crypto";
-import { apiError } from "@/lib/security/api-error";
-import { sanitizeProjectRow } from "@/lib/security/sanitize-project";
-import { ensureProjectsColumns } from "@/db/ensure-projects-columns";
-import { refreshProjectSnapshots } from "@/lib/dashboard/snapshots";
+import { rejectDemoMutation } from "@/lib/security/demo-project";
+import { resolveProjectAccess } from "@/lib/security/rbac";
 
-export async function POST(request: Request) {
+export const dynamic = "force-dynamic";
+
+const ImportPayloadSchema = z.object({
+  projectId: z.string().min(1).max(120).optional(),
+  provider: z.enum(["sentry", "posthog"]),
+  sourceProject: z.string().max(200).optional(),
+  releases: z
+    .array(
+      z.object({
+        version: z.string().min(1).max(100),
+        commitSha: z.string().max(100).nullable().optional(),
+        releasedAt: z.string().max(64).optional(),
+        source: z.string().max(40).optional(),
+      }),
+    )
+    .max(100)
+    .optional()
+    .default([]),
+  alertRules: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(100),
+        ruleType: z
+          .enum(["crash_rate", "session_impact", "affected_users", "error_spike_anomaly", "uptime_down", "latency_p95"])
+          .optional()
+          .default("session_impact"),
+        thresholdPercent: z.number().min(0.05).max(100000).optional().default(1.5),
+        windowMinutes: z.number().int().min(1).max(1440).optional().default(10),
+        channels: z.array(z.string().max(32)).max(10).optional().default(["slack"]),
+      }),
+    )
+    .max(50)
+    .optional()
+    .default([]),
+  featureFlags: z
+    .array(
+      z.object({
+        key: z.string().min(1).max(100),
+        description: z.string().max(240).optional(),
+        isEnabled: z.boolean().optional().default(true),
+        rolloutPercent: z.number().int().min(0).max(100).optional().default(100),
+        variants: z
+          .array(z.object({ name: z.string().min(1).max(60), weight: z.number().min(0).max(100) }))
+          .max(10)
+          .optional(),
+      }),
+    )
+    .max(100)
+    .optional()
+    .default([]),
+  dailyBaselines: z
+    .array(
+      z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        source: z.enum(["web", "github", "npm", "pypi"]).optional().default("web"),
+        metricType: z.enum(["views", "pageviews", "downloads", "stars", "installs"]).optional().default("views"),
+        value: z.number().int().min(0).max(1_000_000_000),
+      }),
+    )
+    .max(180)
+    .optional()
+    .default([]),
+});
+
+export async function POST(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
+    const rawBody: unknown = await req.json().catch(() => null);
+    const parsed = ImportPayloadSchema.safeParse(rawBody);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Unauthorized. Please sign in with GitHub to import a repository." },
-        { status: 401 }
-      );
-    }
-    await ensureProjectsColumns();
-
-    const body = await request.json();
-    const { repo, stackPreset: rawPreset, githubToken } = body;
-    const explicitPat = typeof githubToken === "string" && githubToken.trim() ? githubToken.trim() : null;
-    const stackPreset = normalizeStackPreset(rawPreset);
-
-    if (!repo || typeof repo !== "string" || !repo.trim()) {
-      return NextResponse.json(
-        { error: "Please provide a valid GitHub repository in 'owner/repo' format." },
-        { status: 400 }
+        { error: parsed.error.issues[0]?.message || "Invalid migration payload" },
+        { status: 400 },
       );
     }
 
-    // 0. Enforce strict Personal / Verified GitHub Organization ownership (supports inline PAT for private repos)
-    const ownership = await verifyGitHubRepoOwnership(user, repo, explicitPat);
-    if (!ownership.allowed) {
-      await recordAuditEvent({
-        userId: user.id,
-        actorUsername: user.githubUsername,
-        action: "project.import_denied",
-        resourceType: "project",
-        resourceId: ownership.githubRepo,
-        status: "denied",
-        headers: request.headers,
-        metadata: { reason: ownership.reason },
-      });
-      return NextResponse.json(
-        {
-          error: ownership.reason || "You can only import repositories you own or maintain.",
-          code: ownership.needsOrgReauth ? "ORG_REAUTH_REQUIRED" : "REPO_NOT_OWNED",
-        },
-        { status: 403 }
-      );
-    }
+    const data = parsed.data;
+    const apiKey = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
 
-    // 1. Run GitHub Root Scanner (with user's OAuth token when present)
-    const scanned = await scanGitHubRepository(ownership.githubRepo, ownership.token || undefined);
+    let projectId = data.projectId?.trim() || "";
+    let actorUserId = "cli-importer";
+    let actorUsername = "devpulse-cli";
+    let organizationId: string | null = null;
+    let workspaceId: string | null = null;
 
-    // 2. Check if this repository is already tracked by this user
-    const existing = await db
-      .select()
-      .from(projects)
-      .where(
-        and(
-          eq(projects.userId, user.id),
-          eq(projects.githubRepo, scanned.githubRepo)
-        )
-      )
-      .limit(1);
-
-    if (existing[0]) {
-      if (explicitPat) {
-        const enc = await encryptSecret(explicitPat).catch(() => null);
-        if (enc) {
-          await db
-            .update(projects)
-            .set({ githubTokenEncrypted: enc })
-            .where(eq(projects.id, existing[0].id));
-        }
+    if (apiKey) {
+      const scoped = await verifyScopedTelemetryApiKey(apiKey, "ingest");
+      if (!scoped.ok) {
+        return NextResponse.json({ error: scoped.reason, code: scoped.code }, { status: scoped.status });
       }
-      return NextResponse.json({
-        success: true,
-        message: "Repository is already imported.",
-        project: sanitizeProjectRow(existing[0]),
-        summary: scanned.summary,
-      });
-    }
-
-    const entitlements = getEffectiveEntitlements({ storageTier: user.storageTier });
-    if (entitlements.maxProjects !== null) {
-      const [{ count }] = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(projects)
-        .where(eq(projects.userId, user.id));
-
-      if (Number(count) >= entitlements.maxProjects) {
-        return NextResponse.json(
-          {
-            error: `Project limit reached (${entitlements.maxProjects} on ${entitlements.plan.name}). Upgrade to Developer Pro ($14/mo) or Team ($49/mo) in Billing to import more repositories.`,
-            code: "PROJECT_LIMIT_REACHED",
-            limit: entitlements.maxProjects,
-            plan: entitlements.plan.id,
-          },
-          { status: 402 }
-        );
+      projectId = scoped.project.id;
+      actorUserId = scoped.project.userId;
+      organizationId = scoped.project.organizationId;
+      workspaceId = scoped.project.workspaceId;
+    } else {
+      if (!projectId) {
+        return NextResponse.json({ error: "Missing projectId or Bearer telemetry key" }, { status: 400 });
       }
+      const demoResp = rejectDemoMutation(projectId);
+      if (demoResp) return demoResp;
+      const user = await getCurrentUser();
+      if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      const access = await resolveProjectAccess(projectId, user);
+      if (!access?.canWrite) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      actorUserId = user.id;
+      actorUsername = user.githubUsername;
+      organizationId = access.project.organizationId;
+      workspaceId = access.project.workspaceId;
     }
 
-    // 3. Generate globally unique slug across all tenants
-    const baseSlug = scanned.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "project";
+    const demoBlocked = rejectDemoMutation(projectId);
+    if (demoBlocked) return demoBlocked;
 
-    let slug = baseSlug;
-    let counter = 1;
-    while (true) {
-      const slugCheck = await db
-        .select({ id: projects.id })
-        .from(projects)
-        .where(eq(projects.slug, slug))
+    let importedReleases = 0;
+    for (const rel of data.releases) {
+      const [existing] = await db
+        .select({ id: projectReleases.id })
+        .from(projectReleases)
+        .where(and(eq(projectReleases.projectId, projectId), eq(projectReleases.version, rel.version)))
         .limit(1);
-      if (slugCheck.length === 0) break;
-      slug = `${baseSlug}-${counter++}`;
+      if (existing) continue;
+
+      await db.insert(projectReleases).values({
+        id: `rel_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+        projectId,
+        version: rel.version,
+        commitSha: rel.commitSha ?? null,
+        source: rel.source || `${data.provider}_import`,
+        releasedAt: rel.releasedAt || new Date().toISOString(),
+      });
+      importedReleases++;
     }
 
-    const projectId = `prj_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-    const telemetryApiKey = `dp_live_${crypto.randomBytes(12).toString("hex")}`;
-    const publicWriteKey = `dp_pub_${crypto.randomBytes(12).toString("hex")}`;
-    const encryptedPat = explicitPat ? await encryptSecret(explicitPat).catch(() => null) : null;
+    let importedRules = 0;
+    for (const rule of data.alertRules) {
+      const [existing] = await db
+        .select({ id: alertRules.id })
+        .from(alertRules)
+        .where(and(eq(alertRules.projectId, projectId), eq(alertRules.name, rule.name)))
+        .limit(1);
+      if (existing) continue;
 
-    // 4. Insert new Project row
-    await db.insert(projects).values({
-      id: projectId,
-      userId: user.id,
-      name: scanned.name,
-      slug,
-      description: scanned.description || `Developer mission control for ${scanned.githubRepo}`,
-      githubRepo: scanned.githubRepo,
-      githubTokenEncrypted: encryptedPat,
-      npmPackage: scanned.detectedEcosystems.npmPackage || null,
-      pypiPackage: scanned.detectedEcosystems.pypiPackage || null,
-      rustCrate: scanned.detectedEcosystems.rustCrate || null,
-      goModule: scanned.detectedEcosystems.goModule || null,
-      dockerImage: scanned.detectedEcosystems.dockerImage || null,
-      vscodeExtension: scanned.detectedEcosystems.vscodeExtension || null,
-      mcpServerName: scanned.detectedEcosystems.mcpServerName || null,
-      stackPreset,
-      telemetryApiKey,
-      publicWriteKey,
-      isPublic: true,
-      theme: "dark",
-    });
+      await db.insert(alertRules).values({
+        id: `rule_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+        projectId,
+        name: rule.name,
+        ruleType: rule.ruleType,
+        thresholdPercent:
+          rule.ruleType === "session_impact"
+            ? Math.max(1, Math.min(100, Math.ceil(rule.thresholdPercent)))
+            : Math.round(rule.thresholdPercent),
+        windowMinutes: rule.windowMinutes,
+        anomalyZScoreBp:
+          rule.ruleType === "session_impact"
+            ? Math.max(5, Math.min(10000, Math.round(rule.thresholdPercent * 100)))
+            : 250,
+        channelsJson: JSON.stringify(rule.channels),
+        isEnabled: true,
+      });
+      importedRules++;
+    }
 
-    await ensurePrimaryKeyHashRecorded({
-      projectId,
-      rawKey: telemetryApiKey,
-      userId: user.id,
-      name: "Primary SDK Key",
-    });
+    let importedFlags = 0;
+    for (const fl of data.featureFlags) {
+      const [existing] = await db
+        .select({ id: featureFlags.id })
+        .from(featureFlags)
+        .where(and(eq(featureFlags.projectId, projectId), eq(featureFlags.key, fl.key)))
+        .limit(1);
+      if (existing) continue;
+
+      await db.insert(featureFlags).values({
+        id: `flg_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+        projectId,
+        key: fl.key,
+        description: fl.description || `Imported from ${data.provider}`,
+        isEnabled: fl.isEnabled,
+        rolloutPercent: fl.rolloutPercent,
+        variantsJson: JSON.stringify(
+          fl.variants && fl.variants.length > 0
+            ? fl.variants
+            : [
+                { name: "control", weight: 50 },
+                { name: "treatment", weight: 50 },
+              ],
+        ),
+      });
+      importedFlags++;
+    }
+
+    let importedBaselines = 0;
+    for (const dm of data.dailyBaselines) {
+      const [existing] = await db
+        .select({ id: dailyMetrics.id })
+        .from(dailyMetrics)
+        .where(
+          and(
+            eq(dailyMetrics.projectId, projectId),
+            eq(dailyMetrics.source, dm.source),
+            eq(dailyMetrics.metricType, dm.metricType),
+            eq(dailyMetrics.date, dm.date),
+          ),
+        )
+        .limit(1);
+      if (existing) continue;
+
+      await db.insert(dailyMetrics).values({
+        id: `dm_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+        projectId,
+        source: dm.source,
+        metricType: dm.metricType,
+        date: dm.date,
+        value: dm.value,
+      });
+      importedBaselines++;
+    }
 
     await recordAuditEvent({
-      userId: user.id,
-      actorUsername: user.githubUsername,
+      userId: actorUserId,
+      actorUsername,
+      organizationId,
+      workspaceId,
       projectId,
-      action: "project.imported",
-      resourceType: "project",
-      resourceId: projectId,
-      headers: request.headers,
-      metadata: { githubRepo: scanned.githubRepo, slug },
-    });
-
-    // 5. Seed initial 2D 12-column widgets combining Role-Aware Preset + verified detected ecosystems
-    const initialDefs = buildEcosystemWidgets(
-      {
-        githubRepo: scanned.githubRepo,
-        npmPackage: scanned.detectedEcosystems.npmPackage,
-        pypiPackage: scanned.detectedEcosystems.pypiPackage,
-        rustCrate: scanned.detectedEcosystems.rustCrate,
-        goModule: scanned.detectedEcosystems.goModule,
-        dockerImage: scanned.detectedEcosystems.dockerImage,
-        vscodeExtension: scanned.detectedEcosystems.vscodeExtension,
-        mcpServerName: scanned.detectedEcosystems.mcpServerName,
+      action: `project.import_${data.provider}`,
+      resourceType: "project_migration",
+      resourceId: data.sourceProject || data.provider,
+      headers: req.headers,
+      metadata: {
+        provider: data.provider,
+        importedReleases,
+        importedRules,
+        importedFlags,
+        importedBaselines,
       },
-      stackPreset
-    );
-
-    const layoutItems = buildDefaultLayout(initialDefs);
-    if (layoutItems.length > 0) {
-      await db.insert(dashboardWidgets).values(
-        layoutItems.map((w) => ({
-          id: `w_${projectId}_${w.id}`.slice(0, 128),
-          projectId,
-          widgetType: w.id,
-          title: w.title,
-          positionX: w.x,
-          positionY: w.y,
-          width: w.w,
-          height: w.h,
-          isVisible: w.isVisible,
-        }))
-      );
-    }
-
-    if (scanned.detectedConnectors && scanned.detectedConnectors.length > 0) {
-      const nowIso = new Date().toISOString();
-      await db
-        .insert(projectConnectors)
-        .values(
-          scanned.detectedConnectors.slice(0, 12).map((conn) => ({
-            id: `con_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
-            projectId,
-            category: "package" as const,
-            provider: conn.provider,
-            label: conn.label,
-            targetUrl: conn.url,
-            identifier: conn.identifier,
-            lastSyncedAt: nowIso,
-          }))
-        )
-        .catch(() => {});
-    }
-
-    const created = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
-
-    // Populate Git & Registry snapshots right away so zero-code repositories display live data
-    if (created[0]) {
-      await refreshProjectSnapshots(created[0], {
-        userIdForOAuth: user.id,
-      }).catch(() => null);
-    }
+    });
 
     return NextResponse.json({
       success: true,
-      project: created[0] ? sanitizeProjectRow(created[0]) : null,
-      summary: scanned.summary,
-      detectedStacks: scanned.detectedStacks,
-      suggestedPreset: scanned.suggestedPreset,
-      suggestedModules: scanned.suggestedModules,
+      provider: data.provider,
+      imported: {
+        releases: importedReleases,
+        alertRules: importedRules,
+        featureFlags: importedFlags,
+        dailyBaselines: importedBaselines,
+      },
     });
-  } catch (error: any) {
-    console.error("Error importing repository:", error);
-    return apiError(error, "Failed to import and scan repository.", 500);
+  } catch (err) {
+    console.error("POST /api/v1/projects/import error:", err);
+    return NextResponse.json({ error: "Failed to import migration data" }, { status: 500 });
   }
 }

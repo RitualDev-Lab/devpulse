@@ -207,7 +207,9 @@ export function DashboardOnboardingView({
   const [provisioning, setProvisioning] = useState(false);
   const [provisionedProject, setProvisionedProject] = useState<ProvisionedProjectState | null>(null);
   const [snippetPlatform, setSnippetPlatform] = useState<StandardIngestPlatformId>("web");
-  const [copiedSection, setCopiedSection] = useState<"sentry" | "otel" | "flags" | "key" | null>(null);
+  const [copiedSection, setCopiedSection] = useState<
+    "sentry" | "otel" | "flags" | "key" | "import_sentry" | "import_posthog" | null
+  >(null);
   const [firstEvent, setFirstEvent] = useState<FirstEventBanner | null>(null);
   const [sendingTestEvent, setSendingTestEvent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -522,7 +524,7 @@ export function DashboardOnboardingView({
 
   const copyText = async (
     text: string,
-    target: "sentry" | "otel" | "flags" | "key" | "manifest"
+    target: "sentry" | "otel" | "flags" | "key" | "manifest" | "import_sentry" | "import_posthog"
   ) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -716,6 +718,52 @@ export function DashboardOnboardingView({
                 </button>
               </div>
             </form>
+
+            {/* Migration / Importers (1-Command CLI Import) */}
+            <div className="rounded-2xl bg-zinc-900/80 border border-zinc-800 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white">
+                  Migrating from Sentry or PostHog? Run 1-command CLI import
+                </span>
+                <span className="text-[11px] text-zinc-400">
+                  Imports projects, alerts, releases &amp; historical baselines (also supports{" "}
+                  <code className="text-cyan-300">@ritualdev-lab/devpulse-react-native</code>)
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] font-mono">
+                {[
+                  {
+                    id: "import_sentry" as const,
+                    label: "Copy Sentry Import",
+                    cmd: 'npx @ritualdev-lab/devpulse-cli import sentry --token "$SENTRY_AUTH_TOKEN" --org my-org --project app',
+                  },
+                  {
+                    id: "import_posthog" as const,
+                    label: "Copy PostHog Import",
+                    cmd: 'npx @ritualdev-lab/devpulse-cli import posthog --token "$POSTHOG_PERSONAL_API_KEY" --project-id 12345',
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800"
+                  >
+                    <span className="truncate text-zinc-300">{item.cmd}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(item.cmd, item.id)}
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200 hover:text-white"
+                    >
+                      {copiedSection === item.id ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedSection === item.id ? "Copied" : item.label}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
 
             {/* Discovered Personal & Org GitHub Repositories */}
             <div className="rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-xl overflow-hidden">
