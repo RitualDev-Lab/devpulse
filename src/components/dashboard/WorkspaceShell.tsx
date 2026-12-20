@@ -646,7 +646,7 @@ export function WorkspaceShell({
                       next.set("range", r);
                       router.replace(`${pathname}?${next.toString()}`);
                     }}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums transition ${
+                    className={`min-h-6 min-w-6 px-2.5 py-1 rounded-md text-[11px] font-mono tabular-nums transition ${
                       active
                         ? "bg-indigo-600 text-white font-semibold"
                         : "text-zinc-400 hover:text-zinc-200"

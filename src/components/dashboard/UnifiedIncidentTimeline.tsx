@@ -317,7 +317,7 @@ export function UnifiedIncidentTimeline({
 
       {/* Chronological Event Feed */}
       {displayedEvents.length === 0 ? (
-        <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-500">
+        <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-400">
           No timeline events matched the selected stream or scrubbed window.
         </div>
       ) : (
@@ -345,7 +345,7 @@ export function UnifiedIncidentTimeline({
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-500 shrink-0">
+                <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400 shrink-0">
                   {ev.refId && (
                     <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">
                       {ev.refId.slice(0, 18)}
