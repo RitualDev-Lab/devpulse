@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { is } from "drizzle-orm";
+import { is, SQL } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { Client, InArgs, InStatement, InValue, ResultSet, Row, Transaction, TransactionMode } from "@libsql/client";
 import * as schema from "./schema";
@@ -414,12 +414,34 @@ function mapDrizzleColumnToPgType(col: {
   }
 }
 
-function serializePgDefault(value: unknown): string | null {
+function serializePgDefault(value: unknown, pgType = "TEXT"): string | null {
   if (value === undefined) return null;
   if (value === null) return "NULL";
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
   if (typeof value === "boolean") return value ? "1" : "0";
   if (typeof value === "string") return `'${value.replace(/'/g, "''")}'`;
+  if (is(value, SQL)) {
+    const rawSql = value.queryChunks
+      .map((chunk) => {
+        if (typeof chunk === "string") return chunk;
+        if (chunk && typeof chunk === "object" && "value" in chunk && Array.isArray((chunk as { value: unknown }).value)) {
+          return (chunk as { value: string[] }).value.join("");
+        }
+        return "";
+      })
+      .join("")
+      .toUpperCase();
+    if (rawSql.includes("CURRENT_TIMESTAMP")) {
+      return pgType === "BIGINT"
+        ? "EXTRACT(EPOCH FROM NOW())::BIGINT"
+        : "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')";
+    }
+    if (rawSql.includes("UNIXEPOCH")) {
+      return pgType === "BIGINT"
+        ? "EXTRACT(EPOCH FROM NOW())::BIGINT"
+        : "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')";
+    }
+  }
   return null;
 }
 
@@ -458,7 +480,7 @@ export function buildPostgresEnterpriseSchemaSql(): {
       }
 
       if (col.hasDefault && col.default !== undefined && !autoIncrement) {
-        const serialized = serializePgDefault(col.default);
+        const serialized = serializePgDefault(col.default, pgType);
         if (serialized !== null) {
           parts.push(`DEFAULT ${serialized}`);
         }

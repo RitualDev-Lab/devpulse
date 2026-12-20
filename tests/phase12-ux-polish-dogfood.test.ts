@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildPostgresEnterpriseSchemaSql } from "../src/db/postgres-oltp";
 
 const root = process.cwd();
 
@@ -91,4 +92,7 @@ test("Scale Postgres 16 + ClickHouse 24 live container smoke harness exists", ()
   assert.equal(wf.includes("DEVPULSE_STORAGE_MODE=scale docker compose"), true);
   assert.equal(wf.includes("--profile scale up"), true);
   assert.equal(wf.includes("verify-scale-postgres-clickhouse.ts"), true);
+
+  const pgDdl = buildPostgresEnterpriseSchemaSql().ddlStatements.join("\n");
+  assert.equal(pgDdl.includes("to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'"), true);
 });
