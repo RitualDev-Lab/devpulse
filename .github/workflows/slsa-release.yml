@@ -189,6 +189,22 @@ jobs:
           "@echo off`r`nnode `"%~dp0cli\bin\devpulse.js`" %*`r`n" | Set-Content -Path "$msiStage/devpulse.cmd" -Encoding ASCII
 
           $msiVer = (($ver -split '[^0-9.]')[0]) + ".0"
+          $binXml = ""
+          $libXml = ""
+          $featureRefs = ""
+          $fileIdx = 0
+          foreach ($f in (Get-ChildItem -File "$msiStage\cli\bin")) {
+            $fileIdx++
+            $cid = "CliBin_$fileIdx"
+            $binXml += "            <Component Id=`"$cid`" Guid=`"*`"><File Source=`"$($f.FullName)`" KeyPath=`"yes`" /></Component>`n"
+            $featureRefs += "        <ComponentRef Id=`"$cid`" />`n"
+          }
+          foreach ($f in (Get-ChildItem -File "$msiStage\cli\lib")) {
+            $fileIdx++
+            $cid = "CliLib_$fileIdx"
+            $libXml += "            <Component Id=`"$cid`" Guid=`"*`"><File Source=`"$($f.FullName)`" KeyPath=`"yes`" /></Component>`n"
+            $featureRefs += "        <ComponentRef Id=`"$cid`" />`n"
+          }
           $wxsPath = Join-Path $env:RUNNER_TEMP "devpulse.wxs"
           @"
           <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
@@ -201,12 +217,23 @@ jobs:
                     <File Source="$msiStage\devpulse.cmd" KeyPath="yes" />
                     <Environment Id="PATH" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no" Part="last" Action="set" System="yes" />
                   </Component>
-                  <Directory Id="CLIFOLDER" Name="cli" />
+                  <Directory Id="CLIFOLDER" Name="cli">
+                    <Component Id="CliPackageJson" Guid="*">
+                      <File Source="$msiStage\cli\package.json" KeyPath="yes" />
+                    </Component>
+                    <Directory Id="CLIBINFOLDER" Name="bin">
+$binXml
+                    </Directory>
+                    <Directory Id="CLILIBFOLDER" Name="lib">
+$libXml
+                    </Directory>
+                  </Directory>
                 </Directory>
               </StandardDirectory>
               <Feature Id="Main" Title="DevPulse CLI" Level="1">
                 <ComponentRef Id="DevPulseLauncher" />
-                <Files Include="$msiStage\cli\**" Directory="CLIFOLDER" />
+                <ComponentRef Id="CliPackageJson" />
+$featureRefs
               </Feature>
             </Package>
           </Wix>

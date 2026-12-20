@@ -167,7 +167,7 @@ export function UnifiedIncidentTimeline({
   const displayedEvents = compact ? visibleEvents.slice(0, 6) : visibleEvents.slice(0, 16);
 
   return (
-    <section className="rounded-2xl bg-zinc-900/90 border border-zinc-800 p-5 space-y-4">
+    <section className="rounded-2xl bg-zinc-900/90 border border-zinc-800 p-5 space-y-4 min-w-0 overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -279,7 +279,7 @@ export function UnifiedIncidentTimeline({
               {buckets[0]?.label} → {buckets[buckets.length - 1]?.label}
             </span>
           </div>
-          <div className="h-24 flex items-end gap-[3px]">
+          <div className="h-24 flex items-end gap-[2px] overflow-x-auto">
             {buckets.map((bucket: TimelineBucket, idx: number) => {
               const magnitude = Math.max(bucket.crashCount, bucket.eventsCount);
               const heightPct = magnitude === 0 ? 6 : Math.max(14, Math.round((magnitude / maxBar) * 100));
@@ -304,7 +304,7 @@ export function UnifiedIncidentTimeline({
                   type="button"
                   onClick={() => handleBucketClick(idx)}
                   title={`${bucket.label}: ${bucket.eventsCount} timeline event(s), ${bucket.crashCount} crash(es)`}
-                  className={`flex-1 min-w-[4px] rounded-t transition-all ${colorClass} ${
+                  className={`flex-1 min-w-0 rounded-t transition-all ${colorClass} ${
                     inScrub ? "ring-1 ring-white opacity-100" : scrubRange ? "opacity-40" : "opacity-90"
                   }`}
                   style={{ height: `${heightPct}%` }}

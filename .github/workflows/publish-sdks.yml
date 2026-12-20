@@ -55,7 +55,13 @@ jobs:
         if: (startsWith(github.ref, 'refs/tags/sdk-v') || inputs.publish) && env.NODE_AUTH_TOKEN != ''
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
+        run: |
+          PKG=$(node -p "require('./package.json').name + '@' + require('./package.json').version")
+          if npm view "$PKG" version >/dev/null 2>&1; then
+            echo "Skipping $PKG (already published on npm)"
+          else
+            npm publish --access public --provenance
+          fi
 
   js-and-next-sdks:
     runs-on: ubuntu-latest
@@ -105,19 +111,37 @@ jobs:
         if: (startsWith(github.ref, 'refs/tags/sdk-v') || inputs.publish) && env.NODE_AUTH_TOKEN != ''
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
+        run: |
+          PKG=$(node -p "require('./package.json').name + '@' + require('./package.json').version")
+          if npm view "$PKG" version >/dev/null 2>&1; then
+            echo "Skipping $PKG (already published on npm)"
+          else
+            npm publish --access public --provenance
+          fi
       - name: Publish @ritualdev-lab/devpulse-next to npm
         working-directory: packages/devpulse-next
         if: (startsWith(github.ref, 'refs/tags/sdk-v') || inputs.publish) && env.NODE_AUTH_TOKEN != ''
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
+        run: |
+          PKG=$(node -p "require('./package.json').name + '@' + require('./package.json').version")
+          if npm view "$PKG" version >/dev/null 2>&1; then
+            echo "Skipping $PKG (already published on npm)"
+          else
+            npm publish --access public --provenance
+          fi
       - name: Publish @ritualdev-lab/devpulse-react-native to npm
         working-directory: packages/devpulse-react-native
         if: (startsWith(github.ref, 'refs/tags/sdk-v') || inputs.publish) && env.NODE_AUTH_TOKEN != ''
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
+        run: |
+          PKG=$(node -p "require('./package.json').name + '@' + require('./package.json').version")
+          if npm view "$PKG" version >/dev/null 2>&1; then
+            echo "Skipping $PKG (already published on npm)"
+          else
+            npm publish --access public --provenance
+          fi
 
       - name: Verify @ritualdev-lab/devpulse-mcp & pack artifact
         working-directory: packages/devpulse-mcp
@@ -137,7 +161,13 @@ jobs:
         if: (startsWith(github.ref, 'refs/tags/sdk-v') || inputs.publish) && env.NODE_AUTH_TOKEN != ''
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
+        run: |
+          PKG=$(node -p "require('./package.json').name + '@' + require('./package.json').version")
+          if npm view "$PKG" version >/dev/null 2>&1; then
+            echo "Skipping $PKG (already published on npm)"
+          else
+            npm publish --access public --provenance
+          fi
 
   python-sdk:
     runs-on: ubuntu-latest
@@ -173,7 +203,7 @@ jobs:
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: twine upload dist/*
+        run: twine upload --skip-existing dist/*
 
   rust-sdk:
     runs-on: ubuntu-latest
