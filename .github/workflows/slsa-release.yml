@@ -222,10 +222,10 @@ jobs:
                       <File Source="$msiStage\cli\package.json" KeyPath="yes" />
                     </Component>
                     <Directory Id="CLIBINFOLDER" Name="bin">
-$binXml
+                      $binXml
                     </Directory>
                     <Directory Id="CLILIBFOLDER" Name="lib">
-$libXml
+                      $libXml
                     </Directory>
                   </Directory>
                 </Directory>
@@ -233,7 +233,7 @@ $libXml
               <Feature Id="Main" Title="DevPulse CLI" Level="1">
                 <ComponentRef Id="DevPulseLauncher" />
                 <ComponentRef Id="CliPackageJson" />
-$featureRefs
+                $featureRefs
               </Feature>
             </Package>
           </Wix>
