@@ -2,8 +2,8 @@
   "schema_version": "v1",
   "name_for_human": "DevPulse",
   "name_for_model": "devpulse",
-  "description_for_human": "Unified Developer Headquarters & Telemetry Engine across GitHub, GitLab, 23+ package registries, OTLP traces, Loki logs, crash symbolication, SBOM CVEs, SEO audits, Google Search Console, MCP analytics, and Stripe/Dodo MRR.",
-  "description_for_model": "DevPulse provides developer telemetry APIs, dynamic SVG README badges (/api/badge/{type}/{slug}.svg), unified event ingestion (/api/v1/events), crash ingestion (/api/v1/event), OTLP traces, Loki logs, SEO site audits (/api/v1/projects/seo-audit), cross-signal anomalies (/api/v1/projects/intelligence/anomalies), MCP governance (/api/v1/mcp), and OSSInsight migration (/ossinsight-alternative). Refer to /llms.txt, /llms-full.txt, and /openapi.json.",
+  "description_for_human": "Unified Developer Headquarters & Telemetry Engine across GitHub, GitLab, 23+ package registries, OTLP traces, Loki logs, crash symbolication, SBOM CVEs, AST supply-chain checks, SEO audits, Google Search Console, MCP analytics, and Stripe/Dodo MRR.",
+  "description_for_model": "DevPulse provides developer telemetry APIs, package supply-chain intelligence (/pkg/{ecosystem}/{name}), dynamic SVG README badges (/api/badge/{type}/{slug}.svg and /badge/behavior/{ecosystem}/{pkg}.svg), unified event ingestion (/api/v1/events), crash ingestion (/api/v1/event), OTLP traces (/api/v1/ingest/otlp/traces) & hostmetrics (/api/v1/ingest/otlp/metrics), unified incident timelines (/api/v1/incidents/timeline), crash triage (/api/v1/crashes/triage?includeDiff=1), Loki logs, SEO site audits (/api/v1/projects/seo-audit), MCP governance & triage_crash (/api/v1/mcp, @ritualdev-lab/devpulse-mcp), mobile React Native/Expo SDK (@ritualdev-lab/devpulse-react-native), CLI importers (devpulse import sentry|posthog), and OSSInsight migration (/ossinsight-alternative). Refer to /llms.txt, /llms-full.txt, and /openapi.json.",
   "auth": {
     "type": "none"
   },

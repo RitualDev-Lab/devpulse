@@ -1,0 +1,20 @@
+{
+  "schema_version": "2025-03-26",
+  "name": "DevPulse MCP Server",
+  "package": "@ritualdev-lab/devpulse-mcp",
+  "command": "npx",
+  "args": ["-y", "@ritualdev-lab/devpulse-mcp"],
+  "homepage": "https://devpulse.ritualdev.in",
+  "repository": "https://github.com/RitualDev-Lab/devpulse",
+  "documentation": "https://devpulse.ritualdev.in/docs",
+  "llms": "https://devpulse.ritualdev.in/llms.txt",
+  "openapi": "https://devpulse.ritualdev.in/openapi.json",
+  "tools": [
+    "triage_crash",
+    "get_incident_timeline",
+    "list_projects",
+    "get_crashes",
+    "get_traces",
+    "get_uptime"
+  ]
+}

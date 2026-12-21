@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import {
   Activity,
@@ -41,6 +43,43 @@ function formatCompact(n: number | null): string {
   return n.toLocaleString("en-US");
 }
 
+export async function generateMetadata(props: {
+  params: Promise<{ ecosystem: string; name: string[] }>;
+}): Promise<Metadata> {
+  const { ecosystem, name } = await props.params;
+  const packageName = decodeURIComponent((name || []).join("/"));
+  const intel = await getPublicPackageIntelligence(ecosystem, packageName);
+  if (!intel) {
+    return {
+      title: `Package Not Found | DevPulse`,
+      robots: { index: false, follow: false },
+    };
+  }
+  const encodedPath = intel.packageName
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  const canonicalPath = `/pkg/${encodeURIComponent(intel.ecosystem)}/${encodedPath}`;
+  const title = `${intel.packageName} (${intel.ecosystem}) — Grade ${intel.grade}, CVEs & Supply-Chain Risk`;
+  const description = `Security & supply-chain intelligence for ${intel.ecosystem}:${intel.packageName}: Grade ${intel.grade}, Risk ${intel.riskScore}/100, ${intel.advisoryCount} OSV.dev CVEs, SPDX license ${intel.license}, and AST behavior scan.`;
+  return {
+    title,
+    description,
+    alternates: { canonical: canonicalPath },
+    openGraph: {
+      title,
+      description,
+      url: canonicalPath,
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+    },
+  };
+}
+
 export default async function PublicPackageIntelligencePage(props: {
   params: Promise<{ ecosystem: string; name: string[] }>;
 }) {
@@ -52,6 +91,7 @@ export default async function PublicPackageIntelligencePage(props: {
     notFound();
   }
 
+  const nonce = (await headers()).get("x-nonce") || undefined;
   const encodedPath = intel.packageName
     .split("/")
     .map((seg) => encodeURIComponent(seg))
@@ -61,9 +101,24 @@ export default async function PublicPackageIntelligencePage(props: {
   const behaviorBadgeUrl = `${PUBLIC_APP_URL}/badge/behavior/${encodeURIComponent(intel.ecosystem)}/${encodedPath}.svg`;
   const riskBadgeUrl = `${PUBLIC_APP_URL}/api/badge/pkg/${encodeURIComponent(intel.ecosystem)}/${encodedPath}?metric=risk`;
   const dlBadgeUrl = `${PUBLIC_APP_URL}/api/badge/pkg/${encodeURIComponent(intel.ecosystem)}/${encodedPath}?metric=downloads`;
+  const pkgJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    name: intel.packageName,
+    programmingLanguage: intel.ecosystem,
+    url: pageUrl,
+    license: intel.license,
+    version: intel.latestVersion || undefined,
+    description: `DevPulse supply-chain risk score ${intel.riskScore}/100, Security Grade ${intel.grade}, ${intel.advisoryCount} OSV.dev advisories.`,
+  };
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
+      <script
+        type="application/ld+json"
+        nonce={nonce}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(pkgJsonLd) }}
+      />
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link

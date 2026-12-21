@@ -109,6 +109,14 @@ export const metadata: Metadata = {
     },
   },
   category: "developer tools",
+  verification: {
+    ...(process.env.GOOGLE_SITE_VERIFICATION
+      ? { google: process.env.GOOGLE_SITE_VERIFICATION }
+      : {}),
+    ...(process.env.BING_SITE_VERIFICATION
+      ? { other: { "msvalidate.01": process.env.BING_SITE_VERIFICATION } }
+      : {}),
+  },
 };
 
 export default async function RootLayout({
@@ -136,7 +144,9 @@ export default async function RootLayout({
     >
       <head>
         <link rel="alternate" type="text/plain" title="LLMs Context" href="/llms.txt" />
+        <link rel="alternate" type="text/plain" title="LLMs Full Reference" href="/llms-full.txt" />
         <link rel="alternate" type="application/json" title="OpenAPI Specification" href="/openapi.json" />
+        <link rel="help" title="AI Plugin Discovery" href="/.well-known/ai-plugin.json" />
       </head>
       <body suppressHydrationWarning className="min-h-full flex flex-col bg-zinc-950 text-zinc-100">{children}</body>
     </html>

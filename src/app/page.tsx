@@ -135,6 +135,13 @@ const OFFICIAL_PACKAGES = [
     purpose: "MCP bridge for Claude, Cursor & coding agents.",
   },
   {
+    name: "@ritualdev-lab/devpulse-react-native",
+    registry: "npm",
+    url: "https://www.npmjs.com/package/@ritualdev-lab/devpulse-react-native",
+    install: "npx expo install @ritualdev-lab/devpulse-react-native",
+    purpose: "Expo/Hermes crash capture, source maps & offline MMKV queue.",
+  },
+  {
     name: "devpulse-sdk",
     registry: "PyPI",
     url: "https://pypi.org/project/devpulse-sdk/",
@@ -157,6 +164,8 @@ export default async function HomePage() {
         sameAs: [
           "https://github.com/RitualDev-Lab",
           "https://github.com/RitualDev-Lab/devpulse",
+          "https://www.npmjs.com/org/ritualdev-lab",
+          "https://pypi.org/project/devpulse-sdk/",
         ],
       },
       {
@@ -454,11 +463,13 @@ export default async function HomePage() {
           <div className="flex flex-wrap items-center gap-4 text-[11px]">
             <Link href="/dashboard?demo=1" className="hover:text-white transition">Demo</Link>
             <Link href="/docs" className="hover:text-white transition">Docs</Link>
+            <Link href="/pkg/npm/%40ritualdev-lab/devpulse-js" className="hover:text-white transition">Packages</Link>
             <Link href="/ossinsight-alternative" className="hover:text-white transition">Badge Converter</Link>
             <Link href="/terms" className="hover:text-white transition">Terms</Link>
             <Link href="/privacy" className="hover:text-white transition">Privacy</Link>
             <Link href="/security" className="hover:text-white transition">Security</Link>
             <Link href="/trust" className="hover:text-white transition">Trust Center</Link>
+            <a href="/llms.txt" className="hover:text-white transition">llms.txt</a>
             <a href="https://github.com/RitualDev-Lab/devpulse" target="_blank" rel="noreferrer" className="hover:text-white transition">
               GitHub
             </a>

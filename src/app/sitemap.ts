@@ -10,6 +10,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
   }> = [
     { path: "/", changeFrequency: "daily", priority: 1.0 },
     { path: "/ossinsight-alternative", changeFrequency: "weekly", priority: 0.95 },
+    { path: "/pkg/npm/%40ritualdev-lab/devpulse-js", changeFrequency: "weekly", priority: 0.85 },
+    { path: "/pkg/npm/%40ritualdev-lab/devpulse-cli", changeFrequency: "weekly", priority: 0.85 },
+    { path: "/pkg/npm/%40ritualdev-lab/devpulse-mcp", changeFrequency: "weekly", priority: 0.85 },
+    { path: "/pkg/npm/%40ritualdev-lab/devpulse-react-native", changeFrequency: "weekly", priority: 0.85 },
+    { path: "/pkg/pypi/devpulse-sdk", changeFrequency: "weekly", priority: 0.85 },
     { path: "/report/ritual-core", changeFrequency: "weekly", priority: 0.7 },
     { path: "/docs", changeFrequency: "weekly", priority: 0.85 },
     { path: "/docs/devpulse-yaml", changeFrequency: "monthly", priority: 0.7 },
