@@ -103,6 +103,7 @@
     },
     "cross-spawn": ">=7.1.0",
     "esbuild": ">=0.25.0",
+    "fast-xml-parser": ">=5.12.1",
     "glob": ">=14.0.6",
     "image-size": ">=2.0.3",
     "minimatch": ">=11.0.8",
