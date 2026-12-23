@@ -3,8 +3,12 @@ name = "devpulse-sdk"
 version = "0.2.0"
 edition = "2021"
 description = "Official DevPulse SDK for Rust — panic capture, breadcrumbs, PII scrubbing, release tagging, and bounded offline retry queue."
+readme = "README.md"
 license = "MIT"
 repository = "https://github.com/RitualDev-Lab/devpulse"
+homepage = "https://devpulse.ritualdev.in"
+keywords = ["telemetry", "observability", "error-tracking", "breadcrumbs", "devpulse"]
+categories = ["development-tools::debugging", "web-programming"]
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
