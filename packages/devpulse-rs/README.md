@@ -4,6 +4,8 @@
 [![Docs.rs](https://img.shields.io/docsrs/devpulse-sdk)](https://docs.rs/devpulse-sdk)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
+> **Status: `KEPT`** — Preserved in the DevPulse SDK suite for panic hooks, built-in PII scrubbing, bounded offline retry queues, custom metrics, and release-health tagging. For standard Sentry envelopes or OpenTelemetry OTLP/HTTP traces, you can also point [`sentry`](https://crates.io/crates/sentry) and `opentelemetry-otlp` directly at DevPulse ingest endpoints.
+
 Lightweight, synchronous-first **Rust crash reporting, panic capture, release health, and application telemetry SDK** for **[DevPulse](https://devpulse.ritualdev.in)** — the open-source, self-hostable observability, OpenTelemetry tracing, and AI-agent telemetry platform.
 
 Designed to work with **zero Tokio/async runtime lock-in**, built-in client-side PII redaction, and an offline disk-backed retry queue with exponential backoff.
