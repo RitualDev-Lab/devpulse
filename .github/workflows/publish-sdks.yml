@@ -10,6 +10,10 @@ on:
         description: "Publish to public registries when secrets are configured"
         type: boolean
         default: false
+      publish_ruby_nuget:
+        description: "Publish RubyGems and NuGet SDKs without re-publishing npm/PyPI"
+        type: boolean
+        default: false
 
 permissions: read-all
 
@@ -252,6 +256,12 @@ jobs:
       - name: Pack DevPulse.Sdk (.NET)
         working-directory: packages/DevPulse.Sdk
         run: dotnet pack -c Release
+      - name: Publish DevPulse.Sdk to NuGet
+        working-directory: packages/DevPulse.Sdk
+        if: (startsWith(github.ref, 'refs/tags/sdk-v') || inputs.publish || inputs.publish_ruby_nuget) && env.NUGET_API_KEY != ''
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push bin/Release/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -267,3 +277,12 @@ jobs:
         run: |
           ruby -c lib/devpulse.rb
           gem build devpulse-rb.gemspec
+      - name: Publish devpulse-rb to RubyGems
+        working-directory: packages/devpulse-rb
+        if: (startsWith(github.ref, 'refs/tags/sdk-v') || inputs.publish || inputs.publish_ruby_nuget) && env.GEM_HOST_API_KEY != ''
+        env:
+          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+        run: |
+          for gem_file in devpulse-rb-*.gem; do
+            gem push "$gem_file"
+          done
