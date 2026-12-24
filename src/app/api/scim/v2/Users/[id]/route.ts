@@ -82,7 +82,11 @@ export async function PUT(
     })
     .where(eq(organizationMembers.id, mem.id));
 
-  if (mem.userId && (parsed.displayName || parsed.email)) {
+  if (
+    mem.userId &&
+    (mem.userId.startsWith("scim_") || mem.userId.startsWith("sso_")) &&
+    (parsed.displayName || parsed.email)
+  ) {
     await db
       .update(users)
       .set({
@@ -199,7 +203,11 @@ export async function PATCH(
     })
     .where(eq(organizationMembers.id, mem.id));
 
-  if (mem.userId && (nextDisplayName || nextEmail)) {
+  if (
+    mem.userId &&
+    (mem.userId.startsWith("scim_") || mem.userId.startsWith("sso_")) &&
+    (nextDisplayName || nextEmail)
+  ) {
     await db
       .update(users)
       .set({

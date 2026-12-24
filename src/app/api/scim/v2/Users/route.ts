@@ -119,14 +119,35 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Find or create user in Turso
-  let [userRow] = parsed.email
-    ? await db
-        .select()
-        .from(users)
-        .where(sql`lower(${users.email}) = ${parsed.email}`)
-        .limit(1)
-    : [];
+  // Strict tenant isolation: never look up global `users` across companies by email.
+  // Reuse a user record ONLY if it is already an org-isolated SCIM/SSO member of THIS organization.
+  let userRow: typeof users.$inferSelect | undefined;
+  const isOrgScopedUser =
+    Boolean(existingMem?.userId) &&
+    (existingMem!.userId!.startsWith("scim_") || existingMem!.userId!.startsWith("sso_"));
+
+  if (existingMem?.userId && isOrgScopedUser) {
+    const [existingScopedUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, existingMem.userId))
+      .limit(1);
+    userRow = existingScopedUser;
+    if (userRow && parsed.displayName && parsed.displayName !== userRow.name) {
+      await db
+        .update(users)
+        .set({ name: parsed.displayName, updatedAt: new Date().toISOString() })
+        .where(eq(users.id, userRow.id));
+    }
+  } else if (existingMem?.userId) {
+    // Existing org member linked to a primary GitHub user — do not mutate global user profile name/email
+    const [memberUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, existingMem.userId))
+      .limit(1);
+    userRow = memberUser;
+  }
 
   if (!userRow) {
     const newUserId = `scim_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -141,11 +162,6 @@ export async function POST(req: NextRequest) {
     });
     const [created] = await db.select().from(users).where(eq(users.id, newUserId)).limit(1);
     userRow = created;
-  } else if (parsed.displayName && parsed.displayName !== userRow.name) {
-    await db
-      .update(users)
-      .set({ name: parsed.displayName, updatedAt: new Date().toISOString() })
-      .where(eq(users.id, userRow.id));
   }
 
   const now = new Date().toISOString();

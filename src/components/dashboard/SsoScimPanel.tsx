@@ -111,6 +111,10 @@ export function SsoScimPanel({ isDemo = false }: { isDemo?: boolean }) {
   const [attributeRole, setAttributeRole] = useState("role");
   const [defaultRole, setDefaultRole] = useState<"owner" | "maintainer" | "viewer">("viewer");
   const [allowedDomains, setAllowedDomains] = useState("");
+  const [domainChallenges, setDomainChallenges] = useState<
+    Array<{ domain: string; recordName: string; recordType: "TXT"; expectedValue: string }>
+  >([]);
+  const [domainBusy, setDomainBusy] = useState(false);
   const [isActive, setIsActive] = useState(false);
   const [certResult, setCertResult] = useState<{
     valid: boolean;
@@ -268,6 +272,36 @@ export function SsoScimPanel({ isDemo = false }: { isDemo?: boolean }) {
       setErrorMsg((err as Error).message);
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleDomainAction = async (action: "domain_challenge" | "verify_domain") => {
+    if (isDemo || !allowedDomains.trim() || !selectedOrgId) return;
+    setDomainBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/v1/security/saml", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: selectedOrgId,
+          action,
+          allowedDomains,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Domain verification failed");
+      if (data.challenges) setDomainChallenges(data.challenges);
+      if (action === "verify_domain" && data.verified) {
+        setStatusMsg(`Verified corporate domain ownership for ${(data.domains || []).join(", ")}.`);
+      } else {
+        setStatusMsg("Add the DNS TXT record(s) below, then click Verify DNS TXT.");
+      }
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setDomainBusy(false);
     }
   };
 
@@ -613,14 +647,34 @@ export function SsoScimPanel({ isDemo = false }: { isDemo?: boolean }) {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-[11px] text-zinc-400 mb-1">Allowed Corporate Domains (comma-separated)</label>
-            <input
-              type="text"
-              value={allowedDomains}
-              onChange={(e) => setAllowedDomains(e.target.value)}
-              placeholder="acme.com, acme.io"
-              className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white"
-            />
+            <label className="block text-[11px] text-zinc-400 mb-1">
+              Allowed Corporate Domains (DNS TXT verified, comma-separated)
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={allowedDomains}
+                onChange={(e) => setAllowedDomains(e.target.value)}
+                placeholder="acme.com, acme.io"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white"
+              />
+              <button
+                type="button"
+                disabled={domainBusy || !allowedDomains.trim()}
+                onClick={() => void handleDomainAction("domain_challenge")}
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200 disabled:opacity-50"
+              >
+                TXT Challenge
+              </button>
+              <button
+                type="button"
+                disabled={domainBusy || !allowedDomains.trim()}
+                onClick={() => void handleDomainAction("verify_domain")}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-[11px] font-semibold text-white disabled:opacity-50"
+              >
+                Verify DNS
+              </button>
+            </div>
           </div>
           <div>
             <label className="block text-[11px] text-zinc-400 mb-1">Default JIT Provisioned Role</label>
@@ -631,10 +685,37 @@ export function SsoScimPanel({ isDemo = false }: { isDemo?: boolean }) {
             >
               <option value="viewer">Viewer (Read-only telemetry)</option>
               <option value="maintainer">Maintainer (Issues, crashes, sync)</option>
-              <option value="owner">Owner (Full RBAC &amp; billing admin)</option>
+            <option value="owner">Owner (Full RBAC &amp; billing admin)</option>
             </select>
           </div>
         </div>
+
+        {domainChallenges.length > 0 && (
+          <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+            <div className="text-[11px] font-semibold text-indigo-300">
+              DNS Domain Ownership TXT Records
+            </div>
+            {domainChallenges.map((ch) => (
+              <div key={ch.domain} className="text-[11px] font-mono space-y-1 bg-zinc-950 p-2 rounded-lg border border-zinc-800">
+                <div className="text-zinc-300">
+                  <span className="text-zinc-500">Host:</span> {ch.recordName}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-emerald-300 truncate">
+                    <span className="text-zinc-500">TXT:</span> {ch.expectedValue}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyVal(`txt_${ch.domain}`, ch.expectedValue)}
+                    className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] shrink-0"
+                  >
+                    {copiedKey === `txt_${ch.domain}` ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button

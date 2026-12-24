@@ -9,6 +9,7 @@ import {
   verifyDomainCname,
 } from "@/lib/domains/cloudflare-saas";
 import { apiError } from "@/lib/security/api-error";
+import { canSessionMutateUserLevelResource } from "@/lib/security/session-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,12 @@ export async function POST() {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(user)) {
+      return NextResponse.json(
+        { error: "Forbidden: Custom domain verification requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const [row] = await db

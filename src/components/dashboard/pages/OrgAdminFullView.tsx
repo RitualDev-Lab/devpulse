@@ -54,6 +54,16 @@ interface OrganizationRow {
   members: OrgMember[];
 }
 
+interface PendingInviteRow {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  organizationSlug: string | null;
+  role: OrgRole;
+  email: string | null;
+  createdAt: string;
+}
+
 interface AuditLogRow {
   id: string;
   seq: number;
@@ -87,6 +97,7 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
 
   // Organizations & RBAC
   const [orgs, setOrgs] = useState<OrganizationRow[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingInviteRow[]>([]);
   const [newOrgName, setNewOrgName] = useState("");
   const [selectedOrgId, setSelectedOrgId] = useState("");
   const [inviteHandle, setInviteHandle] = useState("");
@@ -115,6 +126,7 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
         if (!res.ok) throw new Error(d.error || "Failed to load organizations");
         const list = (d.organizations || []) as OrganizationRow[];
         setOrgs(list);
+        setPendingInvites((d.pendingInvites || []) as PendingInviteRow[]);
         if (list.length > 0 && !selectedOrgId) {
           setSelectedOrgId(list[0].id);
         }
@@ -184,7 +196,24 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
     }
     setInviteHandle("");
     setInviteEmail("");
-    setStatusMsg("Member added to RBAC directory.");
+    setStatusMsg("Invitation created (pending member acceptance).");
+    await loadSection();
+  };
+
+  const handleAcceptInvite = async (organizationId: string, memberId: string) => {
+    if (isDemo) return;
+    setErrorMsg(null);
+    const res = await fetch("/api/v1/security/orgs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "accept_invite", organizationId, memberId }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setErrorMsg(d.error || "Failed to accept invitation");
+      return;
+    }
+    setStatusMsg("Invitation accepted. Organization membership is now active.");
     await loadSection();
   };
 
@@ -349,6 +378,37 @@ export function OrgAdminFullView({ workspace }: { workspace: LoadedWorkspaceRead
 
         {tab === "rbac" && (
           <div className="space-y-4">
+            {pendingInvites.length > 0 && (
+              <div className="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/40 space-y-2.5">
+                <div className="text-xs font-bold text-indigo-200">
+                  Pending Organization Invitations ({pendingInvites.length})
+                </div>
+                <div className="space-y-2">
+                  {pendingInvites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-white">{inv.organizationName}</span>
+                        <span className="ml-2 text-[11px] uppercase font-bold text-indigo-300">
+                          {inv.role}
+                        </span>
+                        {inv.email && <span className="ml-2 text-zinc-400">({inv.email})</span>}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDemo}
+                        onClick={() => void handleAcceptInvite(inv.organizationId, inv.id)}
+                        className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        Accept Invitation
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <form
                 onSubmit={handleCreateOrg}

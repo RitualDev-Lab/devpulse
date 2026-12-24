@@ -10,6 +10,7 @@ import { recordAuditEvent } from "@/lib/security/audit";
 import { encryptSecret, decryptSecret } from "@/lib/security/crypto";
 import { validatePublicUrl } from "@/lib/security/ssrf";
 import { apiError } from "@/lib/security/api-error";
+import { canSessionMutateUserLevelResource } from "@/lib/security/session-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,12 @@ export async function GET() {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(user)) {
+      return NextResponse.json(
+        { error: "Forbidden: Personal storage config requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const ctx = await resolveUserStorageContext(user.id);
@@ -69,6 +76,12 @@ export async function POST(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(user)) {
+      return NextResponse.json(
+        { error: "Forbidden: Personal storage config requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const body = await req.json();

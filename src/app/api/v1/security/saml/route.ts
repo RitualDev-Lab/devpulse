@@ -6,8 +6,10 @@ import {
   organizationMembers,
   samlConfig,
   scimTokens,
+  userCustomDomains,
+  users,
 } from "@/db/schema";
-import { eq, and, or, desc } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { hashApiKey } from "@/lib/security/api-keys";
 import {
@@ -17,10 +19,15 @@ import {
   type SamlProvider,
 } from "@/lib/saml/saml-core";
 import { resolveSafePublicOrigin } from "@/lib/security/origin";
+import { canSessionAccessOrgScope } from "@/lib/security/session-scope";
+import {
+  getOrgDomainVerificationRecord,
+  verifySamlAllowedDomains,
+} from "@/lib/security/saml-domain";
 
 export const dynamic = "force-dynamic";
 
-async function assertOrgOwner(organizationId: string, userId: string, githubUsername: string) {
+async function assertOrgOwner(organizationId: string, userId: string) {
   const [org] = await db
     .select()
     .from(organizations)
@@ -38,18 +45,43 @@ async function assertOrgOwner(organizationId: string, userId: string, githubUser
     .where(
       and(
         eq(organizationMembers.organizationId, organizationId),
-        or(
-          eq(organizationMembers.userId, userId),
-          eq(organizationMembers.githubUsername, githubUsername.toLowerCase())
-        )
+        eq(organizationMembers.userId, userId),
+        eq(organizationMembers.status, "active")
       )
     )
     .limit(1);
 
   return {
     org,
-    isOwner: Boolean(mem && mem.status !== "suspended" && mem.role === "owner"),
+    isOwner: Boolean(mem && mem.role === "owner"),
   };
+}
+
+async function getPreVerifiedOwnerDomains(ownerUserId: string): Promise<string[]> {
+  const [ownerRow, customDomainRows] = await Promise.all([
+    db
+      .select({
+        customDomain: users.customDomain,
+        customDomainVerified: users.customDomainVerified,
+      })
+      .from(users)
+      .where(eq(users.id, ownerUserId))
+      .limit(1),
+    db
+      .select({ domain: userCustomDomains.domain, verified: userCustomDomains.verified })
+      .from(userCustomDomains)
+      .where(eq(userCustomDomains.userId, ownerUserId)),
+  ]);
+  const list: string[] = [];
+  if (ownerRow[0]?.customDomainVerified && ownerRow[0].customDomain) {
+    list.push(ownerRow[0].customDomain.toLowerCase());
+  }
+  for (const row of customDomainRows) {
+    if (row.verified && row.domain) {
+      list.push(row.domain.toLowerCase());
+    }
+  }
+  return list;
 }
 
 function generateScimBearerToken(): { rawToken: string; prefix: string } {
@@ -77,11 +109,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Missing organizationId" }, { status: 400 });
     }
 
-    const { org, isOwner } = await assertOrgOwner(
-      organizationId,
-      user.id,
-      user.githubUsername
-    );
+    if (!canSessionAccessOrgScope(user, organizationId)) {
+      return NextResponse.json(
+        { error: "Forbidden: SSO session is scoped to a different organization." },
+        { status: 403 }
+      );
+    }
+
+    const { org, isOwner } = await assertOrgOwner(organizationId, user.id);
     if (!org) {
       return NextResponse.json({ error: "Organization not found" }, { status: 404 });
     }
@@ -148,11 +183,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing organizationId" }, { status: 400 });
     }
 
-    const { org, isOwner } = await assertOrgOwner(
-      organizationId,
-      user.id,
-      user.githubUsername
-    );
+    if (!canSessionAccessOrgScope(user, organizationId)) {
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId,
+        action: `sso.${action || "unknown"}`,
+        resourceType: "saml_config",
+        status: "denied",
+        headers: req.headers,
+        metadata: { reason: "sso_org_scope_mismatch", ssoOrganizationId: user.ssoOrganizationId },
+      });
+      return NextResponse.json(
+        { error: "Forbidden: SSO session is scoped to a different organization." },
+        { status: 403 }
+      );
+    }
+
+    const { org, isOwner } = await assertOrgOwner(organizationId, user.id);
     if (!org) {
       return NextResponse.json({ error: "Organization not found" }, { status: 404 });
     }
@@ -210,6 +258,49 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (action === "domain_challenge" || action === "verify_domain") {
+      const domains = parseAllowedDomains(String(body.domain || body.allowedDomains || ""));
+      if (domains.length === 0) {
+        return NextResponse.json(
+          { error: "Provide a valid domain hostname (e.g. company.com)." },
+          { status: 400 }
+        );
+      }
+
+      const challenges = domains.map((d) => ({
+        domain: d,
+        ...getOrgDomainVerificationRecord(organizationId, d),
+      }));
+
+      if (action === "domain_challenge") {
+        return NextResponse.json({ success: true, challenges });
+      }
+
+      const preVerifiedOwnerDomains = await getPreVerifiedOwnerDomains(org.ownerUserId);
+      const verification = await verifySamlAllowedDomains({
+        organizationId,
+        rawAllowedDomains: domains.join(", "),
+        preVerifiedOwnerDomains,
+      });
+
+      if (!verification.verified) {
+        return NextResponse.json(
+          {
+            verified: false,
+            error: verification.error,
+            unverifiedDomains: verification.unverifiedDomains,
+          },
+          { status: 400 }
+        );
+      }
+
+      return NextResponse.json({
+        verified: true,
+        domains: verification.domains,
+        challenges,
+      });
+    }
+
     if (action === "save_saml") {
       const origin = resolveSafePublicOrigin(req);
       const provider = (["okta", "azure_ad", "google", "custom"].includes(body.provider)
@@ -263,6 +354,24 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      // Require DNS TXT ownership proof (or verified owner custom domain) for every allowedDomain
+      const preVerifiedOwnerDomains = await getPreVerifiedOwnerDomains(org.ownerUserId);
+      const domainVerification = await verifySamlAllowedDomains({
+        organizationId,
+        rawAllowedDomains: allowedDomains,
+        preVerifiedOwnerDomains,
+      });
+      if (!domainVerification.verified) {
+        return NextResponse.json(
+          {
+            error: domainVerification.error,
+            unverifiedDomains: domainVerification.unverifiedDomains,
+          },
+          { status: 400 }
+        );
+      }
+      const verifiedAllowedDomains = domainVerification.canonicalAllowedDomains;
+
       const [existing] = await db
         .select({ id: samlConfig.id })
         .from(samlConfig)
@@ -285,7 +394,7 @@ export async function POST(req: NextRequest) {
             attributeName,
             attributeRole,
             defaultRole,
-            allowedDomains,
+            allowedDomains: verifiedAllowedDomains,
             isActive,
             updatedAt: now,
           })
@@ -303,7 +412,7 @@ export async function POST(req: NextRequest) {
           attributeName,
           attributeRole,
           defaultRole,
-          allowedDomains,
+          allowedDomains: verifiedAllowedDomains,
           isActive,
         });
       }
@@ -321,7 +430,7 @@ export async function POST(req: NextRequest) {
           idpEntityId,
           isActive,
           certFingerprint: certCheck.sha256Fingerprint,
-          allowedDomains,
+          allowedDomains: verifiedAllowedDomains,
         },
       });
 

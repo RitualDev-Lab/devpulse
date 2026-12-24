@@ -186,14 +186,27 @@ export async function GET(req: NextRequest) {
 
       let userId: string;
       let actorUsername: string;
-      if (existingMember?.userId) {
-        const [memberUser] = await db
-          .select()
-          .from(users)
-          .where(eq(users.id, existingMember.userId))
-          .limit(1);
-        userId = memberUser?.id || `sso_${crypto.randomUUID().replace(/-/g, "")}`;
-        actorUsername = memberUser?.githubUsername || existingMember.githubUsername;
+      const isActiveMember =
+        existingMember?.status === "active" && Boolean(existingMember.userId);
+      const memberUser =
+        isActiveMember && existingMember?.userId
+          ? (
+              await db
+                .select()
+                .from(users)
+                .where(eq(users.id, existingMember.userId))
+                .limit(1)
+            )[0]
+          : undefined;
+      const canReuseMemberUser =
+        Boolean(memberUser) &&
+        (memberUser!.id.startsWith("sso_") ||
+          memberUser!.id.startsWith("scim_") ||
+          memberUser!.email?.toLowerCase() === claims.email.toLowerCase());
+
+      if (memberUser && canReuseMemberUser) {
+        userId = memberUser.id;
+        actorUsername = memberUser.githubUsername;
       } else {
         userId = `sso_${crypto.randomUUID().replace(/-/g, "")}`;
         const local = claims.email.split("@")[0].replace(/[^a-z0-9_-]/gi, "-").slice(0, 20) || "sso";
@@ -208,7 +221,7 @@ export async function GET(req: NextRequest) {
         });
       }
 
-      if (existingMember) {
+      if (existingMember && existingMember.status === "active") {
         await db
           .update(organizationMembers)
           .set({
@@ -219,7 +232,7 @@ export async function GET(req: NextRequest) {
             updatedAt: new Date().toISOString(),
           })
           .where(eq(organizationMembers.id, existingMember.id));
-      } else {
+      } else if (!existingMember) {
         await db.insert(organizationMembers).values({
           id: `mem_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
           organizationId: oidcConfig.organizationId,

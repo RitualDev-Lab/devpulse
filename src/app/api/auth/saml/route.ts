@@ -318,8 +318,9 @@ export async function POST(req: NextRequest) {
 
     let userId: string;
     let actorUsername: string;
+    const isActiveMember = existingMember?.status === "active" && Boolean(existingMember.userId);
     const memberUser =
-      existingMember?.userId
+      isActiveMember && existingMember?.userId
         ? (
             await db
               .select()
@@ -329,7 +330,13 @@ export async function POST(req: NextRequest) {
           )[0]
         : undefined;
 
-    if (memberUser) {
+    const canReuseMemberUser =
+      Boolean(memberUser) &&
+      (memberUser!.id.startsWith("sso_") ||
+        memberUser!.id.startsWith("scim_") ||
+        memberUser!.email?.toLowerCase() === normalizedEmail);
+
+    if (memberUser && canReuseMemberUser) {
       userId = memberUser.id;
       actorUsername = memberUser.githubUsername;
       if (
@@ -355,7 +362,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (existingMember) {
+    if (existingMember && existingMember.status === "active") {
       await db
         .update(organizationMembers)
         .set({
@@ -366,7 +373,7 @@ export async function POST(req: NextRequest) {
           updatedAt: new Date().toISOString(),
         })
         .where(eq(organizationMembers.id, existingMember.id));
-    } else {
+    } else if (!existingMember) {
       await db.insert(organizationMembers).values({
         id: `mem_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
         organizationId,
