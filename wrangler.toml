@@ -41,6 +41,7 @@ R2_BUCKET_NAME = "devpulse-storage"
 NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
 DODO_PAYMENTS_ENVIRONMENT = "live"
 DEVPULSE_PUBLIC_DEMO_PROJECT = "true"
+DEVPULSE_DISABLE_SSO = "true"
 
 [[services]]
 binding = "WORKER_SELF_REFERENCE"
@@ -118,6 +119,7 @@ R2_BUCKET_NAME = "devpulse-storage-staging"
 NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
 DODO_PAYMENTS_ENVIRONMENT = "test_mode"
 DEVPULSE_PUBLIC_DEMO_PROJECT = "true"
+DEVPULSE_DISABLE_SSO = "true"
 
 [[env.staging.services]]
 binding = "WORKER_SELF_REFERENCE"
@@ -190,6 +192,7 @@ crons = ["0 */6 * * *"]
 R2_BUCKET_NAME = "devpulse-storage"
 NEXT_INC_CACHE_R2_PREFIX = "next-inc-cache"
 DODO_PAYMENTS_ENVIRONMENT = "live"
+DEVPULSE_DISABLE_SSO = "true"
 
 [[env.production.services]]
 binding = "WORKER_SELF_REFERENCE"

@@ -220,6 +220,9 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
 });
 
 async function getSsoAuthenticatedUser(): Promise<AuthenticatedUser | null> {
+  if (process.env.DEVPULSE_DISABLE_SSO === "true") {
+    return null;
+  }
   try {
     const sso = await getSsoSessionFromCookies();
     if (!sso) return null;
