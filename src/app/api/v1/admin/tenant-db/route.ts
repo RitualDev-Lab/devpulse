@@ -5,6 +5,7 @@ import { ensurePhase4Schema } from "@/db/ensure-phase4-schema";
 import { organizationMembers, organizations } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { recordAuditEvent } from "@/lib/security/audit";
+import { canSessionAccessOrgScope } from "@/lib/security/session-scope";
 import {
   getTenantDatabaseDescriptor,
   provisionTenantDatabase,
@@ -23,6 +24,9 @@ export async function GET(req: NextRequest) {
     if (!organizationId) {
       return NextResponse.json({ error: "Missing organizationId" }, { status: 400 });
     }
+    if (!canSessionAccessOrgScope(user, organizationId)) {
+      return NextResponse.json({ error: "Forbidden: SSO session org mismatch" }, { status: 403 });
+    }
 
     const [member] = await db
       .select()
@@ -30,7 +34,8 @@ export async function GET(req: NextRequest) {
       .where(
         and(
           eq(organizationMembers.organizationId, organizationId),
-          eq(organizationMembers.userId, user.id)
+          eq(organizationMembers.userId, user.id),
+          eq(organizationMembers.status, "active")
         )
       )
       .limit(1);
@@ -70,6 +75,9 @@ export async function POST(req: NextRequest) {
     if (!organizationId) {
       return NextResponse.json({ error: "Missing organizationId" }, { status: 400 });
     }
+    if (!canSessionAccessOrgScope(user, organizationId)) {
+      return NextResponse.json({ error: "Forbidden: SSO session org mismatch" }, { status: 403 });
+    }
 
     const [org] = await db
       .select()
@@ -84,7 +92,8 @@ export async function POST(req: NextRequest) {
       .where(
         and(
           eq(organizationMembers.organizationId, organizationId),
-          eq(organizationMembers.userId, user.id)
+          eq(organizationMembers.userId, user.id),
+          eq(organizationMembers.status, "active")
         )
       )
       .limit(1);

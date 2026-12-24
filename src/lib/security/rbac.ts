@@ -15,7 +15,11 @@ import {
   type OrgRole,
   type FieldPermission,
 } from "./org-roles";
-import { canSessionAccessProjectScope, isSamlSession } from "./session-scope";
+import {
+  canSessionAccessOrgScope,
+  canSessionAccessProjectScope,
+  isSamlSession,
+} from "./session-scope";
 import { checkOpenFgaPermission, resolveOpenFgaConfig } from "./openfga";
 import { ensureProjectsColumns } from "@/db/ensure-projects-columns";
 
@@ -106,47 +110,20 @@ export async function resolveProjectAccess(
     };
   }
 
-  const normalizedHandle = user.githubUsername.toLowerCase();
-  const normalizedEmail = user.email ? user.email.toLowerCase() : null;
-  // Never match organization invites against unverified/client-mutable handles or unconfirmed emails.
-  const canMatchPendingHandle = Boolean(user.hasVerifiedGitHubIdentity);
-  const canMatchPendingEmail = Boolean(normalizedEmail && user.hasVerifiedEmail !== false);
+  // Active memberships only: pending invitations must be explicitly accepted via /api/v1/security/orgs
   const [membership] = await db
     .select()
     .from(organizationMembers)
     .where(
       and(
         eq(organizationMembers.organizationId, proj.organizationId),
-        samlScoped
-          ? eq(organizationMembers.userId, user.id)
-          : or(
-              eq(organizationMembers.userId, user.id),
-              canMatchPendingHandle
-                ? and(
-                    eq(organizationMembers.status, "pending"),
-                    eq(organizationMembers.githubUsername, normalizedHandle)
-                  )
-                : sql`0`,
-              canMatchPendingEmail
-                ? and(
-                    eq(organizationMembers.status, "pending"),
-                    sql`lower(${organizationMembers.email}) = ${normalizedEmail}`
-                  )
-                : sql`0`
-            )
+        eq(organizationMembers.userId, user.id),
+        eq(organizationMembers.status, "active")
       )
     )
     .limit(1);
 
-  if (!membership || membership.status === "suspended") return null;
-
-  // Bind pending invitation cleanly on first access
-  if (!membership.userId || membership.status === "pending") {
-    db.update(organizationMembers)
-      .set({ userId: user.id, status: "active", updatedAt: new Date().toISOString() })
-      .where(eq(organizationMembers.id, membership.id))
-      .catch(() => {});
-  }
+  if (!membership) return null;
 
   const role = normalizeOrgRole(membership.role);
   const fgaCfg = resolveOpenFgaConfig();
@@ -194,6 +171,14 @@ export async function checkOrgFieldPermission(params: {
   user: AuthenticatedUser;
   required: FieldPermission;
 }): Promise<{ allowed: true; role: OrgRole } | { allowed: false; status: number; error: string }> {
+  if (!canSessionAccessOrgScope(params.user, params.organizationId)) {
+    return {
+      allowed: false,
+      status: 403,
+      error: "Forbidden: SSO session is strictly scoped to its authenticated organization",
+    };
+  }
+
   const [org] = await db
     .select()
     .from(organizations)
@@ -207,22 +192,20 @@ export async function checkOrgFieldPermission(params: {
     return { allowed: true, role: "owner" };
   }
 
-  const handle = params.user.githubUsername.toLowerCase();
-  const email = params.user.email ? params.user.email.toLowerCase() : null;
   const members = await db
     .select()
     .from(organizationMembers)
-    .where(eq(organizationMembers.organizationId, params.organizationId));
+    .where(
+      and(
+        eq(organizationMembers.organizationId, params.organizationId),
+        eq(organizationMembers.userId, params.user.id),
+        eq(organizationMembers.status, "active")
+      )
+    );
 
-  const hit = members.find(
-    (m) =>
-      m.status !== "suspended" &&
-      (m.userId === params.user.id ||
-        m.githubUsername.toLowerCase() === handle ||
-        (email && m.email?.toLowerCase() === email))
-  );
+  const hit = members[0];
   if (!hit) {
-    return { allowed: false, status: 403, error: "Forbidden: not a member of organization" };
+    return { allowed: false, status: 403, error: "Forbidden: not an active member of organization" };
   }
   const role = normalizeOrgRole(hit.role);
   if (!hasFieldPermission(resolveRoleFieldPermissions(role), params.required)) {
@@ -285,11 +268,6 @@ export const listAccessibleProjects = cache(async function listAccessibleProject
     return rows.map((p) => ({ ...p, accessRole: ssoRole as OrgRole }));
   }
 
-  const normalizedHandle = user.githubUsername.toLowerCase();
-  const normalizedEmail = user.email ? user.email.toLowerCase() : null;
-  const canMatchPendingHandle = Boolean(user.hasVerifiedGitHubIdentity);
-  const canMatchPendingEmail = Boolean(normalizedEmail && user.hasVerifiedEmail !== false);
-
   const [memberships, ownedOrgs] = await Promise.all([
     db
       .select({
@@ -299,20 +277,9 @@ export const listAccessibleProjects = cache(async function listAccessibleProject
       })
       .from(organizationMembers)
       .where(
-        or(
+        and(
           eq(organizationMembers.userId, user.id),
-          canMatchPendingHandle
-            ? and(
-                eq(organizationMembers.status, "pending"),
-                eq(organizationMembers.githubUsername, normalizedHandle)
-              )
-            : sql`0`,
-          canMatchPendingEmail
-            ? and(
-                eq(organizationMembers.status, "pending"),
-                sql`lower(${organizationMembers.email}) = ${normalizedEmail}`
-              )
-            : sql`0`
+          eq(organizationMembers.status, "active")
         )
       ),
     db

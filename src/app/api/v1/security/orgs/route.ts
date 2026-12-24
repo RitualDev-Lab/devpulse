@@ -5,10 +5,9 @@ import {
   organizations,
   organizationMembers,
   projects,
-  users,
   workspaces,
 } from "@/db/schema";
-import { eq, and, or, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, or, desc, inArray, isNull, sql } from "drizzle-orm";
 import { recordAuditEvent } from "@/lib/security/audit";
 import {
   normalizeOrgRole,
@@ -17,6 +16,15 @@ import {
   VALID_ORG_ROLES,
   type OrgRole,
 } from "@/lib/security/rbac";
+import {
+  canSessionAccessOrgScope,
+  canSessionMutateUserLevelResource,
+  isSamlSession,
+} from "@/lib/security/session-scope";
+import {
+  UNBOUND_INVITE_HANDLE_PREFIX,
+  canUserAcceptPendingInvite,
+} from "@/lib/security/org-invites";
 import { decryptSecret } from "@/lib/security/crypto";
 import { buildRbacInviteEmailHtml, sendTransactionalEmail } from "@/lib/alerts/email";
 import { getPlanQuotas } from "@/lib/billing/plans";
@@ -61,36 +69,105 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const samlScoped = isSamlSession(user);
+    const ssoOrgId = user.ssoOrganizationId || null;
+
+    if (samlScoped && !ssoOrgId) {
+      return NextResponse.json({
+        currentUser: {
+          id: user.id,
+          githubUsername: user.githubUsername,
+          email: user.email,
+        },
+        organizations: [],
+        pendingInvites: [],
+        ownedProjects: [],
+      });
+    }
+
     const handle = user.githubUsername.toLowerCase();
     const email = user.email ? user.email.toLowerCase() : null;
 
-    const memberRows = await db
-      .select({
-        organizationId: organizationMembers.organizationId,
-        status: organizationMembers.status,
-      })
-      .from(organizationMembers)
-      .where(
-        or(
-          eq(organizationMembers.userId, user.id),
-          eq(organizationMembers.githubUsername, handle),
-          email ? sql`lower(${organizationMembers.email}) = ${email}` : sql`0`
-        )
-      );
+    // Active memberships only; pending invitations never grant implicit organization access.
+    const memberRows = samlScoped
+      ? await db
+          .select({
+            organizationId: organizationMembers.organizationId,
+            status: organizationMembers.status,
+          })
+          .from(organizationMembers)
+          .where(
+            and(
+              eq(organizationMembers.organizationId, ssoOrgId!),
+              eq(organizationMembers.userId, user.id),
+              eq(organizationMembers.status, "active")
+            )
+          )
+      : await db
+          .select({
+            organizationId: organizationMembers.organizationId,
+            status: organizationMembers.status,
+          })
+          .from(organizationMembers)
+          .where(
+            and(
+              eq(organizationMembers.userId, user.id),
+              eq(organizationMembers.status, "active")
+            )
+          );
 
-    const ownedOrgs = await db
-      .select()
-      .from(organizations)
-      .where(eq(organizations.ownerUserId, user.id))
-      .orderBy(desc(organizations.createdAt));
+    const ownedOrgs = samlScoped
+      ? await db
+          .select()
+          .from(organizations)
+          .where(and(eq(organizations.id, ssoOrgId!), eq(organizations.ownerUserId, user.id)))
+          .orderBy(desc(organizations.createdAt))
+      : await db
+          .select()
+          .from(organizations)
+          .where(eq(organizations.ownerUserId, user.id))
+          .orderBy(desc(organizations.createdAt));
 
-    const activeOrgMemberIds = memberRows
-      .filter((m) => m.status !== "suspended")
-      .map((m) => m.organizationId);
+    const activeOrgMemberIds = memberRows.map((m) => m.organizationId);
 
     const orgIds = Array.from(
       new Set([...ownedOrgs.map((o) => o.id), ...activeOrgMemberIds])
     );
+
+    const pendingCandidates = samlScoped
+      ? []
+      : await db
+          .select()
+          .from(organizationMembers)
+          .where(
+            and(
+              eq(organizationMembers.status, "pending"),
+              isNull(organizationMembers.userId),
+              or(
+                user.hasVerifiedGitHubIdentity
+                  ? eq(organizationMembers.githubUsername, handle)
+                  : sql`0`,
+                email && user.hasVerifiedEmail !== false
+                  ? sql`lower(${organizationMembers.email}) = ${email}`
+                  : sql`0`
+              )
+            )
+          );
+
+    const pendingInvitesFiltered = pendingCandidates.filter((inv) =>
+      canUserAcceptPendingInvite(user, inv).allowed
+    );
+    const pendingInviteOrgIds = Array.from(
+      new Set(pendingInvitesFiltered.map((inv) => inv.organizationId))
+    );
+    const pendingInviteOrgs =
+      pendingInviteOrgIds.length > 0
+        ? await db
+            .select({ id: organizations.id, name: organizations.name, slug: organizations.slug })
+            .from(organizations)
+            .where(inArray(organizations.id, pendingInviteOrgIds))
+        : [];
+    const pendingOrgMap = new Map(pendingInviteOrgs.map((o) => [o.id, o]));
 
     const [orgsList, allMembers, allWorkspaces, ownedProjects] = await Promise.all([
       orgIds.length > 0
@@ -109,16 +186,18 @@ export async function GET() {
             .where(inArray(workspaces.organizationId, orgIds))
             .orderBy(desc(workspaces.createdAt))
         : [],
-      db
-        .select({
-          id: projects.id,
-          name: projects.name,
-          slug: projects.slug,
-          organizationId: projects.organizationId,
-          workspaceId: projects.workspaceId,
-        })
-        .from(projects)
-        .where(eq(projects.userId, user.id)),
+      samlScoped
+        ? []
+        : db
+            .select({
+              id: projects.id,
+              name: projects.name,
+              slug: projects.slug,
+              organizationId: projects.organizationId,
+              workspaceId: projects.workspaceId,
+            })
+            .from(projects)
+            .where(eq(projects.userId, user.id)),
     ]);
 
     const orgProjects =
@@ -147,10 +226,7 @@ export async function GET() {
           .map((m) => ({ ...m, role: normalizeOrgRole(m.role) }));
 
         const myMember = members.find(
-          (m) =>
-            m.userId === user.id ||
-            m.githubUsername === handle ||
-            (email && m.email?.toLowerCase() === email)
+          (m) => m.userId === user.id && m.status === "active"
         );
         const myRole: OrgRole =
           org.ownerUserId === user.id ? "owner" : normalizeOrgRole(myMember?.role);
@@ -169,6 +245,15 @@ export async function GET() {
           members,
         };
       }),
+      pendingInvites: pendingInvitesFiltered.map((inv) => ({
+        id: inv.id,
+        organizationId: inv.organizationId,
+        organizationName: pendingOrgMap.get(inv.organizationId)?.name || inv.organizationId,
+        organizationSlug: pendingOrgMap.get(inv.organizationId)?.slug || null,
+        role: normalizeOrgRole(inv.role),
+        email: inv.email,
+        createdAt: inv.createdAt,
+      })),
       ownedProjects,
     });
   } catch (err) {
@@ -188,6 +273,12 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || "");
 
     if (action === "create_org") {
+      if (!canSessionMutateUserLevelResource(user)) {
+        return NextResponse.json(
+          { error: "Forbidden: SSO sessions cannot create separate organizations." },
+          { status: 403 }
+        );
+      }
       const rawName = String(body.name || "").trim();
       if (rawName.length < 2 || rawName.length > 60) {
         return NextResponse.json(
@@ -273,6 +364,76 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing organizationId" }, { status: 400 });
     }
 
+    if (action === "accept_invite") {
+      if (!canSessionMutateUserLevelResource(user)) {
+        return NextResponse.json(
+          { error: "Forbidden: SSO sessions cannot accept invitations for other accounts." },
+          { status: 403 }
+        );
+      }
+      const memberId = body.memberId ? String(body.memberId).trim() : null;
+      const pendingRows = await db
+        .select()
+        .from(organizationMembers)
+        .where(
+          and(
+            eq(organizationMembers.organizationId, organizationId),
+            eq(organizationMembers.status, "pending"),
+            memberId ? eq(organizationMembers.id, memberId) : sql`1=1`
+          )
+        );
+      const matchingInvite = pendingRows.find((row) => canUserAcceptPendingInvite(user, row).allowed);
+      if (!matchingInvite) {
+        return NextResponse.json(
+          { error: "Forbidden: No matching pending invitation found for your verified identity." },
+          { status: 403 }
+        );
+      }
+
+      await db
+        .update(organizationMembers)
+        .set({
+          userId: user.id,
+          githubUsername: user.githubUsername.toLowerCase(),
+          email: user.email ? user.email.toLowerCase() : matchingInvite.email,
+          status: "active",
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(organizationMembers.id, matchingInvite.id));
+
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId,
+        workspaceId: matchingInvite.workspaceId,
+        action: "member.invite_accepted",
+        resourceType: "organization_member",
+        resourceId: matchingInvite.id,
+        headers: req.headers,
+        metadata: { role: matchingInvite.role },
+      });
+
+      return NextResponse.json({ success: true, memberId: matchingInvite.id });
+    }
+
+    if (!canSessionAccessOrgScope(user, organizationId)) {
+      await recordAuditEvent({
+        userId: user.id,
+        actorUsername: user.githubUsername,
+        organizationId,
+        action: `org.${action || "unknown"}`,
+        resourceType: "organization",
+        resourceId: organizationId,
+        status: "denied",
+        headers: req.headers,
+        metadata: { reason: "sso_org_scope_mismatch", ssoOrganizationId: user.ssoOrganizationId },
+      });
+      return NextResponse.json(
+        { error: "Forbidden: SSO session is scoped to a different organization." },
+        { status: 403 }
+      );
+    }
+
     const [org] = await db
       .select()
       .from(organizations)
@@ -283,18 +444,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Organization not found" }, { status: 404 });
     }
 
-    const email = user.email ? user.email.toLowerCase() : null;
     const [callerMember] = await db
       .select()
       .from(organizationMembers)
       .where(
         and(
           eq(organizationMembers.organizationId, organizationId),
-          or(
-            eq(organizationMembers.userId, user.id),
-            eq(organizationMembers.githubUsername, user.githubUsername.toLowerCase()),
-            email ? sql`lower(${organizationMembers.email}) = ${email}` : sql`0`
-          )
+          eq(organizationMembers.userId, user.id),
+          eq(organizationMembers.status, "active")
         )
       )
       .limit(1);
@@ -525,13 +682,11 @@ export async function POST(req: NextRequest) {
       const rawHandle = String(body.githubUsername || "").trim().replace(/^@/, "").toLowerCase();
       const handle =
         rawHandle ||
-        (rawEmail
-          ? `${rawEmail.split("@")[0].replace(/[^a-z0-9_-]/g, "-") || "member"}`
-          : "");
+        `${UNBOUND_INVITE_HANDLE_PREFIX}${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
       const role = normalizeOrgRole(String(body.role || "viewer"));
       const workspaceId = body.workspaceId ? String(body.workspaceId) : null;
 
-      if ((!handle && !rawEmail) || !(VALID_ORG_ROLES as readonly string[]).includes(role)) {
+      if ((!rawHandle && !rawEmail) || !(VALID_ORG_ROLES as readonly string[]).includes(role)) {
         return NextResponse.json(
           { error: "Provide an email or GitHub username and a valid role (owner/admin/developer/viewer/billing)." },
           { status: 400 }
@@ -560,7 +715,7 @@ export async function POST(req: NextRequest) {
       const existingMem = orgMembers.find(
         (m) =>
           (rawEmail && m.email?.toLowerCase() === rawEmail) ||
-          (handle && m.githubUsername.toLowerCase() === handle)
+          (rawHandle && m.githubUsername.toLowerCase() === rawHandle)
       );
 
       if (!existingMem && orgMembers.filter((m) => m.status !== "suspended").length >= maxMembers) {
@@ -570,44 +725,48 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const [existingUser] = await db
-        .select({ id: users.id, email: users.email, githubUsername: users.githubUsername })
-        .from(users)
-        .where(
-          or(
-            handle ? eq(users.githubUsername, handle) : sql`0`,
-            rawEmail ? sql`lower(${users.email}) = ${rawEmail}` : sql`0`
-          )
-        )
-        .limit(1);
-
+      // Never query global `users` or auto-bind/activate an account during invite creation.
+      // Invitations remain `pending` with `userId: null` until explicitly accepted via `accept_invite`.
       if (existingMem) {
-        await db
-          .update(organizationMembers)
-          .set({
-            role,
-            workspaceId: workspaceId || existingMem.workspaceId,
-            userId: existingUser?.id || existingMem.userId,
-            email: rawEmail || existingMem.email || existingUser?.email || null,
-            status: existingUser ? "active" : existingMem.status === "suspended" ? "pending" : existingMem.status,
-            updatedAt: new Date().toISOString(),
-          })
-          .where(eq(organizationMembers.id, existingMem.id));
+        if (existingMem.status === "active") {
+          await db
+            .update(organizationMembers)
+            .set({
+              role,
+              workspaceId: workspaceId || existingMem.workspaceId,
+              updatedAt: new Date().toISOString(),
+            })
+            .where(eq(organizationMembers.id, existingMem.id));
+        } else {
+          await db
+            .update(organizationMembers)
+            .set({
+              role,
+              workspaceId: workspaceId || existingMem.workspaceId,
+              userId: null,
+              githubUsername: handle,
+              email: rawEmail || null,
+              status: "pending",
+              invitedByUserId: user.id,
+              updatedAt: new Date().toISOString(),
+            })
+            .where(eq(organizationMembers.id, existingMem.id));
+        }
       } else {
         await db.insert(organizationMembers).values({
           id: `mem_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
           organizationId,
           workspaceId,
-          userId: existingUser?.id || null,
-          githubUsername: existingUser?.githubUsername || handle,
-          email: rawEmail || existingUser?.email || null,
+          userId: null,
+          githubUsername: handle,
+          email: rawEmail || null,
           role,
-          status: existingUser ? "active" : "pending",
+          status: "pending",
           invitedByUserId: user.id,
         });
       }
 
-      const inviteEmail = rawEmail || existingUser?.email || null;
+      const inviteEmail = rawEmail || null;
 
       await recordAuditEvent({
         userId: user.id,
@@ -618,7 +777,7 @@ export async function POST(req: NextRequest) {
         resourceType: "organization_member",
         resourceId: inviteEmail || handle,
         headers: req.headers,
-        metadata: { githubUsername: handle, role, email: inviteEmail },
+        metadata: { githubUsername: rawHandle || null, role, email: inviteEmail },
       });
 
       let emailStatus: { sent: boolean; provider?: string; skippedReason?: string } | null = null;

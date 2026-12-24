@@ -30,3 +30,33 @@ export function canSessionAccessProjectScope(
   }
   return true;
 }
+
+/**
+ * SSO sessions (SAML/OIDC) are strictly scoped to their single `ssoOrganizationId`.
+ * They must never inspect, mutate, or administer any other organization even if a
+ * global userId or handle matches.
+ */
+export function canSessionAccessOrgScope(
+  user: Pick<AuthScopeSubject, "authMethod" | "ssoOrganizationId">,
+  targetOrganizationId: string | null | undefined
+): boolean {
+  if (isSamlSession(user)) {
+    return Boolean(
+      user.ssoOrganizationId &&
+        targetOrganizationId &&
+        targetOrganizationId.trim() === user.ssoOrganizationId
+    );
+  }
+  return true;
+}
+
+/**
+ * Blocks SSO-scoped sessions from accessing or mutating global user-level resources
+ * (personal organizations creation, personal R2/BYOS storage, personal custom domains,
+ * or personal billing customer portals).
+ */
+export function canSessionMutateUserLevelResource(
+  user: Pick<AuthScopeSubject, "authMethod" | "ssoOrganizationId">
+): boolean {
+  return !isSamlSession(user);
+}

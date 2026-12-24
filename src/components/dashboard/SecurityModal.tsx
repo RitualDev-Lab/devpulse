@@ -75,6 +75,16 @@ interface OrganizationRow {
   members: OrgMember[];
 }
 
+interface PendingInviteRow {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  organizationSlug: string | null;
+  role: OrgRole;
+  email: string | null;
+  createdAt: string;
+}
+
 interface AuditLogRow {
   id: string;
   actorUsername: string;
@@ -111,6 +121,7 @@ export function SecurityModal({
 
   // Organizations, Workspaces & RBAC State
   const [orgs, setOrgs] = useState<OrganizationRow[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingInviteRow[]>([]);
   const [ownedProjects, setOwnedProjects] = useState<
     Array<{ id: string; name: string; slug: string; organizationId: string | null; workspaceId?: string | null }>
   >([]);
@@ -150,6 +161,7 @@ export function SecurityModal({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to load organizations");
         setOrgs(data.organizations || []);
+        setPendingInvites(data.pendingInvites || []);
         setOwnedProjects(data.ownedProjects || []);
         if (data.organizations?.length > 0 && !inviteOrgId) {
           setInviteOrgId(data.organizations[0].id);
@@ -170,6 +182,28 @@ export function SecurityModal({
   useEffect(() => {
     loadTabData();
   }, [loadTabData]);
+
+  const handleAcceptInvite = async (organizationId: string, memberId: string) => {
+    if (isDemo) return;
+    setOrgBusy(true);
+    setErrorMsg(null);
+    setInviteStatusMsg(null);
+    try {
+      const res = await fetch("/api/v1/security/orgs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "accept_invite", organizationId, memberId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to accept invitation");
+      setInviteStatusMsg("Invitation accepted. Organization membership is now active.");
+      await loadTabData();
+    } catch (e: any) {
+      setErrorMsg(e.message || "Failed to accept invitation");
+    } finally {
+      setOrgBusy(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -684,6 +718,40 @@ export function SecurityModal({
               {inviteStatusMsg && (
                 <div className="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-700/60 text-xs text-emerald-200">
                   {inviteStatusMsg}
+                </div>
+              )}
+
+              {pendingInvites.length > 0 && (
+                <div className="p-4 rounded-xl bg-indigo-950/30 border border-indigo-500/40 space-y-2.5">
+                  <div className="text-xs font-bold text-indigo-200">
+                    Pending Organization Invitations ({pendingInvites.length})
+                  </div>
+                  <div className="space-y-2">
+                    {pendingInvites.map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-zinc-950/90 border border-zinc-800 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-white">{inv.organizationName}</span>
+                          <span className="ml-2 text-[11px] uppercase font-bold text-indigo-300">
+                            {inv.role}
+                          </span>
+                          {inv.email && (
+                            <span className="ml-2 text-[11px] text-zinc-400">({inv.email})</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={orgBusy || isDemo}
+                          onClick={() => void handleAcceptInvite(inv.organizationId, inv.id)}
+                          className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          Accept Invitation
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { checkOrgFieldPermission } from "@/lib/security/rbac";
+import { canSessionMutateUserLevelResource } from "@/lib/security/session-scope";
 import { db } from "@/db";
 import {
   users,
@@ -26,6 +27,12 @@ export async function GET(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(user)) {
+      return NextResponse.json(
+        { error: "Forbidden: Billing profile requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const organizationId = req.nextUrl.searchParams.get("organizationId")?.trim();

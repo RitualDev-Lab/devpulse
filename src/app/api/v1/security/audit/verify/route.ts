@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/db";
 import { auditLogs, organizationMembers, organizations } from "@/db/schema";
-import { and, asc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { verifyAuditChainWithCheckpoint, type AuditChainCheckpoint } from "@/lib/security/audit-chain";
+import {
+  canSessionAccessOrgScope,
+  canSessionMutateUserLevelResource,
+} from "@/lib/security/session-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +38,9 @@ export async function GET(req: NextRequest) {
   );
 
   if (organizationId) {
+    if (!canSessionAccessOrgScope(user, organizationId)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     const [ownedOrg] = await db
       .select({ id: organizations.id })
       .from(organizations)
@@ -48,10 +55,8 @@ export async function GET(req: NextRequest) {
           .where(
             and(
               eq(organizationMembers.organizationId, organizationId),
-              or(
-                eq(organizationMembers.userId, user.id),
-                eq(organizationMembers.githubUsername, user.githubUsername.toLowerCase())
-              )
+              eq(organizationMembers.userId, user.id),
+              eq(organizationMembers.status, "active")
             )
           )
           .limit(1);
@@ -59,6 +64,8 @@ export async function GET(req: NextRequest) {
     if (!membership) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+  } else if (!canSessionMutateUserLevelResource(user)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const baseFilter = organizationId

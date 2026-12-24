@@ -14,6 +14,7 @@ import {
 import { getEffectiveEntitlements } from "@/lib/billing/plans";
 import { recordAuditEvent } from "@/lib/security/audit";
 import { apiError } from "@/lib/security/api-error";
+import { canSessionMutateUserLevelResource } from "@/lib/security/session-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,12 @@ export async function GET() {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(user)) {
+      return NextResponse.json(
+        { error: "Forbidden: Custom domain management requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const [row] = await db
@@ -77,6 +84,12 @@ export async function POST(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(user)) {
+      return NextResponse.json(
+        { error: "Forbidden: Custom domain management requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const body = await req.json();
@@ -319,6 +332,12 @@ export async function DELETE(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(user)) {
+      return NextResponse.json(
+        { error: "Forbidden: Custom domain management requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const domainParam = req.nextUrl.searchParams.get("domain");

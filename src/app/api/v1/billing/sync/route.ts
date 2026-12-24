@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getDodoApiBaseUrl, getDodoApiKey, resolveItemKeyFromProductId } from "@/lib/billing/dodo";
 import { getEffectiveEntitlements, type PlanTier } from "@/lib/billing/plans";
 import { recordAuditEvent } from "@/lib/security/audit";
+import { canSessionMutateUserLevelResource } from "@/lib/security/session-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,12 @@ export async function POST(req: NextRequest) {
     const authUser = await getCurrentUser();
     if (!authUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!canSessionMutateUserLevelResource(authUser)) {
+      return NextResponse.json(
+        { error: "Forbidden: Personal billing sync requires primary GitHub login." },
+        { status: 403 }
+      );
     }
 
     const [user] = await db
