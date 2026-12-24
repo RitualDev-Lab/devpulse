@@ -65,6 +65,7 @@ export function proxy(request: NextRequest) {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
+    pathname.startsWith("/.well-known/") ||
     pathname.startsWith("/pulse") ||
     pathname.startsWith("/auth") ||
     pathname.startsWith("/portal") ||
