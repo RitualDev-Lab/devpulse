@@ -103,6 +103,10 @@ export async function GET(req: NextRequest) {
   const orgParam = req.nextUrl.searchParams.get("org");
   const domainParam = req.nextUrl.searchParams.get("domain");
 
+  if (process.env.DEVPULSE_DISABLE_SSO === "true") {
+    return NextResponse.redirect(`${origin}/dashboard?error=sso-temporarily-disabled`);
+  }
+
   if (wantMetadata) {
     let spEntityId = origin;
     if (orgParam) {
@@ -180,6 +184,13 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const origin = resolveSafePublicOrigin(req);
   const isHttps = origin.startsWith("https://");
+
+  if (process.env.DEVPULSE_DISABLE_SSO === "true") {
+    return NextResponse.json(
+      { error: "Single Sign-On login is temporarily disabled pending security hardening." },
+      { status: 503 }
+    );
+  }
 
   try {
     const contentType = req.headers.get("content-type") || "";

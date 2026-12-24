@@ -86,6 +86,9 @@ function parseOidcConfigRow(
  */
 export async function GET(req: NextRequest) {
   const origin = resolveSafePublicOrigin(req);
+  if (process.env.DEVPULSE_DISABLE_SSO === "true") {
+    return NextResponse.redirect(`${origin}/dashboard?error=sso-temporarily-disabled`);
+  }
   const redirectUri = `${origin}/api/auth/oidc`;
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
