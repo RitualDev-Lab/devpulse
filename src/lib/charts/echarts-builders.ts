@@ -563,3 +563,65 @@ export function buildTrafficBar3DOption(
     },
   };
 }
+
+/**
+ * 2D fallback chart for Daily Web vs App/CLI hits when WebGL2 or 3D mode is paused.
+ */
+export function buildTrafficBar2DOption(
+  cohorts: DailyCohortPoint[],
+  palette: DevPulseVizPalette
+): BuiltEChartSpec {
+  const recent = cohorts.slice(-14);
+  if (recent.length === 0 || recent.every((d) => d.web === 0 && d.appCli === 0)) {
+    return { option: {}, hasData: false };
+  }
+
+  const dates = recent.map((d) => (d.date.length > 5 ? d.date.slice(5) : d.date));
+
+  return {
+    hasData: true,
+    option: {
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        backgroundColor: "#09090b",
+        borderColor: palette.border,
+        textStyle: { color: palette.textPrimary, fontSize: 11 },
+      },
+      legend: {
+        top: 2,
+        right: 8,
+        textStyle: { color: palette.textMuted, fontSize: 10 },
+      },
+      grid: { left: 42, right: 16, top: 30, bottom: 26 },
+      xAxis: {
+        type: "category",
+        data: dates,
+        axisLabel: { color: palette.textMuted, fontSize: 10 },
+        axisLine: { lineStyle: { color: palette.axisLine } },
+      },
+      yAxis: {
+        type: "value",
+        axisLabel: { color: palette.textMuted, fontSize: 10 },
+        splitLine: { lineStyle: { color: palette.gridLine } },
+      },
+      series: [
+        {
+          name: "Web",
+          type: "bar",
+          stack: "hits",
+          data: recent.map((d) => Math.max(0, d.web)),
+          itemStyle: { color: palette.series[1], borderRadius: [0, 0, 2, 2] },
+        },
+        {
+          name: "App / CLI",
+          type: "bar",
+          stack: "hits",
+          data: recent.map((d) => Math.max(0, d.appCli)),
+          itemStyle: { color: palette.series[0], borderRadius: [3, 3, 0, 0] },
+        },
+      ],
+    },
+  };
+}

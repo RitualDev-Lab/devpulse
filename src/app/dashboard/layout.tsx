@@ -16,6 +16,19 @@ export const metadata: Metadata = {
   },
 };
 
+function LayoutStreamFallback() {
+  return (
+    <div className="min-h-screen bg-[#08090c] flex">
+      <aside className="hidden lg:flex lg:w-60 lg:flex-col lg:fixed lg:inset-y-0 border-r border-zinc-800/80 bg-zinc-950/95">
+        <div className="h-14 px-4 flex items-center border-b border-zinc-800/80">
+          <span className="font-extrabold text-white text-base tracking-tight">DevPulse</span>
+        </div>
+      </aside>
+      <div className="flex-1 lg:pl-60" />
+    </div>
+  );
+}
+
 export default async function DashboardLayout({
   children,
 }: {
@@ -24,7 +37,7 @@ export default async function DashboardLayout({
   const shellMeta = await loadDashboardShellMeta();
 
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#08090c]" />}>
+    <Suspense fallback={<LayoutStreamFallback />}>
       <DashboardLayoutShell shellMeta={shellMeta}>
         {children}
       </DashboardLayoutShell>

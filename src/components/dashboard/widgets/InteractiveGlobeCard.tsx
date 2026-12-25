@@ -361,6 +361,7 @@ export function InteractiveGlobeCard({
   mode = "traffic",
   selectedCountry,
   onSelectCountry,
+  vizModeOverride,
   emptyMessage = "Send traffic or telemetry events to illuminate live geographic regions.",
 }: {
   title: string;
@@ -369,6 +370,7 @@ export function InteractiveGlobeCard({
   mode?: "traffic" | "errors";
   selectedCountry?: string | null;
   onSelectCountry?: (code: string | null) => void;
+  vizModeOverride?: "rich" | "minimal";
   emptyMessage?: string;
 }) {
   const initialCoord = useMemo(() => {
@@ -598,6 +600,7 @@ export function InteractiveGlobeCard({
     <VizCanvasFrame
       engine="deckgl"
       requiresWebGl2={!deckErrored}
+      vizModeOverride={vizModeOverride}
       minHeight={290}
       className="h-full"
       fallback={(vizCtx) => renderBody(false, vizCtx.palette, vizCtx.capabilities.prefersReducedMotion)}

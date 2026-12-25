@@ -26,9 +26,34 @@ export default function PlotlyChartCanvas({
     if (!el || !figure.hasData) return;
 
     let cancelled = false;
-    Plotly.react(el, figure.data, figure.layout, figure.config).catch(() => {
-      if (!cancelled) onErrorRef.current?.();
-    });
+    let rafId = 0;
+
+    const mountPlot = () => {
+      if (cancelled || !el) return;
+      if (el.offsetWidth === 0 || el.offsetHeight === 0) {
+        rafId = requestAnimationFrame(mountPlot);
+        return;
+      }
+
+      Plotly.react(el, figure.data, figure.layout, figure.config)
+        .then(() => {
+          if (!cancelled && el && el.offsetWidth > 0) {
+            try {
+              const res = Plotly.Plots.resize(el);
+              if (res && typeof (res as Promise<unknown>).catch === "function") {
+                (res as Promise<unknown>).catch(() => {});
+              }
+            } catch {
+              // ignore transient resize errors
+            }
+          }
+        })
+        .catch(() => {
+          if (!cancelled) onErrorRef.current?.();
+        });
+    };
+
+    mountPlot();
 
     const observer =
       typeof ResizeObserver !== "undefined"
@@ -49,6 +74,7 @@ export default function PlotlyChartCanvas({
 
     return () => {
       cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
       observer?.disconnect();
       try {
         Plotly.purge(el);
@@ -60,7 +86,7 @@ export default function PlotlyChartCanvas({
 
   return (
     <div className="w-full rounded-xl bg-zinc-950/90 border border-zinc-800/90 overflow-hidden p-1.5">
-      <div ref={containerRef} style={{ height }} className="w-full" />
+      <div ref={containerRef} style={{ height }} className="w-full min-w-[200px]" />
     </div>
   );
 }

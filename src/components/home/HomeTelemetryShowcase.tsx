@@ -20,6 +20,7 @@ import { Plotly3DCard } from "@/components/charts/Plotly3DCard";
 import {
   buildFunnelSankeyOption,
   buildSbomSunburstOption,
+  buildTrafficBar2DOption,
   buildTrafficBar3DOption,
 } from "@/lib/charts/echarts-builders";
 import {
@@ -338,6 +339,7 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
   const [topologyMode, setTopologyMode] = useState<TopologyMode>("architecture");
   const [echartMode, setEchartMode] = useState<EChartMode>("bar3d");
   const [plotlyMode, setPlotlyMode] = useState<PlotlyMode>("vitals");
+  const [showcase3D, setShowcase3D] = useState(true);
 
   const activeProfile = STACK_PROFILES[stackFocus];
   const globePoints = useMemo(
@@ -531,9 +533,31 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                   Interactive Visual Engines (deck.gl, Three.js R3F, Apache ECharts GL &amp; Plotly 3D)
                 </span>
               </span>
-              <span className="text-[11px] text-zinc-400 font-mono">
-                Illustrative Telemetry Streams &bull; Drag, rotate &amp; switch modes &bull; Auto 2D SVG fallback
-              </span>
+              <div className="flex items-center gap-2.5">
+                <div className="inline-flex rounded-lg bg-zinc-900 border border-zinc-800 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowcase3D(true)}
+                    className={`px-2 py-0.5 rounded-md font-semibold ${
+                      showcase3D ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    3D WebGL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowcase3D(false)}
+                    className={`px-2 py-0.5 rounded-md font-semibold ${
+                      !showcase3D ? "bg-cyan-400 text-zinc-950" : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    2D Fast
+                  </button>
+                </div>
+                <span className="text-[11px] text-zinc-400 font-mono hidden sm:inline">
+                  Drag, rotate &amp; switch modes &bull; Auto 2D fallback
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
@@ -570,6 +594,7 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                   mode={globeMode}
                   selectedCountry={selectedCountry}
                   onSelectCountry={setSelectedCountry}
+                  vizModeOverride={showcase3D ? "rich" : "minimal"}
                   title={
                     globeMode === "traffic"
                       ? "Global Edge Visitor & Registry Arcs"
@@ -612,6 +637,7 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                   </div>
                 </div>
                 <ForceGraph3DCard
+                  vizModeOverride={showcase3D ? "rich" : "minimal"}
                   title={
                     topologyMode === "architecture"
                       ? "Service, Storage & Security Guard Topology"
@@ -688,9 +714,15 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                         ? "Session-sequenced step progression and drop-off analysis"
                         : "Packages grouped by npm, PyPI, Crates.io & Docker with live OSV CVE rings"
                   }
-                  badge={echartMode === "bar3d" ? "ECharts GL" : "ECharts 6"}
+                  badge={echartMode === "bar3d" ? (showcase3D ? "ECharts GL" : "ECharts 2D") : "ECharts 6"}
                   requiresGl={echartMode === "bar3d"}
+                  vizModeOverride={showcase3D ? "rich" : "minimal"}
                   height={295}
+                  fallbackOption={
+                    echartMode === "bar3d"
+                      ? (palette) => buildTrafficBar2DOption(SAMPLE_DAILY_COHORTS, palette)
+                      : undefined
+                  }
                   buildOption={(palette) => {
                     if (echartMode === "sankey") {
                       return buildFunnelSankeyOption(SAMPLE_FUNNEL, palette);
@@ -742,7 +774,8 @@ export function HomeTelemetryShowcase({ preview }: { preview: PublicShowcasePrev
                       ? "Plots route performance against Google's Good threshold wireframe box"
                       : "Detects abnormal bursts across crashes, traffic, and package downloads"
                   }
-                  badge="Plotly GL3D"
+                  badge={showcase3D ? "Plotly GL3D" : "2D Matrix"}
+                  vizModeOverride={showcase3D ? "rich" : "minimal"}
                   height={295}
                   buildFigure={(palette) =>
                     plotlyMode === "vitals"

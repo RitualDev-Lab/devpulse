@@ -160,6 +160,7 @@ export function WorkspaceShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [showAllNavTabs, setShowAllNavTabs] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [vizMode, setVizModeState] = useState<VizPerformanceMode>("minimal");
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isQuickConnectOpen, setIsQuickConnectOpen] = useState(false);
@@ -177,6 +178,10 @@ export function WorkspaceShell({
   const dynamicStyleRef = useRef<HTMLStyleElement | null>(null);
 
   useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  useEffect(() => {
     if (isInsideShell) return;
     const loadManifest = () => setManifestOverride(readProjectManifestOverride(currentProject.id));
     loadManifest();
@@ -189,6 +194,10 @@ export function WorkspaceShell({
     window.addEventListener(MANIFEST_UPDATED_EVENT, onManifestUpdate);
     return () => window.removeEventListener(MANIFEST_UPDATED_EVENT, onManifestUpdate);
   }, [currentProject.id, isInsideShell]);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   useEffect(() => {
     if (isInsideShell) return;
@@ -210,6 +219,10 @@ export function WorkspaceShell({
   }, [liveTheme, isInsideShell]);
 
   // Sync project theme when switching workspaces cleanly
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
   useEffect(() => {
     if (isInsideShell) return;
     const frame = requestAnimationFrame(() => {
@@ -238,6 +251,10 @@ export function WorkspaceShell({
     setHeaderActions(rightActions ?? null);
     return () => setHeaderActions(null);
   }, [isInsideShell, setHeaderActions, rightActions]);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   useEffect(() => {
     if (isInsideShell) return;
@@ -363,17 +380,26 @@ export function WorkspaceShell({
           <nav className="space-y-0.5">
             {group.items.map((item) => {
               const Icon = MODULE_ICON_MAP[item.iconKey] || LayoutGrid;
-              const active = item.exact
-                ? pathname === item.href
-                : pathname.startsWith(item.href);
+              const isOptimisticTarget = pendingHref !== null;
+              const active = isOptimisticTarget
+                ? pendingHref === item.href
+                : item.exact
+                  ? pathname === item.href
+                  : pathname.startsWith(item.href);
 
               return (
                 <Link
                   key={item.href}
                   href={buildNavHref(item.href)}
+                  prefetch={true}
                   aria-current={active ? "page" : undefined}
                   title={isRail ? item.label : undefined}
-                  onClick={onClick}
+                  onClick={() => {
+                    if (pathname !== item.href) {
+                      setPendingHref(item.href);
+                    }
+                    onClick?.();
+                  }}
                   className={`flex items-center ${isRail ? "justify-center px-2" : "gap-2.5 px-3"} py-2 rounded-xl text-xs font-medium transition ${
                     active
                       ? "devpulse-nav-active bg-indigo-600/20 text-white border border-indigo-500/40 shadow-sm shadow-indigo-500/10"
@@ -382,6 +408,9 @@ export function WorkspaceShell({
                 >
                   <Icon className={`w-4 h-4 shrink-0 ${active ? "text-indigo-400" : "text-zinc-400"}`} />
                   {!isRail && <span className="truncate">{item.label}</span>}
+                  {!isRail && pendingHref === item.href && pathname !== item.href && (
+                    <span className="ml-auto w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping shrink-0" />
+                  )}
                 </Link>
               );
             })}
@@ -606,7 +635,13 @@ export function WorkspaceShell({
       {/* Main Content Column */}
       <div className={`flex-1 ${collapsed ? "lg:pl-16" : "lg:pl-60"} flex flex-col min-w-0 transition-all duration-200`}>
         {/* Clean Minimal Top Bar */}
-        <header className="devpulse-topbar h-14 border-b border-zinc-800/80 bg-zinc-950/75 backdrop-blur-xl sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+        <header className="devpulse-topbar relative h-14 border-b border-zinc-800/80 bg-zinc-950/75 backdrop-blur-xl sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+          {pendingHref && pendingHref !== pathname && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-indigo-500 via-cyan-400 to-indigo-500 animate-pulse"
+            />
+          )}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
             <button
               type="button"

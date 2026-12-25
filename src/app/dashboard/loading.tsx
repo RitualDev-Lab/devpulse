@@ -1,16 +1,10 @@
 export default function DashboardLoading() {
   return (
-    <div className="space-y-6 animate-pulse">
-      {/* Page Title & Action Strip Skeleton (Sidebar & Top Header remain static) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-2">
-          <div className="h-7 w-56 rounded-xl bg-zinc-900 border border-zinc-800/80" />
-          <div className="h-3.5 w-80 max-w-full rounded-lg bg-zinc-900/70" />
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-28 rounded-xl bg-zinc-900 border border-zinc-800/80" />
-          <div className="h-8 w-28 rounded-xl bg-zinc-900 border border-zinc-800/80" />
-        </div>
+    <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Loading workspace view">
+      {/* Content-only skeleton (Sidebar & Top Header stay mounted) */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="h-5 w-44 rounded-lg bg-zinc-900 border border-zinc-800/80" />
+        <div className="h-5 w-24 rounded-lg bg-zinc-900/80 border border-zinc-800/70" />
       </div>
 
       {/* KPI Row Skeleton */}

@@ -97,6 +97,7 @@ export function ForceGraph3DCard({
   buildDataset,
   selectedNodeId,
   onSelectNode,
+  vizModeOverride,
   emptyMessage = "No nodes to visualize yet.",
 }: {
   title: string;
@@ -104,6 +105,7 @@ export function ForceGraph3DCard({
   buildDataset: (palette: DevPulseVizPalette) => Graph3DDataset;
   selectedNodeId?: string | null;
   onSelectNode?: (node: Graph3DNode) => void;
+  vizModeOverride?: "rich" | "minimal";
   emptyMessage?: string;
 }) {
   const [autoRotate, setAutoRotate] = useState(false);
@@ -224,6 +226,7 @@ export function ForceGraph3DCard({
     <VizCanvasFrame
       engine="r3f"
       requiresWebGl2={!r3fErrored}
+      vizModeOverride={vizModeOverride}
       minHeight={420}
       fallback={(vizCtx) =>
         renderContent(false, vizCtx.palette, vizCtx.capabilities.prefersReducedMotion)

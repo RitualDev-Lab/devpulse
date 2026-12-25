@@ -67,6 +67,8 @@ export interface VizCanvasFrameProps {
   requiresWebGl2?: boolean;
   /** Bypass IntersectionObserver lazy-mounting for above-the-fold hero visualizations. */
   eager?: boolean;
+  /** Override dashboard vizMode (e.g., `"rich"` on public homepage 3D showcase cards). */
+  vizModeOverride?: "rich" | "minimal";
   /** Unmount WebGL children when scrolled far away to respect browser WebGL context caps. */
   releaseWhenOffscreen?: boolean;
   /** Root margin passed to IntersectionObserver (defaults to 220px pre-warm). */
@@ -101,6 +103,7 @@ export function VizCanvasFrame({
   engine = "echarts",
   requiresWebGl2 = false,
   eager = false,
+  vizModeOverride,
   releaseWhenOffscreen = requiresWebGl2,
   rootMargin = "220px",
   minHeight = 280,
@@ -154,7 +157,7 @@ export function VizCanvasFrame({
     return () => observer.disconnect();
   }, [mounted, rootMargin]);
 
-  const isLiteMode = vizMode === "minimal";
+  const isLiteMode = (vizModeOverride ?? vizMode) === "minimal";
   const shouldMountHeavyChild =
     mounted &&
     hasIntersected &&
@@ -229,7 +232,7 @@ export function VizCanvasFrame({
     hasWebGl2: capabilities.hasWebGl2,
     slotGranted,
     webglFailed,
-    vizMode,
+    vizMode: vizModeOverride ?? vizMode,
   });
 
   const ctx: VizRenderContext = {

@@ -238,10 +238,16 @@ export const loadDashboardShellMeta = cache(async (): Promise<DashboardShellMeta
         .catch(() => [])
     : [];
 
+  const resolvedDemo =
+    demoRows[0] ||
+    (isPublicDemoProject(DEMO_PROJECT_ID)
+      ? applyDemoProjectDefaults(buildFallbackDemoProject())
+      : null);
+
   return {
     user: null,
     projects: [],
-    demoProject: demoRows[0] ? toProjectSummary(demoRows[0], false) : null,
+    demoProject: resolvedDemo ? toProjectSummary(resolvedDemo, false) : null,
     storageTier: "free",
     customDomain: null,
   };

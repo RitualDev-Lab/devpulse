@@ -28,11 +28,20 @@ export default function EChartCanvas({
     if (!el) return;
 
     let cancelled = false;
+    let rafId = 0;
     let observer: ResizeObserver | null = null;
     let cleanupContextListener: (() => void) | null = null;
 
-    (async () => {
+    const mountChart = async () => {
       try {
+        if (!containerRef.current || cancelled) return;
+        if (containerRef.current.offsetWidth === 0) {
+          rafId = requestAnimationFrame(() => {
+            if (!cancelled) void mountChart();
+          });
+          return;
+        }
+
         const echarts = await import("echarts");
         if (requiresGl) {
           await import("echarts-gl");
@@ -44,6 +53,7 @@ export default function EChartCanvas({
         });
         chartRef.current = instance;
         instance.setOption(option, { notMerge: true });
+        instance.resize();
 
         const canvas = containerRef.current.querySelector("canvas");
         if (canvas && requiresGl) {
@@ -68,10 +78,13 @@ export default function EChartCanvas({
       } catch {
         if (!cancelled) onErrorRef.current?.();
       }
-    })();
+    };
+
+    void mountChart();
 
     return () => {
       cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
       observer?.disconnect();
       cleanupContextListener?.();
       if (chartRef.current && !chartRef.current.isDisposed()) {
@@ -83,7 +96,7 @@ export default function EChartCanvas({
 
   return (
     <div className="w-full rounded-xl bg-zinc-950/85 border border-zinc-800/90 p-2 overflow-hidden">
-      <div ref={containerRef} style={{ height }} className="w-full" />
+      <div ref={containerRef} style={{ height }} className="w-full min-w-[200px]" />
     </div>
   );
 }
