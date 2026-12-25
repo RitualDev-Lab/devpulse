@@ -116,7 +116,11 @@ export async function GET(
   const country = req.headers.get("cf-ipcountry") || "XX";
 
   const anonVisitorId = await buildVisitorId({
-    secret: process.env.VISITOR_HASH_SECRET || process.env.SESSION_SECRET || "devpulse-gateway",
+    secret:
+      process.env.ANALYTICS_HASH_SECRET ||
+      process.env.VISITOR_HASH_SECRET ||
+      process.env.SESSION_SECRET ||
+      "",
     projectId: project.id,
     ip: rawIp,
     userAgent: ua,

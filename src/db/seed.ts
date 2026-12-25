@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { users, projects } from "./schema";
 
 export async function seedDemoData() {
@@ -40,7 +41,7 @@ export async function seedDemoData() {
     rustCrate: null,
     vscodeExtension: null,
     mcpServerName: null,
-    telemetryApiKey: "dp_live_8f93e1b74a9c82",
+    telemetryApiKey: `dp_live_${crypto.randomBytes(12).toString("hex")}`,
     isPublic: true,
     theme: "dark",
   }).onConflictDoNothing();

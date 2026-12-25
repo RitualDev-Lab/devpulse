@@ -92,8 +92,7 @@ export default async function BugReportPage({ params, searchParams }: PageProps)
     .filter(Boolean)
     .join("\n");
 
-  const turnstileSiteKey =
-    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "0x4AAAAAAGRcrYre1ndzSEjF";
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
 
   return (
     <div

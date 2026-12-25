@@ -96,3 +96,17 @@ test("Scale Postgres 16 + ClickHouse 24 live container smoke harness exists", ()
   const pgDdl = buildPostgresEnterpriseSchemaSql().ddlStatements.join("\n");
   assert.equal(pgDdl.includes("to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'"), true);
 });
+
+test("Gateway, Turnstile portals, and dev seed contain zero hardcoded fallback secrets or site keys", () => {
+  const gateway = readFileSync(join(root, "src/app/api/v1/gateway/[slug]/route.ts"), "utf8");
+  assert.equal(gateway.includes("devpulse-gateway"), false);
+
+  const statusPage = readFileSync(join(root, "src/app/portal/[hostKey]/status/page.tsx"), "utf8");
+  const reportPage = readFileSync(join(root, "src/app/report/[slug]/page.tsx"), "utf8");
+  assert.equal(statusPage.includes("0x4AAAAA"), false);
+  assert.equal(reportPage.includes("0x4AAAAA"), false);
+
+  const seed = readFileSync(join(root, "src/db/seed.ts"), "utf8");
+  assert.equal(seed.includes("dp_live_8f93e1b74a9c82"), false);
+  assert.equal(seed.includes("crypto.randomBytes"), true);
+});
