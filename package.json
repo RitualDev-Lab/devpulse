@@ -62,7 +62,7 @@
     "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/plotly.js": "^3.0.16",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "@xmldom/xmldom": "^0.9.12",
     "acorn": "^8.19.0",
     "clsx": "^2.1.1",
@@ -78,7 +78,7 @@
     "recharts": "^3.11.3",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "4.3.5",
-    "three": "^0.187.0",
+    "three": "^0.188.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
