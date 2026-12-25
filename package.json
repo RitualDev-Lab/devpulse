@@ -64,7 +64,7 @@
     "@types/plotly.js": "^3.0.16",
     "@types/three": "^0.187.0",
     "@xmldom/xmldom": "^0.9.12",
-    "acorn": "^8.19.0",
+    "acorn": "^8.19.2",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "echarts": "^6.1.0",
