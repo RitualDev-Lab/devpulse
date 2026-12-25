@@ -69,7 +69,7 @@
     "drizzle-orm": "^0.45.4",
     "echarts": "^6.1.0",
     "echarts-gl": "^2.1.0",
-    "lucide-react": "^1.91.0",
+    "lucide-react": "^1.94.0",
     "next": "16.4.6",
     "node-sql-parser": "^5.4.0",
     "plotly.js-gl3d-dist-min": "^4.3.1",
