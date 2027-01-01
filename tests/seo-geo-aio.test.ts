@@ -55,6 +55,11 @@ test("Root layout, HomePage, Package Intelligence, Robots, and Sitemap include S
   assert.equal(pkgSrc.includes("SoftwareSourceCode"), true);
   assert.equal(pkgSrc.includes("Track Your Own Repo Free"), true);
 
+  const launchShowHn = readFileSync(join(root, "docs/launch/show-hn-and-reddit.md"), "utf8");
+  assert.equal(launchShowHn.includes("dashboard?demo=1"), true);
+  assert.equal(launchShowHn.includes("ossinsight-alternative"), true);
+  assert.equal(launchShowHn.includes("npx -y @ritualdev-lab/devpulse-cli demo"), true);
+
   const homeSrc = readFileSync(join(root, "src/app/page.tsx"), "utf8");
   assert.equal(homeSrc.includes("application/ld+json"), true);
   assert.equal(homeSrc.includes("SoftwareApplication"), true);
