@@ -12,8 +12,13 @@ test("HomePage uses loadPublicShowcasePreview and contains zero fake Live Edge o
   assert.equal(homeSrc.includes("loadPublicShowcasePreview"), true);
   assert.equal(homeSrc.includes("HomeTelemetryShowcase"), true);
   assert.equal(homeSrc.includes("HomePricingSection"), true);
+  assert.equal(homeSrc.includes("HomeQuickProofWedge"), true);
   assert.equal(homeSrc.includes('href="/security"'), true);
   assert.equal(homeSrc.includes("devpulse-sdk"), true);
+
+  const wedgeSrc = readFileSync(join(process.cwd(), "src/components/home/HomeQuickProofWedge.tsx"), "utf8");
+  assert.match(wedgeSrc, /devpulse-cli demo/);
+  assert.match(wedgeSrc, /badge\/behavior\/npm/);
 });
 
 test("Security CVD page, Pricing Estimator, and Visualization Showcase modules exist", () => {

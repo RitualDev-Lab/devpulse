@@ -28,10 +28,14 @@
 - **Run vs Install:** Run CLI commands on demand with `npx -y @ritualdev-lab/devpulse-cli ...`, install SDKs per project (`npm install @ritualdev-lab/devpulse-js` / `pip install devpulse-sdk`), or self-host via Docker/Cloudflare.
 
 ```bash
-# 1. Verify connectivity without installing globally (config: DEVPULSE_HOST / DEVPULSE_API_KEY)
+# 1. Try a 5-second local telemetry simulation (zero API key or install required)
+npx -y @ritualdev-lab/devpulse-cli demo
+
+# 2. Fetch live npm + PyPI daily download rollup & badge URLs for any package
+npx -y @ritualdev-lab/devpulse-cli status @ritualdev-lab/devpulse-js
+
+# 3. Verify connectivity & runtime health with your project key (DEVPULSE_HOST / DEVPULSE_API_KEY)
 npx -y @ritualdev-lab/devpulse-cli doctor --key dp_live_demo
-# Expected output:
-# ✓ DevPulse Edge API reachable (https://devpulse.ritualdev.in) — runtime OK
 ```
 
 <p align="center">

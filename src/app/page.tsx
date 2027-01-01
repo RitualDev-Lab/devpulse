@@ -18,6 +18,7 @@ import { AuthButton } from "@/components/auth/AuthButton";
 import { loadPublicShowcasePreview } from "@/lib/dashboard/public-preview";
 import { HomeTelemetryShowcase } from "@/components/home/HomeTelemetryShowcase";
 import { HomePricingSection } from "@/components/home/HomePricingSection";
+import { HomeQuickProofWedge } from "@/components/home/HomeQuickProofWedge";
 
 export const dynamic = "force-dynamic";
 
@@ -301,6 +302,8 @@ export default async function HomePage() {
                 <span>OSSInsight Badge Alternative →</span>
               </Link>
             </div>
+
+            <HomeQuickProofWedge />
           </div>
         </section>
 
