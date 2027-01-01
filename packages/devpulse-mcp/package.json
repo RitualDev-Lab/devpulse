@@ -9,7 +9,10 @@
   "main": "./index.mjs",
   "files": [
     "index.mjs",
-    "README.md"
+    "README.md",
+    "server.json",
+    "smithery.yaml",
+    "glama.json"
   ],
   "license": "MIT",
   "publishConfig": {

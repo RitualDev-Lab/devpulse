@@ -1,28 +1,24 @@
 # @ritualdev-lab/devpulse-mcp
 
-> **Official Model Context Protocol (MCP) server for DevPulse — inspect live crashes, OTel traces, uptime P95 latency & analytics in Claude Code, Cursor & Antigravity.**
+> **Official Model Context Protocol (MCP) server for DevPulse — inspect live crashes, root-cause git diffs (`triage_crash`), 5-stream incident timelines, OTel traces, and uptime P95 latency inside Claude Code, Cursor, Windsurf & Antigravity.**
 
 [![npm](https://img.shields.io/npm/v/@ritualdev-lab/devpulse-mcp.svg?style=flat-square&color=cb3837)](https://www.npmjs.com/package/@ritualdev-lab/devpulse-mcp)
 [![MCP](https://img.shields.io/badge/MCP-Stdio_Server-6366f1?style=flat-square)](https://modelcontextprotocol.io/)
+[![Live MCP Demo](https://img.shields.io/badge/Live_Demo-MCP_Analytics-10b981?style=flat-square)](https://devpulse.ritualdev.in/dashboard/mcp?demo=1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://github.com/RitualDev-Lab/devpulse/blob/main/LICENSE)
 
-## Quick Start
+## Quick Start (10 Seconds)
 
 - **Supported Runtimes:** Node.js `>= 20.0.0` on Linux, macOS, and Windows (stdio MCP transport).
 - **Zero-Install vs Global:** Run via `npx -y @ritualdev-lab/devpulse-mcp` inside MCP configs or install globally (`npm install -g @ritualdev-lab/devpulse-mcp`).
-- **Companion Packages:** [`@ritualdev-lab/devpulse-cli`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-cli) (`npx -y @ritualdev-lab/devpulse-cli demo`) • [`@ritualdev-lab/devpulse-js`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-js) • [`@ritualdev-lab/devpulse-next`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-next)
+- **Explore Live:** [Interactive MCP Demo](https://devpulse.ritualdev.in/dashboard/mcp?demo=1) · [Docs](https://devpulse.ritualdev.in/docs) · [OpenAPI 3.1](https://devpulse.ritualdev.in/openapi.json) · [`llms.txt`](https://devpulse.ritualdev.in/llms.txt)
+- **Companion Packages:** [`@ritualdev-lab/devpulse-cli`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-cli) (`npx -y @ritualdev-lab/devpulse-cli demo`) · [`@ritualdev-lab/devpulse-js`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-js) · [`@ritualdev-lab/devpulse-next`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-next) · [`@ritualdev-lab/devpulse-react-native`](https://www.npmjs.com/package/@ritualdev-lab/devpulse-react-native)
 
 ```bash
 printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | DEVPULSE_API_KEY="dp_rw_..." npx -y @ritualdev-lab/devpulse-mcp
 ```
 
-**Expected Output:**
-
-```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","serverInfo":{"name":"devpulse-mcp","version":"1.0.2"},"capabilities":{"tools":{}}}}
-```
-
-## Configuration (Claude Code / Cursor / Antigravity)
+## Configuration (Claude Code / Cursor / Windsurf / Antigravity)
 
 ```json
 {
@@ -39,26 +35,19 @@ printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | DEVPULSE
 }
 ```
 
-## Features
+## Exposed MCP Tools
 
-- **Crash & Stacktrace Inspection**: Query live grouped errors and release regressions directly inside agent chat.
-- **OTel Traces & Uptime Latency**: Read P95 monitor health and cross-signal anomaly telemetry.
-- **Allowlist & Audit Analytics**: Enforces project-scoped MCP read/write key governance.
-
-## Comparison with Alternatives
-
-| Capability | `@ritualdev-lab/devpulse-mcp` | Manual Browser Tab Debugging | Generic HTTP Curl |
-| :--- | :---: | :---: | :---: |
-| **Structured agent tool responses** | ✅ Compact MCP JSON | ❌ Context-switching | ❌ Raw HTML/JSON dumps |
-| **Grouped crashes + OTel traces + uptime** | ✅ Unified MCP server | ⚠️ Separate dashboards | ❌ Separate endpoints |
-| **MCP key allowlist governance** | ✅ Enforced per call | N/A | ❌ Unaudited |
-
-
----
+| Tool | What It Returns |
+| :--- | :--- |
+| **`triage_crash`** | Symbolicated stack trace, session breadcrumbs, suspect commit SHA, actual git diff, and affected feature flags in one payload |
+| **`get_incident_timeline`** | Unified 5-stream timeline correlating Git deployments, npm/PyPI releases, flag rollbacks, uptime dips & crash spikes |
+| **`list_projects`** | Accessible DevPulse projects & configured ecosystems |
+| **`get_crashes`** | Grouped runtime exceptions sorted by severity, release, and lost revenue / funnel impact |
+| **`get_traces`** | OpenTelemetry OTLP distributed trace waterfalls & p95 slow spans |
+| **`get_uptime`** | Multi-region HTTP/heartbeat availability and latency percentiles |
 
 ## Supported Environments, Security & Threat Boundaries
 
 - **Runtime & Modes:** Node.js `>= 20` (`npx -y @ritualdev-lab/devpulse-mcp` via stdio MCP transport).
 - **Egress Boundary:** Executes read/query requests over HTTPS exclusively against your configured `DEVPULSE_HOST` using your scoped `DEVPULSE_API_KEY`. No independent third-party endpoints are contacted.
-- **Out of Scope:** Prompt injection embedded inside raw external crash payloads inspected by an MCP client, and host MCP client credential storage.
-- **Policy & Links:** [SECURITY.md](../../SECURITY.md) • [CHANGELOG.md](../../CHANGELOG.md) • [LICENSE](../../LICENSE) (MIT)
+- **Policy & Links:** [SECURITY.md](../../SECURITY.md) · [CHANGELOG.md](../../CHANGELOG.md) · [LICENSE](../../LICENSE) (MIT)

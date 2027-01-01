@@ -195,4 +195,14 @@ test("published npm packages enforce public publishConfig, node >=20 engines, an
       `${rel} must define verify:pack`
     );
   }
+
+  // Phase 3 Marketplace & MCP Registry manifests
+  const mcpServerJson = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "packages/devpulse-mcp/server.json"), "utf8")
+  );
+  assert.equal(mcpServerJson.packages?.[0]?.identifier, "@ritualdev-lab/devpulse-mcp");
+  assert.ok(fs.existsSync(path.join(ROOT, "packages/devpulse-mcp/smithery.yaml")));
+  assert.ok(fs.existsSync(path.join(ROOT, "packages/devpulse-mcp/glama.json")));
+  const actionYml = fs.readFileSync(path.join(ROOT, ".github/actions/devpulse-action/action.yml"), "utf8");
+  assert.ok(actionYml.includes("branding:"));
 });

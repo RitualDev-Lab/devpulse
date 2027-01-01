@@ -1,0 +1,28 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    required:
+      - apiKey
+    properties:
+      host:
+        type: string
+        default: "https://devpulse.ritualdev.in"
+        title: "DevPulse Host URL"
+        description: "Managed Cloud or self-hosted DevPulse base URL"
+      apiKey:
+        type: string
+        title: "DevPulse Telemetry API Key"
+        description: "Project-scoped DevPulse API key (dp_live_... or dp_rw_...)"
+  commandFunction: |-
+    (config) => ({
+      command: 'npx',
+      args: ['-y', '@ritualdev-lab/devpulse-mcp'],
+      env: {
+        DEVPULSE_HOST: config.host || 'https://devpulse.ritualdev.in',
+        DEVPULSE_API_KEY: config.apiKey
+      }
+    })
+  exampleConfig:
+    host: "https://devpulse.ritualdev.in"
+    apiKey: "dp_live_example_key"

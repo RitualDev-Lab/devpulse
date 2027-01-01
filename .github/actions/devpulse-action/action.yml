@@ -1,6 +1,9 @@
 name: "DevPulse Supply-Chain & Bundle Gate"
 description: "PR lockfile diffing, AST behavioral capability scanning, OSV CVE gate (devpulse/supply-chain-gate), and gzipped bundle-size diffing."
 author: "RitualDev Lab"
+branding:
+  icon: "shield"
+  color: "purple"
 
 inputs:
   api-key:
