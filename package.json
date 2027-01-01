@@ -98,16 +98,17 @@
     "xml-crypto": "^6.4.0"
   },
   "overrides": {
+    "@isaacs/nonrecursive-glob-match": ">=1.1.11",
     "@loaders.gl/compression": {
       "fflate": ">=0.7.5 <0.8.0"
     },
     "cross-spawn": ">=7.1.0",
     "esbuild": ">=0.25.0",
     "fast-xml-parser": ">=5.12.1",
-    "glob": ">=14.0.6",
+    "glob": ">=15.0.14",
     "image-size": ">=2.0.3",
-    "minimatch": ">=11.0.8",
+    "minimatch": ">=11.0.25",
     "terser": ">=5.51.3",
-    "ws": ">=8.23.0"
+    "ws": ">=8.23.4"
   }
 }

@@ -19,9 +19,9 @@ DevPulse (`@ritualdev-lab/devpulse`, MIT) runs on Next.js 16, Turso libSQL, Clou
 
 ## Documentation & Machine Specifications
 
-- [Docs Hub](https://devpulse.ritualdev.in/docs): Quickstarts for Sentry envelopes, OTLP traces, Loki logs, `<2KB` web analytics, and CLI importers (`devpulse import sentry|posthog`).
+- [Docs Hub](https://devpulse.ritualdev.in/docs): Quickstarts for Sentry envelopes, OTLP traces & `/api/v1/ingest/otlp/metrics` hostmetrics, Loki logs, `/api/v1/incidents/timeline` correlation, `<2KB` web analytics, and CLI importers (`devpulse import sentry`, `devpulse import posthog`).
 - [devpulse.yaml & JSON Manifest Reference](https://devpulse.ritualdev.in/docs/devpulse-yaml): Declarative repository manifest schema for modules, presets, and sources.
-- [OpenAPI 3.1 Specification](https://devpulse.ritualdev.in/openapi.json): Machine-readable REST API specification for ingest, triage, badges, and workspace APIs.
+- [OpenAPI 3.1 Specification](https://devpulse.ritualdev.in/openapi.json): Machine-readable REST API specification for ingest (`/api/v1/ingest/otlp/metrics`, `/api/v1/ingest/otlp/traces`), triage (`/api/v1/incidents/timeline`), badges, and workspace APIs.
 - [MCP Manifest](https://devpulse.ritualdev.in/.well-known/mcp.json): Model Context Protocol endpoint metadata (`triage_crash`, `get_incident_timeline`).
 - [Package Intelligence Example](https://devpulse.ritualdev.in/pkg/npm/%40ritualdev-lab/devpulse-js): Public SBOM, behavioral risk score, CVE count, and download telemetry view.
 - [Sitemap](https://devpulse.ritualdev.in/sitemap.xml): Full indexable URL list.
