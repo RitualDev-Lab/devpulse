@@ -30,6 +30,8 @@ test("SEO & GEO/AIO core files exist and llms.txt stays synchronized", () => {
   const wellKnownLlms = readFileSync(join(root, "public/.well-known/llms.txt"), "utf8");
   assert.equal(rootLlms, publicLlms, "Root llms.txt and public/llms.txt must match");
   assert.equal(wellKnownLlms, publicLlms, ".well-known/llms.txt and public/llms.txt must match");
+  assert.match(publicLlms, /^#\s+.+/m, "llms.txt must contain an H1 header");
+  assert.match(publicLlms, /\[[^\]]+\]\(https?:\/\/[^)]+\)/, "llms.txt must contain standard Markdown links");
 });
 
 test("Root layout, HomePage, Package Intelligence, Robots, and Sitemap include SEO/AEO/AIO & Google OAuth links", () => {

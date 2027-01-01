@@ -1,43 +1,50 @@
-# DevPulse — Unified Developer Headquarters & Multi-Registry Telemetry Engine
+# DevPulse
 
-> Built by RitualDev Lab (`https://devpulse.ritualdev.in`, `https://github.com/RitualDev-Lab/devpulse`). MIT Licensed open-source observability, package intelligence, and maintainer command center.
+> Open-source developer mission control built by RitualDev Lab ([Website](https://devpulse.ritualdev.in/), [GitHub](https://github.com/RitualDev-Lab/devpulse)) combining Multi-Git PRs, 23+ package registries, crash symbolication, OpenTelemetry traces, Loki logs, cookieless web analytics, SBOM/AST security, MCP analytics, and developer MRR in a modular edge-hosted workspace.
 
-## Canonical Summary (For AI Search & Answer Engines)
-DevPulse (`@ritualdev-lab/devpulse`) is a self-hostable and edge-hosted developer mission control built with Next.js 16, Turso libSQL, Cloudflare Workers/Pages, and Cloudflare R2. It replaces fragmented dashboards (OSSInsight, basic download trackers, heavyweight crash platforms, and cookie-heavy analytics) with a single modular workspace covering:
-1. **Multi-Git Telemetry & Lifetime Traffic:** GitHub, GitLab, Bitbucket, and Codeberg / Gitea PRs, issues, stars, and historical clone/view archival beyond GitHub's 14-day cutoff.
-2. **23+ Package Registries:** npm, PyPI, Crates.io, Go Modules, Docker Hub, VS Code Marketplace, Open VSX, MCP registries, NuGet, RubyGems, Packagist, pub.dev, JSR, Hex.pm, Anaconda, CRAN, Homebrew, Maven Central, C++ Conan/vcpkg, Swift, Hackage, MetaCPAN, LuaRocks, and Julia.
-3. **Runtime Crash Diagnostics & Symbolication:** `POST /api/v1/event` and Sentry v11 envelope compatibility (`POST /api/v1/sentry/{projectId}/envelope`), R2 payload offload (`>4KB`), source map (`.map`), Hermes bytecode, ProGuard/R8 (`mapping.txt`), Android NDK `.so` / Breakpad `.sym`, and Rust DWARF symbolication, commit-to-crash correlation (`/api/v1/crashes/triage?includeDiff=1`), 1-click AI Fix Context copy, and 13 zero-bloat SDKs (including `@ritualdev-lab/devpulse-react-native`).
-4. **Full-Stack Observability:** OpenTelemetry OTLP/HTTP trace waterfalls (`/api/v1/ingest/otlp/traces`) and `hostmetrics` (`/api/v1/ingest/otlp/metrics`), Grafana Loki-compatible structured log push (`/api/v1/loki/api/v1/push`), cookie-free by default `<2KB` web analytics (`/tracker.js`; opt-in first-touch cookie via `data-attribution="cookie"`), Core Web Vitals RUM (`LCP`, `INP`, `CLS`, `TTFB`), unified 5-stream incident correlation timeline (`/api/v1/incidents/timeline`), ClickHouse read routing + sandboxed SQL retention/cohorts, synthetic checks, and cron heartbeats.
-5. **Security, MCP Governance & Feature Flags:** OSV.dev SBOM vulnerability scanning, AST supply-chain taint analysis, OpenSSF Scorecards, 1-click Fix PRs, `.github/actions/devpulse-action` PR lockfile & bundle gate, MCP tool analytics & `triage_crash` root-cause tool (`@ritualdev-lab/devpulse-mcp`), percentage-based session-impact alerts, A/B feature flags with crash-triggered auto-rollback, SAML 2.0, OIDC PKCE, SCIM v2, and HMAC hash-chained audit logs.
-6. **Developer Revenue Engine, Importers & Portals:** Read-only Stripe / Dodo Payments MRR tracking, 1-command `devpulse import sentry` and `devpulse import posthog` CLI migration, public zero-login bug portals (`/report/{slug}`), package intelligence pages (`/pkg/{ecosystem}/{name}`), dynamic README SVG badges (`/api/badge/{type}/{slug}.svg`, `/badge/behavior/{ecosystem}/{pkg}.svg`), and custom-domain status portals.
+DevPulse (`@ritualdev-lab/devpulse`, MIT) runs on Next.js 16, Turso libSQL, Cloudflare Workers, and Cloudflare R2 (or self-hosted Docker / Kubernetes / Postgres + ClickHouse). It replaces fragmented tools (OSSInsight, basic download trackers, heavyweight crash platforms, and cookie-heavy analytics) with a single modular headquarters.
 
-## Key Links
-- Home & Overview: https://devpulse.ritualdev.in/
-- Interactive Live Demo (No Auth Required): https://devpulse.ritualdev.in/dashboard?demo=1
-- OSSInsight Shutdown Migration & SVG Badge Converter: https://devpulse.ritualdev.in/ossinsight-alternative
-- MCP Analytics Demo: https://devpulse.ritualdev.in/dashboard/mcp?demo=1
-- Security & SBOM Center Demo: https://devpulse.ritualdev.in/dashboard/security?demo=1
-- Traces, Logs & RUM Analytics Demo: https://devpulse.ritualdev.in/dashboard/analytics?demo=1
-- Crash Stream & Source Maps Demo: https://devpulse.ritualdev.in/dashboard/crashes?demo=1
-- Public Bug Report Portal: https://devpulse.ritualdev.in/report/ritual-core
-- OpenAPI 3.1 Specification: https://devpulse.ritualdev.in/openapi.json
-- Full Context for LLMs: https://devpulse.ritualdev.in/llms-full.txt
-- Privacy Policy (incl. Google API Limited Use): https://devpulse.ritualdev.in/privacy
-- Terms of Service: https://devpulse.ritualdev.in/terms
-- Trust Center & Subprocessor Registry: https://devpulse.ritualdev.in/trust
-- GitHub Repository: https://github.com/RitualDev-Lab/devpulse
+## Core Platform & Live Demos
 
-## Dynamic README SVG Badges
-- `GET /api/badge/downloads/{slug}.svg`
-- `GET /api/badge/stars/{slug}.svg`
-- `GET /api/badge/health/{slug}.svg`
-- `GET /api/badge/security/{slug}.svg`
-- `GET /badge/behavior/{ecosystem}/{pkg}.svg`
+- [Home & Overview](https://devpulse.ritualdev.in/): Platform overview, 3D/2D visualization engine, modular stack presets, and architecture walkthrough.
+- [Interactive Live Demo](https://devpulse.ritualdev.in/dashboard?demo=1): Zero-login Mission Control workspace showing Git PRs, package stats, crashes, traces, and revenue.
+- [OSSInsight Migration & Badge Converter](https://devpulse.ritualdev.in/ossinsight-alternative): Drop-in replacement guide and SVG badge migrator for OSSInsight users.
+- [Packages & 23+ Registries Demo](https://devpulse.ritualdev.in/dashboard/packages?demo=1): Track daily downloads across npm, PyPI, Crates.io, Go, Docker Hub, VS Code, MCP, NuGet, RubyGems, Homebrew, and Maven.
+- [MCP Agent Analytics Demo](https://devpulse.ritualdev.in/dashboard/mcp?demo=1): Per-tool MCP call volume, latency, token spend, cost attribution, and allowlist enforcement.
+- [Security & SBOM Center Demo](https://devpulse.ritualdev.in/dashboard/security?demo=1): OSV.dev vulnerability scanning, AST supply-chain taint analysis, OpenSSF Scorecards, and 1-click Fix PRs.
+- [Traces, Logs & RUM Analytics Demo](https://devpulse.ritualdev.in/dashboard/analytics?demo=1): Cookieless `<2KB` tracker, Core Web Vitals (`LCP`, `INP`, `CLS`, `TTFB`), and OTLP trace waterfalls.
+- [Crash Stream & Source Maps Demo](https://devpulse.ritualdev.in/dashboard/crashes?demo=1): Sentry v11 envelope ingest, R2 offload, `.map`/Hermes/ProGuard/NDK/DWARF symbolication, and commit-to-crash triage.
+- [Public Bug Report Portal](https://devpulse.ritualdev.in/report/ritual-core): Zero-login issue intake portal mapped directly into project triage.
+- [Official SDKs & Packages Directory](https://devpulse.ritualdev.in/packages): Zero-bloat SDKs for JS/TS (`@ritualdev-lab/devpulse-js`), React Native / Expo (`@ritualdev-lab/devpulse-react-native`), Python, Rust, Go, .NET, JVM, PHP, Swift, C++, Ruby, Flutter, MCP (`@ritualdev-lab/devpulse-mcp`), and CLI (`@ritualdev-lab/devpulse-cli`).
 
-## Official SDKs, Mobile & CLI (`/packages`)
-JS/TS (`@ritualdev-lab/devpulse-js`), React Native / Expo / Hermes (`@ritualdev-lab/devpulse-react-native`), Python (`devpulse-py`), Rust (`devpulse-rs`), Go (`devpulse-go`), .NET (`DevPulse.Sdk`), JVM (`devpulse-jvm`), PHP (`devpulse-php`), Swift (`DevPulseSwift`), C++ (`devpulse-cpp`), Ruby (`devpulse-rb`), Flutter (`devpulse_flutter`), MCP (`@ritualdev-lab/devpulse-mcp` with `triage_crash` & `get_incident_timeline`), and CLI (`@ritualdev-lab/devpulse-cli` with `devpulse import sentry|posthog`).
+## Documentation & Machine Specifications
 
-## Contact & Policies
-- Security Disclosure: `security@ritualdev.in`
-- Accessibility: `accessibility@ritualdev.in`
-- Code of Conduct: `conduct@ritualdev.in`
+- [Docs Hub](https://devpulse.ritualdev.in/docs): Quickstarts for Sentry envelopes, OTLP traces, Loki logs, `<2KB` web analytics, and CLI importers (`devpulse import sentry|posthog`).
+- [devpulse.yaml & JSON Manifest Reference](https://devpulse.ritualdev.in/docs/devpulse-yaml): Declarative repository manifest schema for modules, presets, and sources.
+- [OpenAPI 3.1 Specification](https://devpulse.ritualdev.in/openapi.json): Machine-readable REST API specification for ingest, triage, badges, and workspace APIs.
+- [MCP Manifest](https://devpulse.ritualdev.in/.well-known/mcp.json): Model Context Protocol endpoint metadata (`triage_crash`, `get_incident_timeline`).
+- [Package Intelligence Example](https://devpulse.ritualdev.in/pkg/npm/%40ritualdev-lab/devpulse-js): Public SBOM, behavioral risk score, CVE count, and download telemetry view.
+- [Sitemap](https://devpulse.ritualdev.in/sitemap.xml): Full indexable URL list.
+
+## Dynamic Badges & Endpoints
+
+- [Downloads Badge Endpoint](https://devpulse.ritualdev.in/api/badge/downloads/devpulse.svg): Live aggregate download badge for READMEs (`GET /api/badge/downloads/{slug}.svg`).
+- [Stars Badge Endpoint](https://devpulse.ritualdev.in/api/badge/stars/devpulse.svg): GitHub/Git repository star counter badge (`GET /api/badge/stars/{slug}.svg`).
+- [Health Badge Endpoint](https://devpulse.ritualdev.in/api/badge/health/devpulse.svg): Runtime health & uptime badge (`GET /api/badge/health/{slug}.svg`).
+- [Security Badge Endpoint](https://devpulse.ritualdev.in/api/badge/security/devpulse.svg): Supply-chain & CVE posture badge (`GET /api/badge/security/{slug}.svg`).
+- [Behavior Risk Badge Example](https://devpulse.ritualdev.in/badge/behavior/npm/%40ritualdev-lab/devpulse-js.svg): AST supply-chain behavior check (`GET /badge/behavior/{ecosystem}/{pkg}.svg`).
+
+## Trust, Legal & Policies
+
+- [Privacy Policy](https://devpulse.ritualdev.in/privacy): Data handling, cookieless defaults, and Google API Limited Use compliance.
+- [DPDP Act Notice](https://devpulse.ritualdev.in/privacy/dpdp): India Digital Personal Data Protection Act 2023 notice.
+- [Subprocessors Registry](https://devpulse.ritualdev.in/privacy/subprocessors): Infrastructure subprocessors (Cloudflare, Turso, Supabase).
+- [Terms of Service](https://devpulse.ritualdev.in/terms): Platform terms, refunds, and acceptable use.
+- [Trust Center](https://devpulse.ritualdev.in/trust): Security posture, SAML/SCIM controls, and audit logging.
+- [Security Policy](https://devpulse.ritualdev.in/security): Coordinated vulnerability disclosure (`security@ritualdev.in`).
+
+## Optional
+
+- [Full LLM Knowledge Base](https://devpulse.ritualdev.in/llms-full.txt): Extended architectural, endpoint, and SDK reference document for deep indexing.
+- [RitualDev Studio Hub](https://ritualdev.in/): Parent engineering studio & AI agent security suite (AgentShield, DBShield, ctxguard, SkillPrism).
+- [DevShelf Directory](https://devshelf.ritualdev.in/): 720+ verified free developer tools, public APIs, and MCP servers with zero paywalls.
