@@ -397,6 +397,31 @@ export default async function PublicPackageIntelligencePage(props: {
               </div>
             ))}
           </div>
+
+          <div className="pt-3 border-t border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-white">
+                Want live badges, PR lockfile gates &amp; daily downloads for your own package?
+              </div>
+              <p className="text-[11px] text-zinc-400">
+                Connect any GitHub repo or npm/PyPI/Rust/Go package free — zero SDK setup required.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/ossinsight-alternative"
+                className="px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-xs font-semibold text-cyan-300 transition"
+              >
+                Badge Converter
+              </Link>
+              <Link
+                href="/dashboard/onboarding"
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition"
+              >
+                Track Your Own Repo Free &rarr;
+              </Link>
+            </div>
+          </div>
         </section>
       </div>
     </div>

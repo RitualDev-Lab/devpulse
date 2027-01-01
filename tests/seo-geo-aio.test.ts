@@ -53,6 +53,7 @@ test("Root layout, HomePage, Package Intelligence, Robots, and Sitemap include S
   const pkgSrc = readFileSync(join(root, "src/app/pkg/[ecosystem]/[...name]/page.tsx"), "utf8");
   assert.equal(pkgSrc.includes("generateMetadata"), true);
   assert.equal(pkgSrc.includes("SoftwareSourceCode"), true);
+  assert.equal(pkgSrc.includes("Track Your Own Repo Free"), true);
 
   const homeSrc = readFileSync(join(root, "src/app/page.tsx"), "utf8");
   assert.equal(homeSrc.includes("application/ld+json"), true);
@@ -77,4 +78,6 @@ test("Root layout, HomePage, Package Intelligence, Robots, and Sitemap include S
   assert.equal(sitemapSrc.includes('"/terms"'), true);
   assert.equal(sitemapSrc.includes('"/trust"'), true);
   assert.equal(sitemapSrc.includes('"/pkg/npm/%40ritualdev-lab/devpulse-js"'), true);
+  assert.equal(sitemapSrc.includes('"/pkg/pypi/fastapi"'), true);
+  assert.equal(sitemapSrc.includes('"/pkg/crates/serde"'), true);
 });
